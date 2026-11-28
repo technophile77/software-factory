@@ -9,8 +9,10 @@
   for me to approve before building it."
 - **Category:** Product (who decides what), with Architecture and
   Interfaces parts listed in F-027 section 10
-- **Status:** Proposed. Nothing is built until the owner approves this
-  proposal and F-027 passes its gates.
+- **Status:** Proposed; choices 1 to 4 decided by the owner on
+  2026-11-28. **On hold (owner, 2026-11-28 19:17Z):** the owner will
+  approve it through F-028's spec review link once that is built. Nothing
+  is built until then.
 - **Feature spec:** `docs/features/F-027-orchestrator-decides-owner-reviews.md` (draft)
 - **ADR:** 0038 is reserved. It is written once the owner decides, as
   `docs/adr/README.md` requires.
