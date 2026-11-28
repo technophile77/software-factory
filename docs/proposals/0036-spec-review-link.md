@@ -11,7 +11,7 @@
 - **Category:** Security (a link that acts without sign-in), Architecture
   (where the page is served from), Interfaces (new action, record field,
   settings block)
-- **Status:** Open. OQ-1 decided: D, PC only (owner, decision card,
+- **Status:** Decided (ADR 0039). OQ-1 decided: D, PC only (owner, decision card,
   2026-11-28 18:59Z); OQ-2 decided: A (19:01Z); OQ-3 decided: B, restart the
   interview (19:02Z); OQ-4 decided: A (19:03Z); OQ-5 decided: A (19:04Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
   a time. The feature spec is `docs/features/F-028-spec-review-link.md`.

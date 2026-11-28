@@ -1,14 +1,14 @@
 # Feature: Sign off a spec from a private link
 
 - **Id:** F-028
-- **Status:** Draft
+- **Status:** In review (waiting on the owner's sign-off)
 - **Requested by / date:** Alex, 2026-11-28 ("when I am approving a feature,
   the factory should generate a URL that displays the complete specification
   for the feature, and an approve, reject, change buttons ... a hard to guess
   string so no sign-in is required"; "The page should show updating after a
   change is requested, and it should refresh when the new version is
   available with the same decisions")
-- **Spec version:** 8
+- **Spec version:** 9
 - **Proposal:** [0036](../proposals/0036-spec-review-link.md) (options,
   risks and sources for OQ-1 to OQ-5)
 - **Depends on:** F-011 (inbox on GitHub issues, FR-11 confirm step),
@@ -154,12 +154,12 @@ F-011, F-015 (FR-27), F-021, F-023.
 | SR-6 | The spec never leaves the PC through this feature (OQ-1). The token never goes into a public repo, a log the engine writes, or the inbox record. | Analyst | Approved (owner, decision card, 2026-11-28 19:05Z) |
 | SR-7 | Spec Markdown is untrusted text: raw HTML escaped, links not auto-followed (FR-5). | Analyst | Approved (owner, decision card, 2026-11-28 19:05Z) |
 | SR-8 | The server binds only to `127.0.0.1` and checks the `Host` header (FR-14) against DNS rebinding. | Analyst; OWASP Server-Side Request Forgery / DNS rebinding guidance | Approved (owner, decision card, 2026-11-28 19:05Z) |
-| SR-9 | The Markdown renderer is pinned, passes the engine's OSV check and runs with raw HTML off; an existing engine dependency is reused if there is one. | Security and Testability Review #1 | Proposed |
-| SR-10 | Request bodies over 16 KB get 413 unread; headers and body each have a 10 s limit; at most 8 open connections. | Security and Testability Review #2 | Proposed |
+| SR-9 | The Markdown renderer is pinned, passes the engine's OSV check and runs with raw HTML off; an existing engine dependency is reused if there is one. | Security and Testability Review #1 | Approved (owner, decision card, 2026-11-28 19:11Z) |
+| SR-10 | Request bodies over 16 KB get 413 unread; headers and body each have a 10 s limit; at most 8 open connections. | Security and Testability Review #2 | Approved (owner, decision card, 2026-11-28 19:11Z) |
 
 ## 10. Interface requirements
 
-Each needs the owner's approval of its text before build. Drafts:
+Text approved by the owner as drafted (decision card, 2026-11-28 19:11Z). H-0304 (ADR 0039) is applied in this spec's PR; H-0299 to H-0303 are applied in the build.
 
 **H-0299, Inbox item v4.1 to v4.2 (minor), and F-011 FR-2.**
 - Spec sign-off actions: Approve, Reject, Request changes, Defer
@@ -240,7 +240,9 @@ interview sign-in.
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit (A-1, A-2 withdrawn)
-- [ ] Blocking decisions resolved (SR-9, SR-10; H-0299 to H-0304 text)
+- [x] Blocking decisions resolved (OQ-1 to OQ-5, SR-1 to SR-10, H-0299 to H-0304 all approved)
+
+Readiness gate passed 2026-11-28 (spec v9).
 
 ## 12. Change log
 
@@ -254,6 +256,7 @@ interview sign-in.
 | 6 | 2026-11-28 | OQ-5 decided: the link shows in the console and in the private sign-off issue (FR-1, Expected behavior 1 as drafted). All open questions decided | Owner (OQ-5, decision card) |
 | 7 | 2026-11-28 | Section 10: full drafts of H-0299 to H-0304; the history field is `source: link`, matching the console's `source: console` | — |
 | 8 | 2026-11-28 | SR-1 to SR-8 approved; Security and Testability Review filed (`F-028-security-testability-review.md`): 0 Critical, 0 High; SR-9, SR-10 proposed; AC-11, AC-14 use the engine `Clock`; AC-15 tested with Playwright | Owner (SR-1 to SR-8, decision card, 19:05Z) |
+| 9 | 2026-11-28 | SR-9, SR-10 and H-0299 to H-0304 text approved; ADR 0039 written (H-0304); readiness gate passed | Owner (decision card, 19:11Z) |
 
 ## 13. Open questions for the owner
 
