@@ -57,12 +57,27 @@ is `owner` or `delegable`. A model never decides whether it may decide.
 
 Two things are hard-coded in the engine and cannot be changed by the table:
 
-- Every item in the **Security** category goes to the owner.
+- Every item in the **Security** category goes to the owner, except the
+  two the owner moved to the orchestrator on 2026-11-28 (below).
 - These always go to the owner: credentials and tokens, releases and tags,
-  accepting a risk, held commands (role policy asks), rules breaches, MCP
-  server and tool approvals, CI jobs (F-026), maturity promotions,
-  configuration hygiene, spec sign-off, and the auto-merge hold (the
-  orchestrator would be judging its own review).
+  accepting a risk, MCP server and tool approvals, CI jobs (F-026),
+  maturity promotions, configuration hygiene, spec sign-off, and the
+  auto-merge hold (the orchestrator would be judging its own review).
+
+Two Security items move to the orchestrator (owner, 2026-11-28 18:42Z):
+
+- **Restarting a feature stopped for a rules breach.** The orchestrator
+  signs off one restart per feature; the breach and its files are shown in
+  the review. A second breach in the same feature comes to the owner and
+  blocks, and the existing restart cap (F-016 SR-8) still applies.
+  Residual risk: if the breach came from injected text in the feature's
+  inputs, the restart runs the agent on the same input once more. The
+  breaching writes are never committed, so the cost is one more run.
+- **Held commands (role policy ask list).** Pending the owner's choice on
+  how far this goes; see "Choices for the owner". A held command uses the
+  owner's own credentials on his PC (`gh`, `ssh`, `git push`,
+  `npm publish`, `terraform` and others), so the orchestrator allowing one
+  is a model letting another model act with his accounts.
 
 What the table marks delegable (recommended starting set):
 
@@ -196,6 +211,12 @@ Asked on decision cards, one at a time:
 1. **Scope. Decided (owner, 2026-11-28 18:39Z):** the starting set in
    section 1, with the requirements interview, its assumptions and the spec
    sign-off staying entirely the owner's.
+1b. **Held commands.** Recommended: the orchestrator signs off the
+   read-only forms a JSON table lists (for example `gh pr view`,
+   `git remote -v`, `docker ps`); anything that pushes, publishes, opens a
+   remote shell or changes cloud resources stays the owner's.
+   Alternatives: every held command to the orchestrator (risk accepted);
+   or all stay the owner's.
 2. **Tie to maturity.** Recommended: the per-project setting of section 4,
    default `none`. Alternative: delegation on at every level.
 3. **Overrule after merge.** Recommended: a rework PR forward, with revert
