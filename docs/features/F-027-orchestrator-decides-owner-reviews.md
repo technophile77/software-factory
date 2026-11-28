@@ -41,9 +41,9 @@ confirmation, then starts the rework.
 | FR-8 | **Console.** The Inbox window shows reviews marked Review, after blocking items: the chosen option, the filer's recommendation and whether the orchestrator agreed, the reasons, what has happened in the feature since, and what an overrule would redo. The title line counts open reviews. Actions: Agree, Overrule, Ask for more detail, Later. Private detail only in the console. |
 | FR-9 | **Overrule.** The owner picks another option or types another answer. Code works out the rework from the policy table and the feature's current stage (proposal 0035 section 6), shows it, and asks for confirmation before acting. If the PR has merged, the default is a rework run on a new branch from `main` with a new PR; revert is a second choice with its own confirmation. Delegated decisions of the same feature made after the overruled one are decided again in the rework and their reviews updated. |
 | FR-10 | **Backlog.** Reviews never block work and never close by themselves. A maturity promotion item for a project cannot be approved while any of its reviews is open. |
-| FR-12 | **Breach restarts (owner, 2026-11-28 18:42Z).** The orchestrator may sign off one restart per feature after a rules breach, within the F-016 SR-8 cap; the review shows the breach and its files. A second breach in the same feature goes to the owner and blocks. |
-| FR-13 | **Held commands (owner, 2026-11-28 18:42Z; scope pending a card).** The orchestrator may allow a held command only as far as the owner's choice on proposal 0035 choice 1b sets; the rest go to the owner within the existing 30-minute wait. |
 | FR-11 | **Audit.** The item history gains `delegated` (table version, matched row), `decided` (report hash, option, reasons), `review_agreed`, `overruled` (old and new option, rework id) and `rework_started`. The orchestrator's report is stored with the feature's reports in the config repo. |
+| FR-12 | **Breach restarts (owner, 2026-11-28 18:42Z).** The orchestrator may sign off one restart per feature after a rules breach, within the F-016 SR-8 cap; the review shows the breach and its files. A second breach in the same feature goes to the owner and blocks. |
+| FR-13 | **Held commands (owner, 2026-11-28 18:43Z, risk accepted).** The orchestrator may allow any held command on the role policy ask list, once, within the existing 30-minute wait; a refusal or no valid report denies it. The review shows the full command, role, feature, working folder and the orchestrator's reasons. |
 
 ## 4. Acceptance criteria
 | Id | Given / When / Then | Covers |
@@ -113,4 +113,5 @@ See H-0294. Each change is an Interfaces decision for the owner.
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 1 | 2026-11-28 | Draft from proposal 0035 | — |
+| 3 | 2026-11-28 | FR-12 breach restarts and FR-13 held commands (all, risk accepted) move to the orchestrator; FR-3 per-project setting confirmed | Owner, 2026-11-28 18:42Z and 18:43Z |
 | 2 | 2026-11-28 | Scope: interview, its assumptions and sign-off stay the owner's (FR-7) | Owner, 2026-11-28 18:39Z |

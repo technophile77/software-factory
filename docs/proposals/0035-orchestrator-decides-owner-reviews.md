@@ -73,11 +73,17 @@ Two Security items move to the orchestrator (owner, 2026-11-28 18:42Z):
   Residual risk: if the breach came from injected text in the feature's
   inputs, the restart runs the agent on the same input once more. The
   breaching writes are never committed, so the cost is one more run.
-- **Held commands (role policy ask list).** Pending the owner's choice on
-  how far this goes; see "Choices for the owner". A held command uses the
-  owner's own credentials on his PC (`gh`, `ssh`, `git push`,
-  `npm publish`, `terraform` and others), so the orchestrator allowing one
-  is a model letting another model act with his accounts.
+- **Held commands (role policy ask list), all of them.** The orchestrator
+  may allow any held command, once, as the owner's approval does today.
+  **Risk accepted by the owner (2026-11-28 18:43Z, decision card "All of
+  them, risk accepted"):** a held command uses the owner's own credentials
+  on his PC (`gh`, `ssh`, `git push`, `npm publish`, `terraform` and
+  others), so a model lets another model act with his accounts, including
+  pushing code, publishing packages, running commands on remote hosts over
+  SSH and changing cloud resources. Text injected into a feature's inputs
+  could steer both models, and many of these actions cannot be undone. The
+  review shows the full command, role, feature and folder, and the
+  orchestrator's reasons.
 
 What the table marks delegable (recommended starting set):
 
@@ -211,12 +217,8 @@ Asked on decision cards, one at a time:
 1. **Scope. Decided (owner, 2026-11-28 18:39Z):** the starting set in
    section 1, with the requirements interview, its assumptions and the spec
    sign-off staying entirely the owner's.
-1b. **Held commands.** Recommended: the orchestrator signs off the
-   read-only forms a JSON table lists (for example `gh pr view`,
-   `git remote -v`, `docker ps`); anything that pushes, publishes, opens a
-   remote shell or changes cloud resources stays the owner's.
-   Alternatives: every held command to the orchestrator (risk accepted);
-   or all stay the owner's.
+1b. **Held commands. Decided (owner, 2026-11-28 18:43Z, decision card):**
+   all of them go to the orchestrator, risk accepted.
 2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
    the per-project setting of section 4, default `none`.
 3. **Overrule after merge.** Recommended: a rework PR forward, with revert
