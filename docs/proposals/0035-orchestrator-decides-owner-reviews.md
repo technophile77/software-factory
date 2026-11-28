@@ -217,8 +217,8 @@ Asked on decision cards, one at a time:
    remote shell or changes cloud resources stays the owner's.
    Alternatives: every held command to the orchestrator (risk accepted);
    or all stay the owner's.
-2. **Tie to maturity.** Recommended: the per-project setting of section 4,
-   default `none`. Alternative: delegation on at every level.
+2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
+   the per-project setting of section 4, default `none`.
 3. **Overrule after merge.** Recommended: a rework PR forward, with revert
    offered as a second choice. Alternative: revert first, then rework.
 4. **Unreviewed backlog.** Recommended: never block, close all reviews
