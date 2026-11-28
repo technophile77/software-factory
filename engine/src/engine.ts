@@ -91,6 +91,7 @@ import { GitHubClient, GitHubError, GitHubUnreachable, HttpGitHub, checkBase } f
 import { HttpIssues, IssuesApi } from "./inbox/github-issues";
 import { ConsoleResult, Inbox, Recorded } from "./inbox/store";
 import { InboxLocal } from "./inbox/local";
+import { currentRevision } from "./inbox/model";
 import type { ItemInput } from "./inbox/model";
 import { type OsNotify, osNotifier } from "./os/notify";
 import { Gitleaks, SecretsScanner, retryingScanner } from "./gitleaks";
@@ -116,6 +117,11 @@ import { structureText } from "./interview/structure";
 import { READINESS_ROLE, type ReadinessReport, orchestratorTurn, readinessCorrection, validateReadinessReport } from "./readiness/report";
 import { PolicyError, type RolePolicy, effectiveRole } from "./policy/role-policy";
 import { readableBy } from "./policy/glob";
+import { Link, ReviewLinks } from "./review-link/store";
+import { PageView, renderPage } from "./review-link/page";
+import { RunningServer, startLinkServer } from "./review-link/server";
+import type { ReviewLinkControl } from "./channel/methods";
+import { bodySections } from "./inbox/render";
 import { EngineRecord, RunRecord } from "./state/record";
 import { ResumePlan, RunBook, RunFacts, RunUsage, agentReport, transcriptSummary } from "./state/runs";
 import { Change, SecretFound, StateRepo } from "./state/state-repo";
@@ -188,6 +194,8 @@ export interface EngineOptions {
    * inbox items without filing them (tests).
    */
   issues?: (token: string) => IssuesApi;
+  /** F-028: serve spec review links on 127.0.0.1 at this port (0: any free port, tests only). Absent: no links. */
+  reviewLink?: { port: number };
   /** How often each project's inbox is read; F-011 calls it "one poll". */
   inboxPollMs?: number;
   resumeAnalyst?: (r: { feature: string; worktree: string; tools: InterviewTools; plan: ResumePlan }) => void;
@@ -1270,6 +1278,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         ? { reason: p.heldFor ?? "a change to its pinned keys", shows: (r) => r.effect?.type === "pins" }
         : null),
       cancelFeature: (f, reason) => cancelFeature(p, f, reason),
+      reviewLinks: () => (reviewLinks ? linkControl(p) : null),
       startFeature: (request, doc, issue) => {
         // One at a time across projects, so two requests can't take the same id.
         const run = startLock.then(async () => {
@@ -1381,6 +1390,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
 
   /** FR-27: stops what runs for a cancelled feature, closes what it waits on, and wakes features that depend on it. */
   async function afterCancel(p: Project, f: FeatureInterview, why: string): Promise<void> {
+    reviewLinks?.close(folderKey(p), f.id, "The feature was cancelled.");
     jobs.get(f)?.turns?.close();
     cancels.get(f)?.abort();
     await jobs.get(f)?.done.catch(() => undefined);
@@ -1470,6 +1480,189 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   const images = new Map<string, Promise<{ id: string; tag: string }>>();
   let proxyImage: Promise<string> | null = null;
   let shuttingDown = false;
+
+  // ---- F-028: spec review links ----
+
+  /** Null unless engine.yaml turns links on and the port was bound (FR-13). */
+  let reviewLinks: ReviewLinks | null = null;
+  let linkServer: RunningServer | null = null;
+  const badTokens = { since: 0, n: 0, warned: 0 };
+
+  const linkUrl = (l: Link) => `http://127.0.0.1:${linkServer!.port}/r/${reviewLinks!.tokenOf(l)}`;
+
+  /** A token's link, project and feature; null is the 404 (FR-3): unknown, expired, revoked, or its project isn't running. */
+  function linkOf(token: string): { l: Link; p: Project; f: FeatureInterview } | null {
+    const l = reviewLinks?.byToken(token) ?? null;
+    if (!l || l.state === "revoked" || l.state === "expired") return null;
+    if (l.state !== "closed" && Date.parse(l.expires_at) <= clock.now()) return null;
+    const p = projects.find((x) => x.state === "running" && x.name && folderKey(x) === l.project);
+    const f = p?.features.get(l.feature);
+    return p && f ? { l, p, f } : null;
+  }
+
+  const whereAnswered = (h: { source?: string } | undefined) =>
+    h?.source === "link" ? "on this page" : h?.source === "console" ? "in the console" : "on GitHub";
+
+  /**
+   * What the page shows now. An item answered anywhere moves the link on:
+   * approved closes it (FR-8), changes or reject wait for the next version
+   * (FR-6), and a cancelled feature closes it.
+   */
+  async function linkView(v: { l: Link; p: Project; f: FeatureInterview }): Promise<PageView> {
+    const { p, f } = v;
+    let l = v.l;
+    const key = folderKey(p);
+    const base = { feature: f.id, title: f.state.title };
+    if (l.state !== "closed" && f.state.cancelled) {
+      reviewLinks!.close(key, f.id, "The feature was cancelled.");
+      return { kind: "answered", ...base, text: "The feature was cancelled." };
+    }
+    if (l.state === "closed") return { kind: "answered", ...base, text: l.outcome ?? "This sign-off is closed." };
+    const rec = l.item ? await p.inbox?.read(l.item) ?? null : null;
+    if (rec && l.state === "live") {
+      const last = [...rec.history].reverse().find((h) => h.by === "owner" && ["approved", "rejected", "changes_requested"].includes(h.action));
+      if (rec.status === "approved") {
+        const text = `Approved ${whereAnswered(last)} at ${last?.at ?? iso(clock.now())}. Development has started.`;
+        reviewLinks!.close(key, f.id, text);
+        return { kind: "answered", ...base, text };
+      }
+      if (rec.status !== "open") {
+        reviewLinks!.updating(key, f.id);
+        l = { ...l, state: "updating" };
+      }
+    }
+    if (l.state === "updating" || !l.item || !rec) {
+      const last = rec ? [...rec.history].reverse().find((h) => h.by === "owner") : undefined;
+      const why = last?.action === "rejected" ? `you rejected v${l.version ?? "?"} ${whereAnswered(last)}, so the interview has started again.`
+        : last?.action === "changes_requested" ? `your changes were sent ${whereAnswered(last)} at ${last.at}.`
+        : "the next version of the spec is being written.";
+      return { kind: "updating", ...base, why, question: f.state.list().some((it) => it.status === "open") };
+    }
+    const spec = (await readFileAt(git, p.real!, l.commit!, l.spec_path!, 1024 * 1024, "The spec")).toString("utf8");
+    const shown = await p.inbox!.consoleShow(l.item);
+    const readiness = shown ? bodySections(shown.body).find((x) => x.name === "Readiness")?.text ?? "" : "";
+    let diff: { since: number | null; text: string } | null = null;
+    if (l.seen && l.seen.commit !== l.commit) {
+      const text = await git.out(p.real!, ["diff", "--no-color", "--no-ext-diff", "-U3", `${l.seen.commit}:${l.spec_path}`, `${l.commit}:${l.spec_path}`]).catch(() => null);
+      if (text !== null) diff = { since: l.seen.version, text: text || "No change to the spec text." };
+    }
+    return { kind: "live", ...base, item: l.item, version: l.version, spec, readiness, diff };
+  }
+
+  const linkHandler = {
+    async page(token: string): Promise<string | null> {
+      const v = linkOf(token);
+      return v ? renderPage(await linkView(v)) : null;
+    },
+    async state(token: string): Promise<Record<string, unknown> | null> {
+      const v = linkOf(token);
+      if (!v) return null;
+      const view = await linkView(v);
+      return { state: view.kind, version: view.kind === "live" ? view.version : null };
+    },
+    async answer(token: string, a: { action: "approve" | "reject" | "changes"; note?: string; version: number; confirm: boolean }): Promise<Record<string, unknown> | null> {
+      const v = linkOf(token);
+      if (!v) return null;
+      const view = await linkView(v);
+      if (view.kind !== "live") return { ok: false, reload: true };
+      if (a.version !== (view.version ?? 0)) return { ok: false, reload: true, message: "A newer version is ready; the page has been refreshed." };
+      const { p, f } = v;
+      const rec = await p.inbox!.read(view.item);
+      if (!rec) return { ok: false, reload: true };
+      let r: ConsoleResult;
+      try {
+        r = await p.inbox!.linkAnswer({ id: view.item, rev: currentRevision(rec).rev, action: a.action, ...(a.note !== undefined ? { note: a.note } : {}), confirmed: a.confirm });
+      } catch (e) {
+        if (!(e instanceof SecretFound)) throw e;
+        await channelFor(p).secretRefused("review link answer", e, f.id);
+        return { ok: false, message: "The secrets scan found a secret in your note, so nothing was recorded. Send it again without the secret." };
+      }
+      if ("refused" in r) {
+        const words: Record<string, string> = {
+          "confirm failed": "Approve and Reject need the second tap.", "note too long": "The note is longer than 4,000 characters.",
+          "not allowed": "Describe the changes first.", "unknown item": "This sign-off is gone.", "no console": "This item can't be answered from the page.",
+        };
+        return { ok: false, message: `Not recorded: ${words[r.refused] ?? r.refused}` };
+      }
+      if (!("recorded" in r)) return { ok: false, reload: true };
+      const at = r.recorded.entry.at;
+      // FR-12: the console's event log shows every answer from a link.
+      log.info(`${f.id}: ${a.action === "approve" ? "approved" : a.action === "reject" ? "rejected" : "changes requested"} from the review link at ${at}.`);
+      await answeredInConsole(p, r);
+      const message = a.action === "approve" ? `Approved at ${at}. Development starts.`
+        : a.action === "reject" ? `Rejected at ${at}. The interview starts again; answer the analyst in the console. This page refreshes when the next version is ready.`
+        : `Your changes were sent at ${at}. This page refreshes when the next version is ready.`;
+      return { ok: true, message };
+    },
+    unknownToken(): void {
+      // FR-12: one console line a minute at most when wrong tokens come in bulk.
+      const now = clock.now();
+      if (now - badTokens.since > 60_000) Object.assign(badTokens, { since: now, n: 0 });
+      badTokens.n++;
+      if (badTokens.n > 20 && now - badTokens.warned > 60_000) {
+        badTokens.warned = now;
+        log.warn(`Review link: ${badTokens.n} requests with unknown tokens in the last minute.`);
+      }
+    },
+  };
+
+  /**
+   * FR-11: a link past its 14 days is replaced while its sign-off is still
+   * open, and the new one goes on the issue and in the console; one whose
+   * sign-off is over just expires.
+   */
+  async function renewDueLinks(): Promise<void> {
+    for (const l of reviewLinks?.due() ?? []) {
+      const p = projects.find((x) => x.state === "running" && x.name && folderKey(x) === l.project);
+      const f = p?.features.get(l.feature);
+      if (!p || !f || f.state.cancelled || isBuildStage(f.stage())) {
+        reviewLinks!.expire(l);
+        continue;
+      }
+      const n = reviewLinks!.renew(l.project, l.feature, "expired");
+      if (!n) continue;
+      log.info(`${f.id}: its review link expired; the new one is ${linkUrl(n)}`);
+      if (n.item) await p.inbox?.engineComment(n.item, `The review link expired. The new one: ${linkUrl(n)}`).catch((e) => log.warn(`${n.item}: the new review link wasn't posted (${engineWords(e)}).`));
+    }
+  }
+
+  /** FR-10: the console's view of one project's links. */
+  function linkControl(p: Project): ReviewLinkControl {
+    const key = folderKey(p);
+    return {
+      list: () => reviewLinks!.list(key).map((l) => ({ feature: l.feature, state: l.state, created_at: l.created_at, expires_at: l.expires_at, url: linkUrl(l) })),
+      revoke: (fid) => {
+        const done = reviewLinks!.close(key, fid, "This link was revoked in the console.", true);
+        if (done) log.info(`${fid}: its review link was revoked in the console.`);
+        return done;
+      },
+      renew: async (fid) => {
+        const f = p.features.get(fid);
+        const so = f?.state.readiness.signoff;
+        const specPath = f?.state.lastSpecReady?.spec_path;
+        let l = reviewLinks!.renew(key, fid, "revoked");
+        if (!l) {
+          if (!f || !so || !specPath || f.state.cancelled) return null;
+          reviewLinks!.ensure(key, fid);
+          l = reviewLinks!.attach(key, fid, { item: so.item, version: so.version, commit: so.commit, spec_path: specPath });
+          if (!l) return null;
+        }
+        log.info(`${fid}: a new review link was made in the console.`);
+        if (l.item) {
+          const posted = await p.inbox?.engineComment(l.item, `A new review link replaces the earlier one: ${linkUrl(l)}`).catch(() => false);
+          if (!posted) log.warn(`${fid}: the new review link wasn't posted on ${l.item}'s issue; the console shows it.`);
+        }
+        return linkUrl(l);
+      },
+    };
+  }
+
+  async function watchLinks(): Promise<void> {
+    while (!polling.signal.aborted && !dead) {
+      await renewDueLinks().catch((e) => log.warn(`Review links couldn't be checked (${engineWords(e)}).`));
+      await clock.sleep(60_000, polling.signal);
+    }
+  }
   const worktreeDir = (p: Project, fid: string) => path.join(home, "worktrees", folderKey(p), fid);
   const engineWords = (e: unknown) => (e instanceof ConfigError || e instanceof DockerError || e instanceof SessionRefused || e instanceof HostError ? (e as Error).message.slice(0, 300) : "an internal error");
   /** For the PC's own log only: an unexpected error keeps its class and message, scanned for secrets first, so it can be diagnosed. */
@@ -2753,14 +2946,18 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           return;
         }
         await done("spec_signed_off", [{ type: "spec_signed_off", item: r.id, commit: so.commit, version: so.version }], BUILD_STAGE);
+        reviewLinks?.close(folderKey(p), f!.id, `Approved at ${iso(clock.now())}. Development has started.`);
         notify(`Factory: ${f!.id} is ready for development`, `Spec v${so.version ?? "?"} is signed off.`);
         startBuild(p, f!);
         return;
       }
-      await done("signoff_changes", [
+      // F-028 FR-9: Reject restarts the interview from its first question; Request changes carries on from the spec.
+      const why = e.action === "rejected" ? "signoff_rejected" : "signoff_changes";
+      await done(why, [
         { type: "signoff_withdrawn", item: r.id, reason: e.action },
-        { type: "returned", return: { why: "signoff_changes", item: r.id, ...(e.note !== undefined ? { note: e.note } : {}) } },
+        { type: "returned", return: { why, item: r.id, ...(e.note !== undefined ? { note: e.note } : {}) } },
       ], INTERVIEW_STAGE);
+      reviewLinks?.updating(folderKey(p), f!.id);
       launchAnalyst(p, f!);
       return;
     }
@@ -4868,12 +5065,15 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   /** F-016 FR-8: the Spec sign-off item; the orchestrator's evidence is outside text (F-011 SR-10). */
   async function fileSignoff(p: Project, f: FeatureInterview, a: { specPath: string; version: number | null; commit: string; checks: Check[] }): Promise<string> {
     const accepted = [...f.state.stReview.accepted.entries()].map(([n, item]) => `${findingRef(n)} accepted as a risk in ${item}`);
+    // F-028 FR-1, OQ-5: the feature's review link, shown on the issue too (H-0299).
+    const link = reviewLinks?.ensure(folderKey(p), f.id) ?? null;
     const item: ItemInput = {
       kind: "spec", key: `signoff:${f.id}`, title: `${f.id} ${f.state.title}, spec v${a.version ?? "?"}`, priority: "high", blocking: true, created_by: "engine", feature: f.id,
       links: [{ kind: "file", ref: a.specPath }],
       effect: { type: "spec_signoff", feature: f.id, commit: a.commit, version: a.version },
       sections: {
-        Summary: [{ engine: `${f.id} spec version ${a.version ?? "?"} (\`${a.specPath}\` at commit \`${a.commit.slice(0, 12)}\` on \`${f.state.branch}\`) passed the readiness gate. Approve starts development on exactly this commit; any later change to the branch needs a new sign-off.` }],
+        Summary: [{ engine: `${f.id} spec version ${a.version ?? "?"} (\`${a.specPath}\` at commit \`${a.commit.slice(0, 12)}\` on \`${f.state.branch}\`) passed the readiness gate. Approve starts development on exactly this commit; any later change to the branch needs a new sign-off.` },
+          ...(link ? [{ engine: `Review the full spec on the PC that runs the factory: ${linkUrl(link)}` }] : [])],
         Readiness: [
           { engine: "Every code check passed: interview checks, Security and Testability Review findings resolved, sections, requirements and criteria. The orchestrator's judgment of checks 1 to 4:" },
           { outside: a.checks.map((c) => `${c.name}: ${c.passed ? "passed" : "failed"}. ${c.evidence}`).join("\n"), author: "the orchestrator" },
@@ -4883,11 +5083,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     };
     // FR-9: a sign-off item reopened because the branch moved is revised, not filed again.
     const open = await p.inbox!.openByKey(item.key!);
+    let id: string;
     if (open) {
       await p.inbox!.revise(open.id, item);
-      return open.id;
+      id = open.id;
+    } else id = await p.inbox!.file(item);
+    if (link) {
+      reviewLinks!.attach(folderKey(p), f.id, { item: id, version: a.version, commit: a.commit, spec_path: a.specPath });
+      log.info(`${f.id}: review the spec at ${linkUrl(link)}`);
     }
-    return p.inbox!.file(item);
+    return id;
   }
 
   // F-011 FR-5: each project's inbox is read every poll while the engine runs.
@@ -5151,6 +5356,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     },
     async crash() {
       dead = true;
+      await linkServer?.close().catch(() => undefined);
       for (const t of prTimers) clearTimeout(t);
       polling.abort();
       for (const j of jobs.values()) j.turns?.close();
@@ -5197,6 +5403,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         polling.abort();
         await watcher;
         await Promise.all(pollers);
+        await linkServer?.close().catch(() => undefined);
         for (const j of jobs.values()) j.turns?.close();
         await Promise.all([...jobs.values()].map((j) => j.done));
         for (const p of projects) {
@@ -5313,8 +5520,19 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (p.state === "running") pollers.push(renewLeases(p).catch((e) => log.warn(`${p.name}: the lease renewal stopped (${engineWords(e)}).`)));
   };
 
+  if (o.reviewLink) {
+    try {
+      linkServer = await startLinkServer(o.reviewLink.port, linkHandler);
+      reviewLinks = new ReviewLinks(home, clock);
+      log.info(`Review links are on: the review page is served at http://127.0.0.1:${linkServer.port}/ (F-028).`);
+    } catch (e) {
+      // FR-13: sign-off works as before; the engine says why there is no link.
+      log.warn(`Review links are off: port ${o.reviewLink.port} couldn't be used on 127.0.0.1 (${engineWords(e)}). Sign-off works in the console and on GitHub as before.`);
+    }
+  }
   for (const p of projects) await resumeProject(p);
   for (const p of projects) startPolling(p);
+  if (reviewLinks) pollers.push(watchLinks());
   for (const p of projects) if (p.waitKey) p.waitWas = await p.waitKey().catch(() => null);
   if (o.projectPollMs !== 0) watcher = watchProjects();
   return handle;

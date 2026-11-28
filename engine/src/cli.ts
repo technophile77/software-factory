@@ -372,7 +372,8 @@ async function main(argv: string[]): Promise<number> {
     };
     return sub === "list" ? mcpList(deps) : mcpCheck(deps, server!);
   }
-  const gitleaks = f.gitleaks ?? readEngineConfig(home).gitleaks;
+  const engineConfig = readEngineConfig(home);
+  const gitleaks = f.gitleaks ?? engineConfig.gitleaks;
   if (!gitleaks || !path.isAbsolute(gitleaks)) {
     process.stderr.write("Give the gitleaks binary's absolute path with --gitleaks or `gitleaks:` in engine.yaml.\n");
     return 2;
@@ -381,6 +382,7 @@ async function main(argv: string[]): Promise<number> {
   const engine = await startEngine({
     masterRepo: master, engineHome: home, gitleaks: { path: gitleaks }, push: true, agents: await agentRuntime(home),
     factoryLock: { dir: path.join(defaultEngineHome(), "run") },
+    ...(engineConfig.reviewLink ? { reviewLink: engineConfig.reviewLink } : {}),
     onProject: (p) => process.stderr.write(projectLine(p)),
   });
   for (const p of engine.projects) process.stderr.write(projectLine(p));

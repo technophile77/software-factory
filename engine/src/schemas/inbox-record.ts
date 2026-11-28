@@ -23,7 +23,7 @@ const historyAction = z.enum([
 ]);
 const source = z.enum(["reaction", "command"]);
 /** F-021 (H-0246): owner answers may also come from the console, proven by a file in the engine folder. */
-const answerSource = z.enum(["reaction", "command", "console"]);
+const answerSource = z.enum(["reaction", "command", "console", "link"]);
 
 const option = z.strictObject({ id: text(3), label: text(500) });
 const link = z.strictObject({ kind: text(40), ref: text(2000) });
@@ -40,12 +40,14 @@ const history = z.strictObject({
   signed_in: z.boolean().optional(),
   /** Console answers only: sha256 of the entry without this field, as the local answer file holds it (F-021 FR-10). */
   console_answer: sha.optional(),
+  /** F-028 H-0300: review link answers only, the same proof as `console_answer`. */
+  link_answer: sha.optional(),
   actor_id: ghId.optional(),
   comment_id: ghId.optional(),
   reaction_id: ghId.optional(),
   ref: text(2000).optional(),
   note: text(4000).optional(),
-  confirmed_by: z.union([z.strictObject({ source, comment_id: ghId, reaction_id: ghId.optional() }), z.strictObject({ source: z.literal("console") })]).optional(),
+  confirmed_by: z.union([z.strictObject({ source, comment_id: ghId, reaction_id: ghId.optional() }), z.strictObject({ source: z.literal("console") }), z.strictObject({ source: z.literal("link") })]).optional(),
   pending: text(200).optional(),
   /** confirm_requested only: the owner's action waiting for its confirmation. */
   chosen: z.strictObject({ action: text(200), source, comment_id: ghId, reaction_id: ghId.optional(), url: text(2000), note: text(4000).optional() }).optional(),

@@ -243,6 +243,8 @@ describe("FR-15: inputs", () => {
       transcript: ["after", "feature"],
       // F-015 FR-27: the console's cancel.
       cancel: ["feature", "reason"],
+      // F-028 FR-10: the console's Review links menu.
+      links: ["do", "feature", "target"],
     });
   });
 });
