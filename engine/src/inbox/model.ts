@@ -79,7 +79,8 @@ export function actionsFor(item: Pick<ItemInput, "kind" | "options" | "steps">):
     case "testing":
       return [...(item.steps ?? []).map((_, i) => `step:${i + 1}`), "research", "defer"];
     case "spec":
-      return ["approve", "changes", "defer"];
+      // F-028 FR-9 (H-0299): Reject sends the feature back to the start of its interview.
+      return ["approve", "reject", "changes", "defer"];
     case "maturity":
       return ["approve", "reject", "defer"];
     case "notice":
@@ -90,6 +91,7 @@ export function actionsFor(item: Pick<ItemInput, "kind" | "options" | "steps">):
 /** F-011 FR-11: actions that need a second, confirming step. */
 export function isRisky(item: Pick<ItemInput, "kind" | "category">, action: ActionId): boolean {
   if (action === "approve") return item.kind === "hygiene" || item.kind === "maturity" || item.kind === "spec";
+  if (action === "reject" && item.kind === "spec") return true;
   return item.kind === "decision" && item.category === "Security" && action.startsWith("choose:");
 }
 

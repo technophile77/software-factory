@@ -165,6 +165,9 @@ export function analystReturnTurn(feature: string, specPath: string, returns: Re
   if (returns.some((r) => r.why === "readiness_failed")) {
     lines.push(`For each "readiness_failed" below, the readiness gate found a gap in the spec. Fix each gap through the interview: ask the owner where the spec needs their answer, never fill it in yourself.`);
   }
+  if (returns.some((r) => r.why === "signoff_rejected")) {
+    lines.push(`For each "signoff_rejected" below, the owner rejected the spec at sign-off (F-028 FR-9). Run the whole requirements interview again from the first question: ask every question again with interview_ask, use the rejected spec only as background, and take the owner's note, if there is one, as the reason. Keep the spec file and its version numbering, and add a change log row saying the owner rejected the earlier version.`);
+  }
   if (returns.some((r) => r.why === "signoff_changes" || r.why === "owner_note")) {
     lines.push(`For each "signoff_changes" or "owner_note" below, the owner asked for changes to the spec. Work them through the interview with the owner.`);
   }

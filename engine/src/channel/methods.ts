@@ -42,8 +42,19 @@ export interface ProjectChannel {
    * change, the hold's words and which inbox records the console may see.
    */
   held?(): { reason: string; shows(r: InboxRecord): boolean } | null;
+  /** F-028 (channel v1.10, H-0303): the project's spec review links, or null while links are off. */
+  reviewLinks?(): ReviewLinkControl | null;
   /** Files the Security item behind a -32008 for a secret the scan found (H-0084). */
   secretRefused(where: string, found: SecretFound, feature?: string): Promise<void>;
+}
+
+/** F-028 FR-10: what the console's `links` commands do. */
+export interface ReviewLinkControl {
+  list(): Array<{ feature: string; state: string; created_at: string; expires_at: string; url: string }>;
+  /** False: the feature has no open link. */
+  revoke(feature: string): boolean;
+  /** Null: the feature has no open sign-off to show. */
+  renew(feature: string): Promise<string | null>;
 }
 
 export interface EngineControl {
@@ -344,6 +355,24 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
           }
           throw e;
         }
+      }
+      // Channel v1.10 (F-028 FR-10, H-0303): the console lists, revokes and makes review links.
+      case "review_link.list":
+      case "review_link.revoke":
+      case "review_link.new": {
+        only(p, method === "review_link.list" ? ["session"] : ["session", "feature"]);
+        project.sessions.approved(p.session);
+        const links = project.reviewLinks?.() ?? null;
+        if (!links) throw new RpcError(RPC.unknown, "Review links are off: engine.yaml doesn't turn them on, or their port couldn't be used.");
+        if (method === "review_link.list") return { links: links.list() };
+        const f = feature(p.feature);
+        if (method === "review_link.revoke") {
+          if (!links.revoke(f.id)) throw new RpcError(RPC.unknown, `${f.id} has no live review link.`);
+          return { revoked: true };
+        }
+        const url = await links.renew(f.id);
+        if (!url) throw new RpcError(RPC.invalidParams, `${f.id} has no open spec sign-off.`);
+        return { url };
       }
       default:
         throw new RpcError(RPC.methodNotFound, "Method not found.");

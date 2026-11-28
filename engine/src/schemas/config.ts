@@ -57,7 +57,12 @@ export const projectFile = z.strictObject({
 
 /** `~/.software-factory/engine.yaml` (the engine home). */
 /** `master` (F-023 FR-16): the master clone, so `start` works from any folder. */
-export const engineFile = z.strictObject({ gitleaks: text(4096).optional(), master: text(4096).optional() });
+export const engineFile = z.strictObject({
+  gitleaks: text(4096).optional(),
+  master: text(4096).optional(),
+  /** F-028 H-0301: spec review links on 127.0.0.1. Missing: off. */
+  review_link: z.strictObject({ enabled: z.boolean().optional(), port: z.number().int().min(1024).max(65535).optional() }).optional(),
+});
 
 const endpoint = z.strictObject({
   base_url: text(2000),

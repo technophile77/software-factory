@@ -150,7 +150,7 @@ export interface StReviewState {
  * spec next passes the interview checks.
  */
 export interface Return {
-  why: "st_review_choice" | "st_review_reask" | "st_review_risk_accepted" | "st_review_unresolved" | "readiness_failed" | "signoff_changes" | "owner_note";
+  why: "st_review_choice" | "st_review_reask" | "st_review_risk_accepted" | "st_review_unresolved" | "readiness_failed" | "signoff_changes" | "signoff_rejected" | "owner_note";
   item?: string;
   finding?: number;
   option?: string;
