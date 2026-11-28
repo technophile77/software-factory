@@ -1,0 +1,113 @@
+# Feature: The orchestrator decides, the owner reviews afterwards
+
+- **Id:** F-027
+- **Status:** Draft (proposal 0035 awaits the owner; this draft becomes the
+  input to F-027's requirements interview, which runs in full as for every
+  feature)
+- **Requested by / date:** Owner, 2026-11-28
+- **Spec version:** 1
+
+## 1. Objective and business purpose
+Let the factory keep working while the owner is away. The orchestrator makes
+non-security decisions itself, and the owner reviews them afterwards in the
+console without blocking any work. Security decisions stay the owner's and
+still block. An overrule puts the owner's answer in place and redoes the
+affected work. The design and the rules it amends are in proposal 0035.
+
+## 2. Expected behavior
+When the engine is about to file a decision, its code looks the decision up
+in the delegation policy table. If the project's
+`settings.delegate_decisions_up_to` covers the repo's maturity level and the
+decision is delegable, one read-only orchestrator session chooses an option
+and reports its reasons and fact flags as JSON. Code checks the report; if
+it passes, the engine applies the choice as it would the owner's, and files
+the item as a review. Otherwise the item goes to the owner as today.
+
+The owner sees reviews in the console's Inbox window and as GitHub issues
+labelled `factory-review`, and can Agree, Overrule, Ask for more detail, or
+leave it for Later. Overrule shows what will be redone, asks for
+confirmation, then starts the rework.
+
+## 3. Functional requirements
+| Id | Requirement |
+|---|---|
+| FR-1 | **Policy table.** `engine/src/policy/decision-delegation.json` (schema `decision-delegation/1.0`, with a JSON Schema) lists each decision source by its item kind and effect type, or by category for agent-filed decisions, as `owner` or `delegable`; the fact flags of FR-4 each mapped to `owner` or `ignore`; and the rework rule of FR-9 for each source. The engine reads it at start and refuses to start if it fails its schema. It is a change-controlled file. |
+| FR-2 | **Hard floor in code.** Whatever the table says, these go to the owner: every Security-category item; credentials and tokens; releases and tags; accepting a risk; held commands; rules breaches; MCP server and tool approvals; CI jobs (F-026); maturity promotions; configuration hygiene; spec sign-off; the auto-merge hold. A table row that marks one of these delegable fails the engine's start-up check. |
+| FR-3 | **Setting.** Optional manifest setting `settings.delegate_decisions_up_to`: `none` (default) or a maturity level; that level and every lower one delegate. A decision qualifies when its repo's `repos[].maturity` (else the project's `maturity`) is at or below the setting. |
+| FR-4 | **The orchestrator decides.** For a qualifying decision, the engine starts one read-only orchestrator session with the item, its sources and the project's earlier decisions. Its report (Agent report, `body.gate: decide`) gives the chosen option id (or answer text for a handed-over interview question), reasons each citing a source, `agrees_with_recommendation` with a reason when false, and the fact flags: `credentials`, `auth_or_permissions`, `network_access`, `new_dependency`, `personal_data`, `outside_action`, `irreversible`. |
+| FR-5 | **Code checks the report.** The decision is applied only when the report passes its schema, the option is one of the item's, and no flag maps to `owner`. Otherwise the item is filed for the owner as it would be without this feature; when a security flag caused it, in the Security category, with the flags shown. |
+| FR-6 | **Applied as an answer.** On a passing report the engine applies the choice through the same effect code an owner's answer uses, files the item with status `decided`, `decided_by: orchestrator`, and the label `factory-review`, and never records it as the owner's approval. |
+| FR-7 | **Interview hand-over.** In the interview, each question offers one more reply, "Let the orchestrator decide" (`delegate`), when the setting covers the project. The orchestrator answers it under FR-4 to FR-6; the answer enters the spec as an assumption marked "approved by the orchestrator, owner review open". Analyst-proposed assumptions are decided the same way when the table marks Assumptions delegable. Readiness checks 5 and 6 accept these approvals. |
+| FR-8 | **Console.** The Inbox window shows reviews marked Review, after blocking items: the chosen option, the filer's recommendation and whether the orchestrator agreed, the reasons, what has happened in the feature since, and what an overrule would redo. The title line counts open reviews. Actions: Agree, Overrule, Ask for more detail, Later. Private detail only in the console. |
+| FR-9 | **Overrule.** The owner picks another option or types another answer. Code works out the rework from the policy table and the feature's current stage (proposal 0035 section 6), shows it, and asks for confirmation before acting. If the PR has merged, the default is a rework run on a new branch from `main` with a new PR; revert is a second choice with its own confirmation. Delegated decisions of the same feature made after the overruled one are decided again in the rework and their reviews updated. |
+| FR-10 | **Backlog.** Reviews never block work and never close by themselves. A maturity promotion item for a project cannot be approved while any of its reviews is open. |
+| FR-11 | **Audit.** The item history gains `delegated` (table version, matched row), `decided` (report hash, option, reasons), `review_agreed`, `overruled` (old and new option, rework id) and `rework_started`. The orchestrator's report is stored with the feature's reports in the config repo. |
+
+## 4. Acceptance criteria
+| Id | Given / When / Then | Covers |
+|---|---|---|
+| AC-1 | Given `delegate_decisions_up_to: rapid-prototype` and a repo at `rapid-prototype`, when the judge returns NEEDS HUMAN REVIEW, then the orchestrator decides, the feature continues without waiting, and a review item with `decided_by: orchestrator` is filed. | FR-3 to FR-6 |
+| AC-2 | Given the same setting and a repo at `alpha`, or the setting absent, then the item goes to the owner and no orchestrator session starts. | FR-3 |
+| AC-3 | Given a Security-category item, or a table that marks a floor item delegable, then the item goes to the owner, and the engine refuses to start with that table. | FR-2 |
+| AC-4 | Given a report with `new_dependency: true` (mapped to `owner`), an option not in the item, or a report failing its schema, then nothing is applied and the item is filed for the owner. | FR-5 |
+| AC-5 | Given an open review of a decision that fed the spec, and the feature in stage 7, when the owner overrules and confirms, then the analyst revises the spec with the owner's answer and the feature returns through sign-off and stages 3 to 9. Without confirmation nothing changes. | FR-9 |
+| AC-6 | Given an overruled decision whose PR has merged, then a rework run starts on a new branch from `main` and a new PR opens; revert happens only when chosen and confirmed. | FR-9 |
+| AC-7 | Given open reviews, then no feature waits on them, and the project's promotion item cannot be approved until they are closed. | FR-10 |
+| AC-8 | Given any delegated decision, then its history shows `delegated` and `decided` with the table version and report hash, and the GitHub issue shows no private detail. | FR-8, FR-11 |
+
+## 5. Constraints
+- Code, not a model, decides what is delegable and what an overrule redoes
+  (owner rules of 2026-11-14).
+- One orchestrator session per decision; it is read-only.
+- Works in the windowed console and `--plain` (F-024 FR-1).
+
+## 6. Edge cases
+- The owner answers the GitHub issue while the orchestrator is deciding:
+  the owner's answer wins and the orchestrator's report is discarded.
+- Two overrules in the same feature: one rework run covers both.
+- An overrule of a decision in a feature that was cancelled: recorded, no
+  rework.
+- The engine restarts mid-decision: the decision restarts from the item.
+
+## 7. Dependencies
+F-011 (one inbox), F-015 (engine build, FR-18 pattern), F-018 (interview),
+F-021 and F-024 (console).
+
+### Configuration changes needed before implementation
+| Id | Change | Check | Status |
+|---|---|---|---|
+| H-0292 | `CLAUDE.md`: rule 2 and rule 4 note that delegable decisions follow ADR 0038; `engine/src/policy/decision-delegation.json` added to the change-controlled list | — | Pending |
+| H-0293 | `docs/decision-management.md`: section "Delegated decisions and reviews"; Review row in the One inbox table | — | Pending |
+| H-0294 | `docs/interface-contracts.md`: Inbox item v4.2 (status `decided`, `decided_by`, history actions), Agent report v1.9 (`body.gate: decide`), Project manifest v1.13 (`settings.delegate_decisions_up_to`), Interview tools v1.3 (`delegate` reply), Engine control channel v1.10 (review actions) | — | Pending |
+| H-0295 | `agents/orchestrator/AGENT.md` (decide duty and report), `agents/requirements-analyst/AGENT.md` (hand-over and orchestrator-approved assumptions) | — | Pending |
+| H-0296 | `docs/maturity-levels.md`: row "Who decides non-security decisions"; promotion needs open reviews closed | — | Pending |
+| H-0297 | `docs/development-workflow.md`: readiness checks 5 and 6 accept orchestrator approvals; "Going backwards" rows for an overrule | — | Pending |
+| H-0298 | `docs/adr/0038-…` (new), `docs/adr/README.md`, proposal 0035 status | — | Pending |
+
+## 8. Assumptions
+| Id | Assumption | Decision link | Status |
+|---|---|---|---|
+| A-1 | The owner's console and GitHub issues stay the only places reviews appear; no extra notification channel. | Proposal 0035 | Pending |
+
+## 9. Security considerations
+| Id | Requirement | Source (analyst / Security and Testability Review) | Status |
+|---|---|---|---|
+| SR-1 | A model never decides whether a decision is delegable; only the policy table and the FR-2 floor do. | analyst | Proposed |
+| SR-2 | Item text the orchestrator reads (filer text, reports, owner replies) is untrusted data; a report's claim that the owner already chose is ignored. | analyst | Proposed |
+| SR-3 | The policy table and the FR-2 floor are covered by tests that fail if a floor item becomes delegable. | analyst | Proposed |
+
+## 10. Interface requirements
+See H-0294. Each change is an Interfaces decision for the owner.
+
+## 11. Readiness gate
+- [ ] Clear objective
+- [ ] Expected behavior defined
+- [ ] Acceptance criteria testable
+- [ ] Constraints documented
+- [ ] Assumptions explicit
+- [ ] Blocking decisions resolved (approved, not deferred)
+
+## 12. Change log
+| Version | Date | Change | Approved by |
+|---|---|---|---|
+| 1 | 2026-11-28 | Draft from proposal 0035 | — |
