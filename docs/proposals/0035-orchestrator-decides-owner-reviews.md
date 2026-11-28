@@ -221,8 +221,8 @@ Asked on decision cards, one at a time:
    all of them go to the orchestrator, risk accepted.
 2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
    the per-project setting of section 4, default `none`.
-3. **Overrule after merge.** Recommended: a rework PR forward, with revert
-   offered as a second choice. Alternative: revert first, then rework.
+3. **Overrule after merge. Decided (owner, 2026-11-28 18:44Z, decision
+   card):** a rework PR forward, with revert offered as a second choice.
 4. **Unreviewed backlog.** Recommended: never block, close all reviews
    before a promotion. Alternatives: pause delegation past a cap of open
    reviews; close unreviewed items after 14 days as "not reviewed".
