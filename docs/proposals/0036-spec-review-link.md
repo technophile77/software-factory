@@ -13,7 +13,7 @@
   settings block)
 - **Status:** Open. OQ-1 decided: D, PC only (owner, decision card,
   2026-11-28 18:59Z); OQ-2 decided: A (19:01Z); OQ-3 decided: B, restart the
-  interview (19:02Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
+  interview (19:02Z); OQ-4 decided: A (19:03Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
   a time. The feature spec is `docs/features/F-028-spec-review-link.md`.
 - **Related:** F-011 (inbox on GitHub issues, FR-11 confirm step), F-015
   FR-27 (cancel a feature), F-018 / F-021 (console answers, first answer
@@ -121,6 +121,8 @@ F-011 FR-11 makes spec-sign-off Approve a risky action with a second step.
   page ("Confirm: approve F-028 v3, development starts"). Request changes
   needs the text box filled, no second tap.
 - B. One tap for each button.
+
+**Decided: A** (owner, decision card, 2026-11-28 19:03Z).
 
 ### OQ-5. Where the link appears (Security)
 
