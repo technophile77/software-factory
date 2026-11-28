@@ -1,9 +1,8 @@
 # Feature: The orchestrator decides, the owner reviews afterwards
 
 - **Id:** F-027
-- **Status:** Draft (proposal 0035 awaits the owner; this draft becomes the
-  input to F-027's requirements interview, which runs in full as for every
-  feature)
+- **Status:** Draft, requirements interview in progress (proposal 0035
+  and ADR 0038 approved by the owner 2026-11-28 23:43Z)
 - **Requested by / date:** Owner, 2026-11-28
 - **Spec version:** 1
 
@@ -84,7 +83,7 @@ F-021 and F-024 (console).
 | H-0295 | `agents/orchestrator/AGENT.md` (decide duty and report), `agents/requirements-analyst/AGENT.md` (spec entries decided by the orchestrator are marked as such) | — | Pending |
 | H-0296 | `docs/maturity-levels.md`: row "Who decides non-security decisions"; promotion needs open reviews closed | — | Pending |
 | H-0297 | `docs/development-workflow.md`: "Going backwards" rows for an overrule | — | Pending |
-| H-0298 | `docs/adr/0038-…` (new), `docs/adr/README.md`, proposal 0035 status | — | Pending |
+| H-0298 | `docs/adr/0038-orchestrator-decides-owner-reviews.md` (new), `docs/adr/README.md`, proposal 0035 status | — | Applied (owner, 2026-11-28 23:43Z) |
 
 ## 8. Assumptions
 | Id | Assumption | Decision link | Status |

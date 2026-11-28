@@ -43,4 +43,5 @@ in order, using `template.md`.
 | [0035](0035-ink-for-the-windowed-console.md) | Ink draws the windowed console | Accepted |
 | [0036](0036-project-mcp-servers.md) | Projects add their own MCP servers, declared in the manifest | Accepted |
 | [0037](0037-separate-ci-token.md) | A separate CI token lands the CI jobs the owner approves | Accepted |
+| [0038](0038-orchestrator-decides-owner-reviews.md) | The orchestrator decides non-security build decisions; the owner reviews afterwards | Accepted |
 | [0039](0039-spec-signoff-review-link.md) | Spec sign-off from a private link on the PC | Accepted |
