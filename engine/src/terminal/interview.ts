@@ -4,9 +4,10 @@
  * `display`, right before its numbered choices (FR-4), and only the owner's
  * keystrokes are sent (FR-7). There is no model anywhere in this path.
  */
+import { spawn } from "node:child_process";
 import { parseSourceIssue } from "../constants";
 import type { Item } from "../mcp/items";
-import { CONSOLE_KEY, type Operation } from "../mcp/operations";
+import { CONSOLE_KEY, REVIEW_URL_RE, type Operation } from "../mcp/operations";
 import { clean } from "../mcp/text";
 
 type Obj = Record<string, unknown>;
@@ -34,6 +35,21 @@ export interface TerminalIo {
   windowed?: boolean;
   /** F-024 FR-11: a status the command read; the windowed console shows it at once, so a reconnect clears "(stale)". */
   status?(st: Obj): void;
+  /** F-028 FR-10: opens a review link in the default browser; absent, the OS's own opener is used. */
+  openUrl?(url: string): void;
+}
+
+/**
+ * F-028: the PC's default browser on a review link. Only a URL of the one
+ * fixed form gets here, so nothing in it can reach a shell as a command.
+ */
+export function openInBrowser(url: string): void {
+  if (!REVIEW_URL_RE.test(url)) throw new Error("not a review link");
+  const [cmd, args] = process.platform === "win32" ? ["cmd", ["/d", "/c", "start", "", url]]
+    : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  const child = spawn(cmd as string, args as string[], { stdio: "ignore", detached: true, windowsHide: true });
+  child.on("error", () => undefined);
+  child.unref();
 }
 
 export interface Timing {
@@ -172,6 +188,7 @@ const BUSY: Partial<Record<Operation, string>> = {
   reply: "Sending your reply", state: "Checking the item", close: "Closing the session",
   inbox_open: "Opening the inbox", inbox_list: "Getting the inbox", inbox_show: "Getting the item",
   inbox_answer: "Sending your answer", inbox_confirm: "Sending the code", cancel: "Cancelling the feature",
+  links: "Getting the review links",
 };
 
 const INBOX_ID = /^[DTHSMN]-\d{4,8}$/;
@@ -461,6 +478,41 @@ export class TerminalInterview {
     this.say(`${c.key} is cancelled.`);
   }
 
+  /** F-028 FR-10: the live review links, to open in the browser, revoke, or replace. */
+  private async reviewLinks(): Promise<void> {
+    for (;;) {
+      const r = await this.run("links", { feature: CONSOLE_KEY, do: "list" });
+      if (r.ok !== true) return this.show(r);
+      const links = r.links as Array<{ feature: string; state: string; expires_at: string; url: string }>;
+      if (!links.length) this.say("\nNo review link is live. One is made when a spec is ready for your sign-off.");
+      else {
+        this.say("\nReview links (they work only on this PC):");
+        for (const l of links) this.say(`  ${l.feature}: ${l.url} (${l.state === "updating" ? "waiting for the next version" : "live"}, until ${l.expires_at})`);
+      }
+      const c = await this.choose([
+        ...links.map((l) => ({ label: `Open ${l.feature}'s page in the browser`, key: `open:${l.feature}` })),
+        ...links.map((l) => ({ label: `Revoke ${l.feature}'s link`, key: `revoke:${l.feature}` })),
+        ...links.map((l) => ({ label: `Make a new link for ${l.feature} (the old one stops working)`, key: `new:${l.feature}` })),
+        { label: "Back", key: "" },
+      ]);
+      if (!("key" in c) || !c.key) return;
+      const [what, fid] = c.key.split(":") as [string, string];
+      if (what === "open") {
+        const url = links.find((l) => l.feature === fid)!.url;
+        try {
+          (this.io.openUrl ?? openInBrowser)(url);
+          this.say(`Opened ${fid}'s review page in your browser.`);
+        } catch {
+          this.say(`The browser couldn't be opened. Copy the link instead: ${url}`);
+        }
+        continue;
+      }
+      const out = await this.run("links", { feature: CONSOLE_KEY, do: what, target: fid });
+      if (out.ok !== true) this.show(out);
+      else this.say(what === "revoke" ? `${fid}'s link is revoked.` : `${fid}'s new link: ${String(out.url)}`);
+    }
+  }
+
   private async existing(): Promise<string | null> {
     const r = await this.run("list", {});
     this.show(r);
@@ -746,10 +798,12 @@ export class TerminalInterview {
           ...items.map((i) => ({ key: i.id, label: `${i.id} ${i.kind}${i.feature ? ` for ${i.feature}` : ""}, ${i.priority}${i.blocking ? ", blocking" : ""}: ${i.title}` })),
           ...asking.map((id) => ({ key: `ask:${id}`, label: `${id}: a question is waiting for you` })),
           { label: "Cancel a feature", key: "cancel" },
+          { label: "Review links", key: "links" },
           { label: "Stop", key: "" },
         ]);
         if (!("key" in c) || !c.key) return 0;
         if (c.key === "cancel") await this.cancelFeature();
+        else if (c.key === "links") await this.reviewLinks();
         else if (c.key.startsWith("ask:")) {
           this.answerOnly = true;
           try {
@@ -990,6 +1044,11 @@ export class TerminalInterview {
           continue;
         }
         req.note = note;
+      } else if (c.key === "reject" && s.kind === "spec") {
+        // F-028 FR-9: the reason goes to the analyst, who starts the interview again.
+        this.say("Why? The analyst starts the interview again with your reason. Enter on its own gives no reason.");
+        const note = (await this.text()).trim();
+        if (note) req.note = note;
       } else if (c.key.startsWith("choose:") && /\bsend it to (the [a-z ]+)/i.test(actions.find((a) => a.action === c.key)?.label ?? "")) {
         // F-015 FR-21: the role works from the owner's note when there is one.
         const role = /\bsend it to (the [a-z]+(?: [a-z]+)?)/i.exec(actions.find((a) => a.action === c.key)!.label)![1]!.replace(/ to$/, "");

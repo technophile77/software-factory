@@ -84,7 +84,7 @@ approved its content through the items above (ADR 0030).
 | Decision | Choose an option, Reject, Request changes, Ask for more research, Defer, Restore priority | On a Security decision: 🚀 or `/confirm <code>` |
 | Hygiene | Approve, Reject, Request changes, Defer | On Approve |
 | Testing | The recommended next step or another listed step, Ask for more research, Defer | No |
-| Spec sign-off | Approve, Request changes, Defer | On Approve |
+| Spec sign-off | Approve, Reject, Request changes, Defer | On Approve (Reject restarts the requirements interview, F-028) |
 | Maturity | Approve, Reject, Defer | On Approve |
 | Notice | Dismiss | No |
 

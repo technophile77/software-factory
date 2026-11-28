@@ -330,13 +330,18 @@
             "enum": [
               "reaction",
               "command",
-              "console"
+              "console",
+              "link"
             ]
           },
           "signed_in": {
             "type": "boolean"
           },
           "console_answer": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "link_answer": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
@@ -398,6 +403,19 @@
                   "source": {
                     "type": "string",
                     "const": "console"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "link"
                   }
                 },
                 "required": [

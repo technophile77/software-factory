@@ -57,7 +57,7 @@ export const privateLine = (id: string) =>
 export type ConsoleResult =
   | { recorded: Recorded }
   | { confirm: { words: string; code: string; expires_at: string } }
-  | { already: { by: "github" | "console" | "engine"; action?: string } }
+  | { already: { by: "github" | "console" | "link" | "engine"; action?: string } }
   | { changed: { rev: number } }
   | { refused: "unknown item" | "not allowed" | "no console" | "confirm failed" | "note too long" };
 
@@ -339,7 +339,7 @@ export class Inbox {
   async verify(rec: Recorded): Promise<boolean> {
     const r = rec.record;
     const e = rec.entry;
-    if (e.source === "console") return this.verifyConsole(rec);
+    if (e.source === "console" || e.source === "link") return this.verifyConsole(rec);
     const action = actionOfEntry(e);
     if (e.by !== "owner" || e.actor_id !== this.ownerId || !r.issue || e.comment_id === undefined || !action) return false;
     // An answer to an earlier revision is stale (F-011 FR-8); one whose comment or reaction an earlier answer
@@ -365,7 +365,7 @@ export class Inbox {
     // The confirm must answer the engine's request for this action, within 15 minutes of that request's comment on GitHub (FR-6).
     const k = e.confirmed_by;
     const asked = before.filter((h) => h.action === "confirm_requested" && h.pending === action && h.rev === e.rev).pop();
-    if (!k || k.source === "console" || !asked?.code) return false;
+    if (!k || k.source === "console" || k.source === "link" || !asked?.code) return false;
     const request = comments.find((x) => x.id === asked.comment_id && x.authorId === this.ownerId && x.body.startsWith("Confirm:") && x.body.includes(`/confirm ${asked.code}`));
     const cc = comments.find((x) => x.id === k.comment_id);
     if (!request || !cc) return false;
@@ -755,10 +755,8 @@ export class Inbox {
       if (gate) return gate;
       if (!this.o.local) return { refused: "no console" };
       if (!actionsFor(shape(r!)).includes(a.action)) return { refused: "not allowed" };
-      const needsNote = a.action === "changes" || a.action === "research";
-      // F-015 FR-21: an option that sends work to a role carries the owner's note, when they add one.
-      const note = needsNote ? (a.note ?? "").trim() : a.action.startsWith("choose:") && a.note?.trim() ? a.note.trim() : undefined;
-      if (needsNote && !note) return { refused: "not allowed" };
+      const note = noteOf(r!, a.action, a.note);
+      if (note === null) return { refused: "not allowed" };
       if (note !== undefined && note.length > MAX_NOTE_CHARS) return { refused: "note too long" };
       if (isRisky(r!, a.action)) {
         const code = confirmCode(this.random);
@@ -785,6 +783,43 @@ export class Inbox {
     });
   }
 
+  /**
+   * F-028 FR-7, FR-8: an answer from the review link. The page asks for the
+   * second tap itself (OQ-4), so a risky action arrives with `confirmed`
+   * and is refused without it. Otherwise the same lock, gate and record as
+   * a console answer; the proof is the same local file, under session 0,
+   * which no console session ever has.
+   */
+  linkAnswer(a: { id: string; rev: number; action: "approve" | "reject" | "changes"; note?: string; confirmed: boolean }): Promise<ConsoleResult> {
+    return this.exclusive(async () => {
+      const r = await this.read(a.id);
+      const gate = this.consoleGate(r, a.rev);
+      if (gate) return gate;
+      if (!this.o.local || r!.kind !== "spec") return { refused: "no console" };
+      if (!actionsFor(shape(r!)).includes(a.action)) return { refused: "not allowed" };
+      const note = noteOf(r!, a.action, a.note);
+      if (note === null) return { refused: "not allowed" };
+      if (note !== undefined && note.length > MAX_NOTE_CHARS) return { refused: "note too long" };
+      if (isRisky(r!, a.action) && !a.confirmed) return { refused: "confirm failed" };
+      return { recorded: await this.recordConsole(r!, a.action, note, 0, false, isRisky(r!, a.action), "link") };
+    });
+  }
+
+  /**
+   * F-028 FR-11: a fixed engine comment on an open item's issue, such as the
+   * replacement for an expired review link. Recorded as the engine's own,
+   * so it is never read as a command. False when there is no issue yet.
+   */
+  engineComment(id: string, text: string): Promise<boolean> {
+    return this.exclusive(async () => {
+      const r = await this.read(id);
+      if (!r || r.status !== "open" || !this.c || r.issue === undefined) return false;
+      await this.reply(r, text);
+      await this.write(r, "engine comment posted");
+      return true;
+    });
+  }
+
   /** FR-7: an item answered elsewhere, withdrawn or revised since the owner saw it. */
   private consoleGate(r: InboxRecord | null, rev: number): ConsoleResult | null {
     if (!r) return { refused: "unknown item" };
@@ -793,7 +828,8 @@ export class Inbox {
       const lastOwner = [...r.history].reverse().find((h) => h.by === "owner");
       if (r.status === "closed" || !lastOwner) return { already: { by: "engine" } };
       const action = actionOfEntry(lastOwner);
-      return { already: { by: lastOwner.source === "console" ? "console" : "github", ...(action ? { action: actionWords(r, action) } : {}) } };
+      const by = lastOwner.source === "console" || lastOwner.source === "link" ? lastOwner.source : "github";
+      return { already: { by, ...(action ? { action: actionWords(r, action) } : {}) } };
     }
     const now = currentRevision(r).rev;
     return rev === now ? null : { changed: { rev: now } };
@@ -804,28 +840,31 @@ export class Inbox {
    * folder just before it, then the issue. A GitHub that can't be reached
    * leaves the comment and the close to the next poll (`syncConsole`).
    */
-  private async recordConsole(r: InboxRecord, action: ActionId, note: string | undefined, session: number, signedIn: boolean, confirmed: boolean): Promise<Recorded> {
+  private async recordConsole(r: InboxRecord, action: ActionId, note: string | undefined, session: number, signedIn: boolean, confirmed: boolean, source: "console" | "link" = "console"): Promise<Recorded> {
     const [verb, arg] = action.split(":");
     const m = RECORDS[verb!]!;
     const entry: History = {
       at: iso(this.o.clock.now()), by: "owner", action: m.action,
       ...(verb === "choose" ? { option: arg! } : {}), ...(verb === "step" ? { step: Number(arg) } : {}),
-      rev: currentRevision(r).rev, source: "console", signed_in: signedIn,
+      rev: currentRevision(r).rev, source,
+      // F-028 H-0300: a link answer has no console session, so nothing to say about sign-in.
+      ...(source === "console" ? { signed_in: signedIn } : {}),
       ...(note !== undefined ? { note } : {}),
-      ...(confirmed ? { confirmed_by: { source: "console" as const } } : {}),
+      ...(confirmed ? { confirmed_by: { source } } : {}),
     };
     const hash = entryHash(entry);
     this.o.local!.writeAnswer({ id: r.id, n: r.history.length, rev: entry.rev!, action, ...(note !== undefined ? { note } : {}), at: entry.at, session, entry_sha256: hash });
-    entry.console_answer = hash;
+    if (source === "link") entry.link_answer = hash;
+    else entry.console_answer = hash;
     r.history.push(entry);
     if (verb === "defer") r.effective_priority = priorityLower(r.effective_priority);
     if (verb === "restore") r.effective_priority = r.priority;
     r.status = m.status;
-    await this.write(r, `${m.action}${verb === "choose" ? ` ${arg}` : ""} by the owner in the console`);
+    await this.write(r, `${m.action}${verb === "choose" ? ` ${arg}` : ""} by the owner ${source === "link" ? "from the review link" : "in the console"}`);
     if (KEEPS_OPEN.has(action)) {
       // The item stays open, so its issue does too; a failed comment or label change is only cosmetic.
       if (this.c && r.issue !== undefined) {
-        await this.reply(r, engineText.recordedConsole(actionWords(r, action))).catch(() => undefined);
+        await this.reply(r, recordedText(source, actionWords(r, action))).catch(() => undefined);
         if (verb === "defer" || verb === "restore") await this.api.updateIssue(this.repo, r.issue, { labels: renderLabels(r) }).catch(() => undefined);
         await this.write(r, "console answer posted").catch(() => undefined);
       }
@@ -840,7 +879,7 @@ export class Inbox {
     if (!this.c) return;
     const i = r.history.map((h) => h.by === "owner").lastIndexOf(true);
     const e = r.history[i];
-    if (!e || e.source !== "console") return;
+    if (!e || (e.source !== "console" && e.source !== "link")) return;
     const action = actionOfEntry(e);
     if (!action || KEEPS_OPEN.has(action) || r.history.slice(i + 1).some((h) => h.by === "engine" && h.action === "closed")) return;
     if (r.issue === undefined) {
@@ -852,7 +891,7 @@ export class Inbox {
       }
     }
     if (r.issue !== undefined) {
-      await this.reply(r, engineText.recordedConsole(actionWords(r, action)));
+      await this.reply(r, recordedText(e.source, actionWords(r, action)));
       await this.api.updateIssue(this.repo, r.issue, { state: "closed" });
     }
     r.history.push({ at: iso(this.o.clock.now()), by: "engine", action: "closed" });
@@ -865,9 +904,13 @@ export class Inbox {
     const e = rec.entry;
     const action = actionOfEntry(e);
     const n = r.history.indexOf(e);
-    if (!this.o.local || e.by !== "owner" || !action || n < 0 || e.rev !== currentRevision(r).rev || !e.console_answer) return false;
+    const proof = e.source === "link" ? e.link_answer : e.console_answer;
+    if (!this.o.local || e.by !== "owner" || !action || n < 0 || e.rev !== currentRevision(r).rev || !proof) return false;
+    // A proof field belongs to its own source: a console entry carrying link_answer, or the reverse, is forged.
+    if ((e.source === "link" ? e.console_answer : e.link_answer) !== undefined) return false;
     const file = this.o.local.readAnswer(r.id, n);
-    return !!file && file.entry_sha256 === e.console_answer && entryHash(e) === e.console_answer && file.rev === e.rev && file.action === action && file.at === e.at;
+    if (!file || (e.source === "link") !== (file.session === 0)) return false;
+    return file.entry_sha256 === proof && entryHash(e) === proof && file.rev === e.rev && file.action === action && file.at === e.at;
   }
 
 }
@@ -896,7 +939,7 @@ const shape = (r: InboxRecord) => ({ kind: r.kind, ...(r.options ? { options: r.
 export function entryHash(e: History): string {
   const canon = (v: unknown): unknown =>
     v && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.keys(v).filter((k) => k !== "console_answer").sort().map((k) => [k, canon((v as Record<string, unknown>)[k])]))
+      ? Object.fromEntries(Object.keys(v).filter((k) => k !== "console_answer" && k !== "link_answer").sort().map((k) => [k, canon((v as Record<string, unknown>)[k])]))
       : v;
   return sha256(JSON.stringify(canon(e)));
 }
@@ -911,7 +954,23 @@ interface Chosen {
 }
 
 /** F-011 FR-11: the confirm comment's fixed target per kind. */
+/**
+ * The note an answer carries: required for changes and research, optional on
+ * a Decision option (F-015 FR-21) and on a spec Reject (F-028 FR-9), none
+ * otherwise. Null: a required note is missing.
+ */
+function noteOf(r: InboxRecord, action: ActionId, given: string | undefined): string | undefined | null {
+  const t = (given ?? "").trim();
+  if (action === "changes" || action === "research") return t || null;
+  if (action.startsWith("choose:") || (action === "reject" && r.kind === "spec")) return t || undefined;
+  return undefined;
+}
+
+const recordedText = (source: History["source"], what: string): string =>
+  source === "link" ? engineText.recordedLink(what) : engineText.recordedConsole(what);
+
 function confirmTarget(r: InboxRecord, action: ActionId): string {
+  if (r.kind === "spec" && action === "reject") return `for ${r.feature ?? r.id}: its requirements interview starts again`;
   switch (r.kind) {
     case "hygiene": return `for ${r.id}, which lands on main`;
     case "maturity": return `for ${r.id} (${r.repo})`;
@@ -937,7 +996,7 @@ function checkItem(item: ItemInput): void {
 
 /** A confirm given on GitHub; console confirms carry no comment or reaction. */
 function githubConfirm(h: History): { source: "reaction" | "command"; comment_id: number; reaction_id?: number } | undefined {
-  return h.confirmed_by && h.confirmed_by.source !== "console" ? h.confirmed_by : undefined;
+  return h.confirmed_by && h.confirmed_by.source !== "console" && h.confirmed_by.source !== "link" ? h.confirmed_by : undefined;
 }
 
 /** The action an owner history entry recorded, as action comments name it. */

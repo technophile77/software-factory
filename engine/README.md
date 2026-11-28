@@ -111,6 +111,22 @@ The gitleaks binary's absolute path comes from `--gitleaks` or from
 `gitleaks:` in `<engine home>/engine.yaml`. The engine refuses to run any
 build other than the pinned one.
 
+**Review links (F-028, ADR 0039).** With this block in `engine.yaml`, each
+Spec sign-off item also gets a private link that shows the whole spec with
+Approve, Reject and Request changes buttons, in a browser on this PC only:
+
+```yaml
+review_link:
+  enabled: true    # default false; a missing block is off
+  port: 8743       # 1024 to 65535; the page is served on 127.0.0.1 only
+```
+
+The link is on the sign-off issue and in the engine log, and the console's
+"Review links" menu lists, opens, revokes and replaces it. Anyone who has the
+link and is on this PC can answer as you; it stops working after Approve, a
+revoke, or 14 days (when a new one replaces it). If the port is taken, the
+engine runs without links and the log says why.
+
 The engine home defaults to:
 
 - Linux and macOS: `~/.software-factory/engine`
