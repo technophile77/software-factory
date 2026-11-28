@@ -23,7 +23,7 @@ import { clean, fence, isWellFormed, quotesReply } from "./text";
 type Obj = Record<string, unknown>;
 export type Operation =
   | "status" | "start" | "list" | "open" | "approval" | "next" | "reply" | "state" | "close"
-  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel";
+  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links";
 
 /**
  * F-021: the session key a console session is kept under. Feature ids are
@@ -51,7 +51,11 @@ export const FIELDS: Record<Operation, readonly string[]> = {
   inbox_confirm: ["feature", "item", "rev", "code"],
   transcript: ["feature", "after"],
   cancel: ["feature", "reason"],
+  links: ["feature", "do", "target"],
 };
+
+/** F-028: the only URL a review link can be, so the console never opens anything else. */
+export const REVIEW_URL_RE = /^http:\/\/127\.0\.0\.1:\d{1,5}\/r\/[A-Za-z0-9_-]{43}$/;
 
 const INBOX_ACTION_RE = /^(?:choose:[A-D]|step:[1-9]\d?|approve|reject|changes|research|defer|restore|dismiss)$/;
 /** F-021 FR-18: what a transcript entry may name; anything else is dropped. */
@@ -135,7 +139,11 @@ export function validate(op: Operation, req: Obj): void {
     }
     if (req.issue !== undefined && !parseSourceIssue(req.issue)) throw new Refused("bad_request", "`issue` must be owner/repo#number.");
   }
-  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel"].includes(op)) needId(req, "feature");
+  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links"].includes(op)) needId(req, "feature");
+  if (op === "links") {
+    if (req.do !== "list" && req.do !== "revoke" && req.do !== "new") throw new Refused("bad_request", "`do` must be list, revoke or new.");
+    if (req.do !== "list") needId(req, "target");
+  }
   if (op === "cancel" && req.reason !== undefined && (typeof req.reason !== "string" || [...req.reason].length > MAX_INBOX_NOTE)) {
     throw new Refused("bad_request", `\`reason\` must be text up to ${MAX_INBOX_NOTE} characters.`);
   }
@@ -242,6 +250,10 @@ export class Interview {
         throw new Refused("cancel_unsupported", "This engine can't cancel a feature; it needs an engine whose "
           + "engine.json lists the \"cancel\" capability (channel v1.9, F-015 FR-27). Nothing was sent.");
       }
+      if (op === "links" && !where.capabilities.has("review_link")) {
+        throw new Refused("links_unsupported", "This engine has no review links; it needs an engine whose engine.json lists the "
+          + "\"review_link\" capability (F-028). Nothing was sent.");
+      }
       if (op.startsWith("inbox_") && !where.capabilities.has("inbox")) {
         throw new Refused("inbox_unsupported", "This engine can't take inbox answers in the console; it needs an engine whose "
           + "engine.json lists the \"inbox\" capability (F-021). Answer on the item's GitHub issue instead. Nothing was sent.");
@@ -279,6 +291,7 @@ export class Interview {
       case "inbox_confirm": return this.inboxConfirm(req, run);
       case "transcript": return this.transcript(req, run);
       case "cancel": return this.cancel(req, run);
+      case "links": return this.links(req, run);
     }
   }
 
@@ -584,6 +597,26 @@ export class Interview {
       out.display = "An advisor call has started on that question. Its advice will appear with the question when it is done.\n\n" + out.display;
     }
     return out;
+  }
+
+  /** F-028 FR-10: the review links; only well-formed values get through. */
+  private async links(req: Obj, run: Run): Promise<Obj> {
+    if (req.do === "list") {
+      const r = result(await this.sessionCall(req, run, "review_link.list", {}));
+      const links = (Array.isArray(r.links) ? r.links.filter(isObj) : []).flatMap((l) => {
+        if (typeof l.feature !== "string" || !ID_RE.test(l.feature) || typeof l.url !== "string" || !REVIEW_URL_RE.test(l.url)) return [];
+        if (typeof l.expires_at !== "string" || !TIMESTAMP_RE.test(l.expires_at) || (l.state !== "live" && l.state !== "updating")) return [];
+        return [{ feature: l.feature, state: l.state, expires_at: l.expires_at, url: l.url }];
+      });
+      return { links };
+    }
+    if (req.do === "revoke") {
+      result(await this.sessionCall(req, run, "review_link.revoke", { feature: req.target }));
+      return { revoked: true };
+    }
+    const r = result(await this.sessionCall(req, run, "review_link.new", { feature: req.target }));
+    if (typeof r.url !== "string" || !REVIEW_URL_RE.test(r.url)) throw new ChannelFailure("bad_response", "The engine sent an invalid link.", { sent: true });
+    return { url: r.url };
   }
 
   /** F-015 FR-27: the owner's cancel, after the console's confirmation. */

@@ -56,11 +56,11 @@ Project manifest v1.7 (H-0193) and Agent report v1.5 (H-0194) for F-015
 
 ---
 
-## Inbox item — v4.1
+## Inbox item — v4.2
 
-- Status: Approved (v4.0, H-0241; v4.1, F-021 H-0246)
-- Owner decision: ADR 0022; v4.0 records as JSON (F-020 H-0241, ADR 0032), approved by the owner 2026-11-14 09:20Z (decision card, H-0241 to H-0244 as specced); v4.1 console answers (F-021 H-0246) approved by the owner 2026-11-14 10:30Z (decision card), records keeping `schema: inbox-record/4.0` since the new fields are optional; v3.0 by the owner, 2026-11-13 (F-011 H-0165, decision card); v3.1 (F-016 H-0180, `effect_done` and `accepted_risk`) by the owner, 2026-11-13 (decision card). v3.0 replaces v1.1, and v2.0 (F-011 H-0120), v2.1 and Phone issue v1.0 (F-012 H-0125), which were approved but never applied.
-- Used by: engine (files, reads, records; from v4.1 also the console answers of `factory-engine inbox`), the config repo workflow (opens issues, posts action comments), Microsoft's GitHub Pull Requests extension and GitHub Mobile (view only)
+- Status: Approved (v4.0, H-0241; v4.1, F-021 H-0246; v4.2, F-028 H-0299, H-0300)
+- Owner decision: ADR 0022; v4.2 Spec sign-off Reject and review link answers (F-028 H-0299, H-0300, ADR 0039) approved by the owner 2026-11-28 19:11Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.0 records as JSON (F-020 H-0241, ADR 0032), approved by the owner 2026-11-14 09:20Z (decision card, H-0241 to H-0244 as specced); v4.1 console answers (F-021 H-0246) approved by the owner 2026-11-14 10:30Z (decision card), records keeping `schema: inbox-record/4.0` since the new fields are optional; v3.0 by the owner, 2026-11-13 (F-011 H-0165, decision card); v3.1 (F-016 H-0180, `effect_done` and `accepted_risk`) by the owner, 2026-11-13 (decision card). v3.0 replaces v1.1, and v2.0 (F-011 H-0120), v2.1 and Phone issue v1.0 (F-012 H-0125), which were approved but never applied.
+- Used by: engine (files, reads, records; from v4.1 also the console answers of `factory-engine inbox`; from v4.2 the answers given on a review link), the config repo workflow (opens issues, posts action comments), Microsoft's GitHub Pull Requests extension and GitHub Mobile (view only)
 - Compatibility: breaking (major) from v1.1: items are issues in the project's private config repo, not files; `pull_request` is not a kind (F-011 OQ-12); owner actions are proven by GitHub (ADR 0018, ADR 0022), not signed commits. Adding a kind, action, label or optional record field is minor; changing a template's fixed text, the marker lines or the command grammar is major. v4.0 is breaking: records move from `inbox/<id>.yaml` to `inbox/<id>.json`, moved once by a script; the fields don't change.
 
 **Ids.** `^[DTHSMN]-\d{4,}$`: `D` decision, `T` testing, `H` hygiene, `S` spec
@@ -192,6 +192,22 @@ The engine never reads its own comments as commands (F-011 SR-17).
 - New optional line at the end of the Context section: `More detail is on the PC that runs the factory: run factory-engine inbox <id> there.`
 - Private detail (`inbox-private/1.0`, `<engine home>/private/<project>/<id>.rev<n>.json`) and console answer proofs (`console-answer/1.0`, `<engine home>/answers/<project>/<id>.<n>.json`) live only in the engine folder, never on `factory/state`.
 
+**Spec sign-off Reject and review link answers (F-028 H-0299, H-0300, v4.2).**
+- Spec sign-off actions: Approve, Reject, Request changes, Defer. Reject is a
+  risky action (F-011 FR-11); its confirm target names the feature, the spec
+  version and "its requirements interview starts again". It sends the feature
+  back to the start of its requirements interview (F-028 FR-9). The command
+  grammar already holds `/reject`.
+- Spec sign-off issue body: a line at the end of the Summary section,
+  `Review the full spec on the PC that runs the factory: <link>`, written only
+  while a live review link exists.
+- Owner history entries may have `source: link`, with `link_answer` (sha256 of
+  the local answer file's entry, `<engine home>/answers/<project>/<id>.<n>.json`,
+  as for the console) and no `comment_id`, `reaction_id`, `actor_id`, `ref` or
+  `signed_in`. `confirmed_by` may be `{ source: link }`.
+- New engine comment: `Recorded from the review link: <action>.`
+- `inbox.answer`'s `already.by` may be `"link"`.
+
 **Advisor (from v1.1, F-006).** `advisor_reason` is set only by the orchestrator when filing; `advice` entries are written only by the engine, with the advice file at `.factory/advice/<call>.json` on `factory/state` (from v4.0, an Advisor answer v1.0; `.md` before) and the sha256 of its exact bytes (F-020 SR-9); the issue shows it under an **Advisor** heading, rendered as untrusted text (F-011 SR-10), with the advisor's options named "Advisor option 1" and so on, which are never the item's options or `/choose` targets (F-020 SR-8).
 
 ---
@@ -314,7 +330,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
 
 ---
 
-## Engine control channel — v1.9
+## Engine control channel — v1.11
 
 - Status: Approved
 - Owner decision: follows ADR 0003; v1.1 by the owner, 2026-11-10 (H-0022, F-005); amendment
@@ -326,7 +342,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
   (F-006, the advisor) approved by the owner, 2026-11-10 (H-0063 and
   amendment H-0075: advisor fields stated exactly, call limits, budget flag,
   advice revision and hash; decision card, as drafted; renumbered from v1.2
-  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28)
+  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10)
 - Used by: VS Code extension, engine, `spec-interview` skill (F-005)
 - Compatibility: adding a method is non-breaking; changing a method's
   parameters or result is breaking.
@@ -382,6 +398,9 @@ it through GitHub (ADR 0014), and the residual risk is recorded in F-005 SR-5.
 | `inbox.confirm` | `{ session, item, rev, code }` | `{ recorded: true }`, or the refusal `confirm_failed` (wrong or expired code) (v1.6) |
 | `inbox.close` | `{ session }` | `{ ok: true }` (v1.6) |
 | `engine.transcript` | `{ session, after?: int }` | `{ agents: [{ run, feature, role, started_at, ended?: true, cost_usd? }], entries: [{ seq, at, run, feature, role, kind: "text" \| "tool", text }], next, skipped }`. Needs an approved console session (`inbox.open`) and returns only that project's runs. The engine keeps each assistant message's text and each tool call's name and target, never tool output, in memory only: the last 500 entries per run, dropped 60 s after the run ends. `after` is the last call's `next` (absent: the newest 50 entries); `skipped` counts entries dropped before this client read them; `text` is at most 8000 characters. `engine.json` capabilities list `"transcript"` (v1.7, F-024 FR-13) |
+| `review_link.list` | `{ session }` | `{ links: [{ feature, state, created_at, expires_at, url }] }`: the project's live and updating review links (v1.11, F-028 H-0303) |
+| `review_link.revoke` | `{ session, feature }` | `{ revoked: true }`; the link stops working at once. No live link for the feature: -32003 (v1.11) |
+| `review_link.new` | `{ session, feature }` | `{ url }`: a new link replaces the old one, which stops working, and the sign-off issue gets the new link in a comment. No open sign-off for the feature: -32602 (v1.11) |
 
 **Held projects (v1.10, F-021 FR-18, H-0277).** A project the engine holds
 for a change to its pinned keys keeps its channel and `engine.json`.
@@ -394,6 +413,14 @@ GitHub device sign-in as the owner pinned before the change. Every other
 method returns -32010 `project_held`. An engine that does this lists the
 capability `held`. Non-breaking: older clients see an engine with no
 features.
+
+**Review links (v1.11, F-028 H-0303, ADR 0039).** The `review_link.*`
+methods need an approved console session (`inbox.open`) and act only on
+that session's project. With `review_link` off in `engine.yaml`, or its port
+taken, they return -32003. `url` (`http://127.0.0.1:<port>/r/<token>`) is
+the only place the token leaves the engine besides the line on the sign-off
+issue (Inbox item v4.2). `engine.json` capabilities list `"review_link"`.
+The console reaches these from its "Review links" menu.
 
 `Item` (v1.1) is `{ id, revision, kind: "question" | "assumption", text, why,
 suggested?, options?: [string], findings?: [{ text, source }], status }`.
@@ -1506,3 +1533,48 @@ Rules:
   `provenance` is `owner`: the latest `source_confirmation` item is
   confirmed and its table and spec lines match the spec's current ones.
 - `spec_path` may not be a `*-source.*` file.
+
+---
+
+## Review links file — v1.0
+
+- Status: Approved (F-028 H-0302, owner, decision card, 2026-11-28 19:11Z; the `nonce`, `spec_path`, `outcome` and `closed_at` fields and `item` kept while updating were added at build and approved by the owner 2026-11-28 19:54Z, decision card; see the F-028 dev report)
+- Owner decision: ADR 0039
+- Used by: engine only (makes, reads and closes review links)
+- Compatibility: adding an optional field is non-breaking; renaming or
+  removing one, or tightening a rule, is breaking.
+
+**Location:** `<engine home>/private/review-links.json`, written with mode
+0600 where the OS has modes; never on `factory/state` or in any repo. JSON
+Schema in `engine/src/schemas/review-links.ts`
+(`docs/schemas/review-links-1.schema.json`).
+
+```json
+{
+  "schema": "review-links/1.0",
+  "links": [{
+    "nonce": "<43 base64url characters>",
+    "token_sha256": "<64 hex>",
+    "project": "<sha256(config path)[:16]>",
+    "feature": "F-028",
+    "created_at": "<ISO 8601>",
+    "expires_at": "<created_at + 14 days>",
+    "state": "live | updating | closed | revoked | expired",
+    "item": "S-0007",
+    "version": 3,
+    "commit": "<spec commit the page shows>",
+    "spec_path": "docs/features/F-028-spec-review-link.md",
+    "seen": { "version": 2, "commit": "<last commit the owner was shown>" },
+    "outcome": "<what a closed link's page says, or null>",
+    "closed_at": "<ISO 8601, or null>"
+  }]
+}
+```
+
+The token is `HMAC-SHA256(<engine home>/private/review-link.key, nonce)`,
+base64url, 43 characters (256 bits), so the console can show a live link
+again without the token being stored. Only its SHA-256 is kept, and a
+request's token is compared in constant time. `item`, `version`, `commit`
+and `spec_path` are null before the first sign-off is attached; while
+`state` is `updating`, `item` is the item just answered, so the page can say
+how it was answered. `outcome` and `closed_at` are set when a link closes.

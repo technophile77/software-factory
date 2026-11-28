@@ -8,6 +8,7 @@ import { inboxRecord } from "./inbox-record";
 import { mcpServerRecord } from "./mcp-server-record";
 import { consoleAnswer, inboxPrivate } from "./inbox-local";
 import { prRecord } from "./pr-record";
+import { reviewLinks } from "./review-links";
 import { calibrationResult, runReview, tuningMetrics } from "./tuning";
 import { webReaderAnswer } from "./web-reader-answer";
 import { ciChange } from "../ci/item";
@@ -34,6 +35,7 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "web-reader-answer-1": webReaderAnswer,
   "mcp-server-record-1": mcpServerRecord,
   "ci-change-1": ciChange,
+  "review-links-1": reviewLinks,
   // Hand-edited YAML (FR-11): checked by the engine, published for reference.
   "factory-project-1": manifestFile,
   "factory-endpoints-1": endpointsFile,
