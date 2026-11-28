@@ -12,7 +12,8 @@
   (where the page is served from), Interfaces (new action, record field,
   settings block)
 - **Status:** Open. OQ-1 decided: D, PC only (owner, decision card,
-  2026-11-28 18:59Z); OQ-2 decided: A (19:01Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
+  2026-11-28 18:59Z); OQ-2 decided: A (19:01Z); OQ-3 decided: B, restart the
+  interview (19:02Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
   a time. The feature spec is `docs/features/F-028-spec-review-link.md`.
 - **Related:** F-011 (inbox on GitHub issues, FR-11 confirm step), F-015
   FR-27 (cancel a feature), F-018 / F-021 (console answers, first answer
@@ -108,6 +109,9 @@ Defer).
 - B. Reject sends the feature back to the start of its interview.
 - C. Reject only closes the item; the feature stays blocked until the owner
   acts in the console.
+
+**Decided: B** (owner, decision card, 2026-11-28 19:02Z). The link stays
+live through a Reject and shows the next version when it is ready.
 
 ### OQ-4. A confirm step on the page (Security)
 
