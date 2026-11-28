@@ -1,14 +1,14 @@
 # Feature: Sign off a spec from a private link
 
 - **Id:** F-028
-- **Status:** In review (waiting on the owner's sign-off)
+- **Status:** Approved (v10, owner sign-off 2026-11-28 19:13Z, decision card)
 - **Requested by / date:** Alex, 2026-11-28 ("when I am approving a feature,
   the factory should generate a URL that displays the complete specification
   for the feature, and an approve, reject, change buttons ... a hard to guess
   string so no sign-in is required"; "The page should show updating after a
   change is requested, and it should refresh when the new version is
   available with the same decisions")
-- **Spec version:** 9
+- **Spec version:** 10
 - **Proposal:** [0036](../proposals/0036-spec-review-link.md) (options,
   risks and sources for OQ-1 to OQ-5)
 - **Depends on:** F-011 (inbox on GitHub issues, FR-11 confirm step),
@@ -257,6 +257,7 @@ Readiness gate passed 2026-11-28 (spec v9).
 | 7 | 2026-11-28 | Section 10: full drafts of H-0299 to H-0304; the history field is `source: link`, matching the console's `source: console` | — |
 | 8 | 2026-11-28 | SR-1 to SR-8 approved; Security and Testability Review filed (`F-028-security-testability-review.md`): 0 Critical, 0 High; SR-9, SR-10 proposed; AC-11, AC-14 use the engine `Clock`; AC-15 tested with Playwright | Owner (SR-1 to SR-8, decision card, 19:05Z) |
 | 9 | 2026-11-28 | SR-9, SR-10 and H-0299 to H-0304 text approved; ADR 0039 written (H-0304); readiness gate passed | Owner (decision card, 19:11Z) |
+| 10 | 2026-11-28 | Spec v9 signed off; status Approved | Owner (decision card, 2026-11-28 19:13Z) |
 
 ## 13. Open questions for the owner
 
