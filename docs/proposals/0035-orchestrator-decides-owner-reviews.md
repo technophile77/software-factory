@@ -72,14 +72,12 @@ What the table marks delegable (recommended starting set):
 | Developer and test engineer disagree on a test | Engine, stage 6 | Product, blocking |
 | "What next for F-nnn?" | Engine | Product, blocking |
 | A dependency was cancelled | Engine | Product, blocking |
-| A Product, Architecture, Interfaces or Assumptions decision an agent files | Analyst, orchestrator | Blocking or not, as filed |
-| An assumption the analyst proposes | Analyst, interview | Waits for the owner's approve/reject |
-| An interview question the owner hands over ("Let the orchestrator decide") | Owner, in the interview | New |
+| A Product, Architecture, Interfaces or Assumptions decision an agent files after spec sign-off | Orchestrator, developer, test engineer, judge | Blocking or not, as filed |
 
-The interview itself stays the owner's (full interview at every level, his
-decision of 2026-11-14). He gains one more answer per question: "Let the
-orchestrator decide". The spec sign-off at the end stays his, so he still
-sees every handed-over answer before the build starts.
+The requirements interview stays entirely the owner's (owner, 2026-11-28,
+scope card): every interview question and every assumption proposed in the
+interview is answered by him, as today, and so is the spec sign-off. Only
+decisions filed after sign-off, during the build, are delegable.
 
 ### 2. Facts can pull a decision back to the owner
 
@@ -98,8 +96,7 @@ One read-only orchestrator session per decision, with the item, its
 sources (spec, diff, reports) and the project's earlier decisions. It
 returns a JSON report (Agent report, `body.gate: decide`):
 
-- the option it chose (for a handed-over interview question, the answer
-  text);
+- the option it chose;
 - its reasons, each pointing at a source;
 - whether it agrees with the filer's recommendation, and why not if it
   doesn't;
@@ -159,7 +156,7 @@ fed, using a table in the same policy file:
 
 | What the decision fed | Feature not yet past that point | Feature already past it |
 |---|---|---|
-| The spec (interview answer, assumption, Product, Architecture or Interfaces decision) | The owner's answer replaces it; nothing to redo | Analyst revises the spec with the owner's answer, the spec is signed off again, then stages 3 to 9 run again on the same branch |
+| The spec (a Product, Architecture, Interfaces or Assumptions decision filed during the build) | The owner's answer replaces it; nothing to redo | Analyst revises the spec with the owner's answer, the spec is signed off again, then stages 3 to 9 run again on the same branch |
 | A build step (judge call, test disagreement, what next) | The owner's answer replaces it | The feature goes back to the stage that decision sent it from |
 | Anything, and the PR has merged | — | The engine starts a rework run of the same feature on a new branch from `main` and opens a new PR that changes the code to the owner's answer. A revert is offered as a second choice in the overrule dialog, with its own confirmation. |
 
@@ -196,9 +193,9 @@ deleted when a review closes.
 
 Asked on decision cards, one at a time:
 
-1. **Scope.** Recommended: the starting set in section 1 (non-security
-   Decision items, assumptions, and interview questions the owner hands
-   over). Alternatives: add spec sign-off; or only build-time decisions.
+1. **Scope. Decided (owner, 2026-11-28 18:39Z):** the starting set in
+   section 1, with the requirements interview, its assumptions and the spec
+   sign-off staying entirely the owner's.
 2. **Tie to maturity.** Recommended: the per-project setting of section 4,
    default `none`. Alternative: delegation on at every level.
 3. **Overrule after merge.** Recommended: a rework PR forward, with revert
