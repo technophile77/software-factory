@@ -8,7 +8,7 @@
   string so no sign-in is required"; "The page should show updating after a
   change is requested, and it should refresh when the new version is
   available with the same decisions")
-- **Spec version:** 6
+- **Spec version:** 7
 - **Proposal:** [0036](../proposals/0036-spec-review-link.md) (options,
   risks and sources for OQ-1 to OQ-5)
 - **Depends on:** F-011 (inbox on GitHub issues, FR-11 confirm step),
@@ -64,7 +64,7 @@ in the inbox issue or the console and has to open the spec file separately.
 | FR-5 | The spec is rendered from the spec file at the commit the sign-off item names, with raw HTML in the Markdown escaped, never passed through, and links shown as text with their target, not followed automatically. The diff section (Expected behavior 2) compares that file with the version at the commit of the last sign-off item the owner saw for the feature. |
 | FR-6 | One link covers one feature's sign-off across all its versions. A `changes` or `reject` answer leaves the link live; the next sign-off item for the same feature reuses it, and the page shows the new version. The link closes on Approve, the feature being cancelled any other way (F-015 FR-27), its expiry (OQ-2), or a revoke (FR-10). |
 | FR-7 | `POST /r/<token>/answer` takes `{action, note?, confirm?, version}` as JSON. `action` is `approve`, `reject` or `changes`. `version` must equal the spec version on the page, so an answer to an older version is refused with "A newer version is ready; the page has been refreshed." `approve` and `reject` are recorded only with `confirm: true` (OQ-4). `changes` needs a `note` of 1 to 4,000 characters. `reject` takes an optional note up to 4,000 characters. The request must carry `Content-Type: application/json` and an `Origin` header equal to the page's own origin (`http://127.0.0.1:<port>`). |
-| FR-8 | An answer goes through the same path as a console answer (F-021): the per-project lock, first answer wins, the issue is closed with "Recorded from the review link: <action>.", and the inbox record's history entry carries `via: "link"` (H-0300). After a final answer the page at that link shows only the outcome and its time, never the spec again. |
+| FR-8 | An answer goes through the same path as a console answer (F-021): the per-project lock, first answer wins, the issue is closed with "Recorded from the review link: <action>.", and the inbox record's history entry carries `source: "link"` (H-0300). After a final answer the page at that link shows only the outcome and its time, never the spec again. |
 | FR-9 | `reject` on a Spec sign-off item sends the feature back to the start of its requirements interview (OQ-3, owner, 2026-11-28). The engine withdraws the item, returns the feature to the interview stage with a return of `why: "signoff_rejected"` (and the note, if any), and launches the analyst. The analyst's instructions, built in code as for `signoff_changes`, say: the owner rejected spec v<n>; run the full requirements interview again from the first question, using the rejected spec only as background and the note as the reason. The spec keeps its file and its version numbering (the next sign-off is v<n+1>), and its change log records the rejection. A `changes` answer, by contrast, keeps the interview going from the current spec. The Inbox item contract gains `reject` as a Spec sign-off action (H-0299), available in the console and on the issue too. |
 | FR-10 | The console lists live review links (`links`) with project, feature, age and expiry, and revokes one (`links revoke F-nnn`). A revoked link gets the 404 of FR-3. A new link for that feature is made when the next sign-off item is filed, or at once with `links new F-nnn`. |
 | FR-11 | A link expires 14 days after it was made (OQ-2). On expiry while the sign-off is still open, the engine makes a new link, updates the issue and console with it, and the old one gets the 404 of FR-3. |
@@ -81,7 +81,7 @@ in the inbox issue or the console and has to open the spec file separately.
 | AC-2 | Given a live link, when it is opened, then the page shows the full spec text of the named commit, the readiness result and the three buttons, and the response has every FR-4 header. | FR-3, FR-4, FR-5 |
 | AC-3 | Given a spec whose Markdown holds `<script>` and an `<img onerror>`, when the page renders, then both show as text. | FR-5 |
 | AC-4 | Given an unknown, expired, revoked or closed token, or any other path, then the reply is the same 404 with the same body. | FR-3, FR-6, FR-10, FR-11 |
-| AC-5 | Given a live link, when Approve is posted without `confirm: true`, then nothing is recorded; with it, the item is approved, the issue closes with the link wording, the record's history has `via: "link"`, and the link then shows only the outcome. | FR-7, FR-8 |
+| AC-5 | Given a live link, when Approve is posted without `confirm: true`, then nothing is recorded; with it, the item is approved, the issue closes with the link wording, the record's history has `source: "link"`, and the link then shows only the outcome. | FR-7, FR-8 |
 | AC-6 | Given a live link, when Request changes is posted with an empty note, it is refused; with a note, the changes go to the analyst as from the console, the link stays live, and `/state` reports `updating`. When the next sign-off item for the feature is filed, `/state` reports the new version and the page shows it with a "Changed since" section. | FR-6, FR-7 |
 | AC-7 | Given the page shows v2 and v3 has been filed, when an answer for v2 is posted, then it is refused and nothing is recorded. | FR-7 |
 | AC-8 | Given a live link on v3, when Reject is confirmed with a reason, then the feature is back in the interview stage, the analyst's instructions say to start the interview over with the reason, the link stays live and `/state` reports `updating`, and the next sign-off is v4 on the same link. | FR-6, FR-9 |
@@ -157,25 +157,79 @@ F-011, F-015 (FR-27), F-021, F-023.
 
 ## 10. Interface requirements
 
-Each needs the owner's approval of its text before build.
+Each needs the owner's approval of its text before build. Drafts:
 
-- **H-0299, Inbox item v4.1 to v4.2 (and F-011 FR-2):** Spec sign-off
-  actions become Approve, Reject, Request changes, Defer. Reject is a risky
-  action (FR-11 confirm) and sends the feature back to the start of its
-  interview (FR-9).
-- **H-0300, Inbox record:** a history entry may carry `via: "link"`
-  alongside the console's fields.
-- **H-0301, `engine.yaml` (and its JSON Schema):** a `review_link` block:
-  `enabled` (default false), `port` (default 8743).
-- **H-0302, Review links file v1.0 (new):** `review-links/1.0` JSON with a
-  JSON Schema: per link the token hash, project, feature, created, expires,
-  state (`live`, `updating`, `closed`, `revoked`, `expired`) and the last
-  version the owner saw.
-- **H-0303, Engine control channel v1.9 to v1.10:** `review_link.list`,
-  `review_link.revoke { feature }`, `review_link.new { feature }`, used by
-  the console's `links` commands.
-- **H-0304, ADR 0039:** capability links for spec sign-off, served only on
-  the PC (OQ-1), and the accepted risk SR-1.
+**H-0299, Inbox item v4.1 to v4.2 (minor), and F-011 FR-2.**
+- Spec sign-off actions: Approve, Reject, Request changes, Defer
+  (`actionsFor("spec")` gains `reject`). The command grammar already holds
+  `/reject`, so it doesn't change.
+- Reject on a Spec sign-off item is a risky action (F-011 FR-11). Its confirm
+  target: the feature, the spec version, and "its requirements interview
+  starts again".
+- F-011 FR-2's Spec sign-off list reads "(Approve, Reject, Request changes,
+  Defer)".
+- Spec sign-off issue body: a new line at the end of the Summary section,
+  `Review the full spec on the PC that runs the factory: <link>`, written
+  only while a live link exists (OQ-5).
+
+**H-0300, Inbox item v4.2, review link answers.**
+- Owner history entries may have `source: link`, with `link_answer` (sha256
+  of the local answer file's entry, `<engine home>/answers/<project>/<id>.<n>.json`,
+  as for the console) and no `comment_id`, `reaction_id`, `actor_id`,
+  `ref` or `signed_in`. `confirmed_by` may be `{ source: link }`.
+- New engine comment: `Recorded from the review link: <action>.`
+- Records keep `schema: inbox-record/4.0`; the new fields are optional.
+
+**H-0301, Engine settings (`engine.yaml`) and its JSON Schema.**
+```yaml
+review_link:
+  enabled: false   # true makes links for Spec sign-off items
+  port: 8743       # 1024 to 65535; the server binds 127.0.0.1 only
+```
+Missing block: disabled. An invalid value stops the engine with the schema
+error, as for the rest of `engine.yaml`; a taken port does not (FR-13).
+
+**H-0302, Review links file v1.0 (new contract).**
+`<engine home>/private/review-links.json`, never on `factory/state` or in a
+repo. JSON Schema in `engine/src/schemas/review-links.ts`.
+```json
+{
+  "schema": "review-links/1.0",
+  "links": [{
+    "token_sha256": "<64 hex>",
+    "project": "<sha256(config path)[:16]>",
+    "feature": "F-028",
+    "created_at": "<ISO 8601>",
+    "expires_at": "<created_at + 14 days>",
+    "state": "live | updating | closed | revoked | expired",
+    "item": "S-0007",
+    "version": 3,
+    "commit": "<spec commit the page shows>",
+    "seen": { "version": 2, "commit": "<last commit the owner was shown>" }
+  }]
+}
+```
+`item`, `version` and `commit` are null while `state` is `updating`.
+
+**H-0303, Engine control channel v1.9 to v1.10 (minor).** New methods, each
+needing an approved console session (`inbox.open`) and scoped to its
+project; `engine.json` capabilities list `"review_link"`.
+
+| Method | Params | Result |
+|---|---|---|
+| `review_link.list` | `{ session }` | `{ links: [{ feature, state, created_at, expires_at, url }] }` |
+| `review_link.revoke` | `{ session, feature }` | `{ revoked: true }`; no live link: -32001 |
+| `review_link.new` | `{ session, feature }` | `{ url }`; no open sign-off for the feature: -32602 |
+
+The console's `links`, `links revoke F-nnn`, `links new F-nnn` and `open
+S-nnnn` call these. `url` is the only place the token leaves the engine
+besides the issue line of H-0299.
+
+**H-0304, ADR 0039: Spec sign-off from a link on the PC.** Records: a
+capability link per feature sign-off (proposal 0036), served only on
+`127.0.0.1` (OQ-1), living until Approve or 14 days (OQ-2); Reject restarts
+the interview (OQ-3); the accepted risk SR-1, to be revisited at Alpha with
+interview sign-in.
 
 ## 11. Readiness gate
 
@@ -196,6 +250,7 @@ Each needs the owner's approval of its text before build.
 | 4 | 2026-11-28 | OQ-3 decided: Reject restarts the feature's requirements interview (FR-9, AC-8 rewritten; the link stays live through a Reject; Expected behavior 4 to 6) | Owner (OQ-3, decision card) |
 | 5 | 2026-11-28 | OQ-4 decided: Approve and Reject need a second tap (FR-7 as drafted) | Owner (OQ-4, decision card) |
 | 6 | 2026-11-28 | OQ-5 decided: the link shows in the console and in the private sign-off issue (FR-1, Expected behavior 1 as drafted). All open questions decided | Owner (OQ-5, decision card) |
+| 7 | 2026-11-28 | Section 10: full drafts of H-0299 to H-0304; the history field is `source: link`, matching the console's `source: console` | — |
 
 ## 13. Open questions for the owner
 
