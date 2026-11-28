@@ -223,9 +223,9 @@ Asked on decision cards, one at a time:
    the per-project setting of section 4, default `none`.
 3. **Overrule after merge. Decided (owner, 2026-11-28 18:44Z, decision
    card):** a rework PR forward, with revert offered as a second choice.
-4. **Unreviewed backlog.** Recommended: never block, close all reviews
-   before a promotion. Alternatives: pause delegation past a cap of open
-   reviews; close unreviewed items after 14 days as "not reviewed".
+4. **Unreviewed backlog. Decided (owner, 2026-11-28 18:45Z, decision
+   card):** reviews never block; a project's reviews must be closed before
+   it is promoted.
 5. **Approve the proposal**, including the rule amendments above. F-027
    then goes through the full process (interview, Security and Testability
    Review, readiness) before any code.
