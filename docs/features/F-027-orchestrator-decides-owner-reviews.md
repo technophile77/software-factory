@@ -43,6 +43,7 @@ confirmation, then starts the rework.
 | FR-11 | **Audit.** The item history gains `delegated` (table version, matched row), `decided` (report hash, option, reasons), `review_agreed`, `overruled` (old and new option, rework id) and `rework_started`. The orchestrator's report is stored with the feature's reports in the config repo. |
 | FR-12 | **Breach restarts (owner, 2026-11-28 18:42Z).** The orchestrator may sign off one restart per feature after a rules breach, within the F-016 SR-8 cap; the review shows the breach and its files. A second breach in the same feature goes to the owner and blocks. |
 | FR-13 | **Held commands (owner, 2026-11-28 18:43Z, risk accepted).** The orchestrator may allow any held command on the role policy ask list, once, within the existing 30-minute wait; a refusal or no valid report denies it. The review shows the full command, role, feature, working folder and the orchestrator's reasons. |
+| FR-14 | **Pause (owner, 2026-11-28 23:44Z, interview card).** The console has a command and a key that pause delegation for a project at once, and resume it. While paused, every decision goes to the owner as if the setting were `none`; decisions already made stay as reviews. The pause survives an engine restart (kept in the engine folder as JSON), is shown in the console title line, and never changes the manifest. |
 
 ## 4. Acceptance criteria
 | Id | Given / When / Then | Covers |
@@ -113,4 +114,5 @@ See H-0294. Each change is an Interfaces decision for the owner.
 |---|---|---|---|
 | 1 | 2026-11-28 | Draft from proposal 0035 | — |
 | 2 | 2026-11-28 | Scope: interview, its assumptions and sign-off stay the owner's (FR-7) | Owner, 2026-11-28 18:39Z |
+| 4 | 2026-11-28 | FR-14 pause key in the console | Owner, 2026-11-28 23:44Z (interview card) |
 | 3 | 2026-11-28 | FR-12 breach restarts and FR-13 held commands (all, risk accepted) move to the orchestrator; FR-3 per-project setting confirmed | Owner, 2026-11-28 18:42Z and 18:43Z |
