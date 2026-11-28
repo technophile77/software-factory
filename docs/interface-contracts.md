@@ -1538,7 +1538,7 @@ Rules:
 
 ## Review links file — v1.0
 
-- Status: Approved (F-028 H-0302, owner, decision card, 2026-11-28 19:11Z; the `nonce`, `spec_path`, `outcome` and `closed_at` fields and `item` kept while updating were added at build, see the F-028 dev report)
+- Status: Approved (F-028 H-0302, owner, decision card, 2026-11-28 19:11Z; the `nonce`, `spec_path`, `outcome` and `closed_at` fields and `item` kept while updating were added at build and approved by the owner 2026-11-28 19:54Z, decision card; see the F-028 dev report)
 - Owner decision: ADR 0039
 - Used by: engine only (makes, reads and closes review links)
 - Compatibility: adding an optional field is non-breaking; renaming or

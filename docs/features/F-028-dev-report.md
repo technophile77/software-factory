@@ -19,6 +19,8 @@
 
 ## Deviations and limits
 
+Deviations 1 to 6 approved by the owner as built (decision card, 2026-11-28 19:54Z).
+
 1. **The token is derived, not stored.** The token is `HMAC-SHA256(key, nonce)`, with a 32-byte key in `<engine home>/private/review-link.key` and a random nonce kept in the links file. That lets the console show a live link again (FR-10) while the file still holds only the token's hash. So the file has a `nonce` field that H-0302 didn't list. Anyone who can read both files can rebuild a token. Both sit in the owner-only `private` folder, which already holds the inbox's private detail.
 2. **More fields in the links file.** `spec_path` (where the page reads the spec), `outcome` and `closed_at` (what a closed link's page says). While a link is `updating`, `item` keeps the item just answered instead of being null, so the page can say "your changes were sent on this page" or "in the console". `version` and `commit` keep the last version for the same reason.
 3. **The console uses a menu, not typed commands.** H-0303 names `links`, `links revoke F-nnn`, `links new F-nnn` and `open S-nnnn`. The console answers from numbered menus, like the existing "Cancel a feature", so these are entries under "Review links" in the inbox menu. "Open in the browser" covers `open`.
