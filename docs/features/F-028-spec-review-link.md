@@ -8,7 +8,7 @@
   string so no sign-in is required"; "The page should show updating after a
   change is requested, and it should refresh when the new version is
   available with the same decisions")
-- **Spec version:** 2
+- **Spec version:** 3
 - **Proposal:** [0036](../proposals/0036-spec-review-link.md) (options,
   risks and sources for OQ-1 to OQ-5)
 - **Depends on:** F-011 (inbox on GitHub issues, FR-11 confirm step),
@@ -180,7 +180,7 @@ Each needs the owner's approval of its text before build.
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit (A-1, A-2 withdrawn)
-- [ ] Blocking decisions resolved (OQ-2 to OQ-5; SR-1 risk acceptance; H-0299 to H-0304 text)
+- [ ] Blocking decisions resolved (OQ-3 to OQ-5; SR-1 risk acceptance; H-0299 to H-0304 text)
 
 ## 12. Change log
 
@@ -188,13 +188,14 @@ Each needs the owner's approval of its text before build.
 |---|---|---|---|
 | 1 | 2026-11-28 | First draft from the owner's request and follow-up | — |
 | 2 | 2026-11-28 | OQ-1 decided: the page works only on the PC. FR-14 rewritten (localhost link, `Host` check, `open` in the console); Tailscale removed; A-1, A-2 withdrawn; SR-1, SR-6, SR-8 narrowed | Owner (OQ-1, decision card) |
+| 3 | 2026-11-28 | OQ-2 decided: a link lives until the final answer, at most 14 days (FR-6, FR-11 as drafted) | Owner (OQ-2, decision card) |
 
 ## 13. Open questions for the owner
 
 | Id | Question | Recommendation | Status |
 |---|---|---|---|
 | OQ-1 | How the phone reaches the page | A. Tailscale Funnel | Decided: D, PC only (owner, decision card, 2026-11-28 18:59Z) |
-| OQ-2 | How long a link lives | A. Until the final answer, at most 14 days | Open |
+| OQ-2 | How long a link lives | A. Until the final answer, at most 14 days | Decided: A (owner, decision card, 2026-11-28 19:01Z) |
 | OQ-3 | What Reject does | A. Cancels the feature (F-015 FR-27) | Open |
 | OQ-4 | Confirm step on the page | A. Second tap for Approve and Reject | Open |
 | OQ-5 | Where the link appears | A. Console and the private inbox issue | Open |

@@ -12,7 +12,7 @@
   (where the page is served from), Interfaces (new action, record field,
   settings block)
 - **Status:** Open. OQ-1 decided: D, PC only (owner, decision card,
-  2026-11-28 18:59Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
+  2026-11-28 18:59Z); OQ-2 decided: A (19:01Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
   a time. The feature spec is `docs/features/F-028-spec-review-link.md`.
 - **Related:** F-011 (inbox on GitHub issues, FR-11 confirm step), F-015
   FR-27 (cancel a feature), F-018 / F-021 (console answers, first answer
@@ -93,6 +93,7 @@ sign-off: after "Request changes" the same page shows the next version.
 - **A (recommended).** Valid until the final answer (Approve or Reject), and
   at most 14 days from when it was made. After 14 days the engine makes a
   new link and puts it where the old one was; the old one stops working.
+  **Decided: A** (owner, decision card, 2026-11-28 19:01Z).
 - B. Until the final answer, no time limit.
 - C. 24 hours, then a new link.
 
