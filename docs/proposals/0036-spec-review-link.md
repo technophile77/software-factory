@@ -11,7 +11,8 @@
 - **Category:** Security (a link that acts without sign-in), Architecture
   (where the page is served from), Interfaces (new action, record field,
   settings block)
-- **Status:** Open. Choices OQ-1 to OQ-5 go to the owner one decision card at
+- **Status:** Open. OQ-1 decided: D, PC only (owner, decision card,
+  2026-11-28 18:59Z). Choices OQ-1 to OQ-5 go to the owner one decision card at
   a time. The feature spec is `docs/features/F-028-spec-review-link.md`.
 - **Related:** F-011 (inbox on GitHub issues, FR-11 confirm step), F-015
   FR-27 (cancel a feature), F-018 / F-021 (console answers, first answer
@@ -77,7 +78,10 @@ Source for A: Tailscale Funnel docs, checked 2026-11-28
 plans", ports 443, 8443 and 10000 only, non-configurable bandwidth limits,
 Windows needs an Administrator console.
 
-Recommendation A: it is an existing tool (no server of our own), no third
+**Decided: D, PC only** (owner, 2026-11-28). Risks 2 to 4 above shrink to
+the PC itself: nothing off the PC can reach the page.
+
+Recommendation was A: it is an existing tool (no server of our own), no third
 party can read the spec, and no sign-in is needed, which is what the owner
 asked for.
 
@@ -115,10 +119,13 @@ F-011 FR-11 makes spec-sign-off Approve a risky action with a second step.
 
 ### OQ-5. Where the link appears (Security)
 
+After OQ-1 (PC only), the link works only on the PC, so a copy elsewhere
+lets nobody in unless they are on the PC.
+
 - **A (recommended).** In the console and in the spec sign-off issue in the
-  project's private config repo, so GitHub Mobile's push leads to it. GitHub
-  may also email the issue, link included, if email notifications are on.
-- B. In the console only. Safer, but the phone never learns about it.
+  project's private config repo, so it is one click away wherever the owner
+  reads the item on the PC.
+- B. In the console only.
 
 ## Not in scope
 

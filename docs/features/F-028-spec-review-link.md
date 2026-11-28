@@ -8,7 +8,7 @@
   string so no sign-in is required"; "The page should show updating after a
   change is requested, and it should refresh when the new version is
   available with the same decisions")
-- **Spec version:** 1
+- **Spec version:** 2
 - **Proposal:** [0036](../proposals/0036-spec-review-link.md) (options,
   risks and sources for OQ-1 to OQ-5)
 - **Depends on:** F-011 (inbox on GitHub issues, FR-11 confirm step),
@@ -18,14 +18,14 @@
 ## 1. Objective and business purpose
 
 When a spec is ready for sign-off, the owner gets one link that shows the
-whole spec with Approve, Reject and Request changes buttons, and works on any
-browser, including a phone, with no sign-in. Today the owner reads a summary
+whole spec with Approve, Reject and Request changes buttons, and opens in any
+browser on the owner's PC with no sign-in. Today the owner reads a summary
 in the inbox issue or the console and has to open the spec file separately.
 
 ## 2. Expected behavior
 
 1. The engine files a Spec sign-off item as today. It also makes a review
-   link, `<base>/r/<token>`, and shows it in the console and in the item's
+   link, `http://127.0.0.1:<port>/r/<token>`, and shows it in the console and in the item's
    issue (OQ-5).
 2. The owner opens the link. The page shows the project, feature id and
    title, spec version, the readiness result, and the complete spec rendered
@@ -60,15 +60,15 @@ in the inbox issue or the console and has to open the spec file separately.
 | FR-4 | Every response carries `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`. The page loads nothing from another host. |
 | FR-5 | The spec is rendered from the spec file at the commit the sign-off item names, with raw HTML in the Markdown escaped, never passed through, and links shown as text with their target, not followed automatically. The diff section (Expected behavior 2) compares that file with the version at the commit of the last sign-off item the owner saw for the feature. |
 | FR-6 | One link covers one feature's sign-off across all its versions. A `changes` answer leaves the link live; the next sign-off item for the same feature reuses it, and the page shows the new version. The link closes on Approve, Reject, the feature being cancelled any other way (F-015 FR-27), its expiry (OQ-2), or a revoke (FR-10). |
-| FR-7 | `POST /r/<token>/answer` takes `{action, note?, confirm?, version}` as JSON. `action` is `approve`, `reject` or `changes`. `version` must equal the spec version on the page, so an answer to an older version is refused with "A newer version is ready; the page has been refreshed." `approve` and `reject` are recorded only with `confirm: true` (OQ-4). `changes` needs a `note` of 1 to 4,000 characters. `reject` takes an optional note up to 4,000 characters. The request must carry `Content-Type: application/json` and an `Origin` header equal to the configured public base URL. |
+| FR-7 | `POST /r/<token>/answer` takes `{action, note?, confirm?, version}` as JSON. `action` is `approve`, `reject` or `changes`. `version` must equal the spec version on the page, so an answer to an older version is refused with "A newer version is ready; the page has been refreshed." `approve` and `reject` are recorded only with `confirm: true` (OQ-4). `changes` needs a `note` of 1 to 4,000 characters. `reject` takes an optional note up to 4,000 characters. The request must carry `Content-Type: application/json` and an `Origin` header equal to the page's own origin (`http://127.0.0.1:<port>`). |
 | FR-8 | An answer goes through the same path as a console answer (F-021): the per-project lock, first answer wins, the issue is closed with "Recorded from the review link: <action>.", and the inbox record's history entry carries `via: "link"` (H-0300). After a final answer the page at that link shows only the outcome and its time, never the spec again. |
 | FR-9 | `reject` on a Spec sign-off item cancels the feature as F-015 FR-27 does, with the note as the reason (OQ-3). The Inbox item contract gains `reject` as a Spec sign-off action (H-0299). |
 | FR-10 | The console lists live review links (`links`) with project, feature, age and expiry, and revokes one (`links revoke F-nnn`). A revoked link gets the 404 of FR-3. A new link for that feature is made when the next sign-off item is filed, or at once with `links new F-nnn`. |
 | FR-11 | A link expires 14 days after it was made (OQ-2). On expiry while the sign-off is still open, the engine makes a new link, updates the issue and console with it, and the old one gets the 404 of FR-3. |
 | FR-12 | Each answer through a link shows in the console's event log as "<feature>: <action> from the review link at <time>". Every request with a wrong token is counted; more than 20 in a minute adds one console event line "Review link: <n> requests with unknown tokens in the last minute" at most once a minute. |
 | FR-13 | When the review link is disabled, or the server can't bind its port, sign-off works exactly as today and the console says why there is no link. The engine never fails to start because of the review link. |
-| FR-14 | The public base URL in `engine.yaml` is what the link starts with. Setup (OQ-1 A) is a one-time `tailscale funnel` command the onboarding docs give, forwarding to the engine's port; the engine does not run or configure Tailscale. On start, the engine checks the base URL is `https://` and warns in the console when it isn't (OQ-1 D is the exception: `http://127.0.0.1`). |
-| FR-15 | The page works on a phone screen 360 px wide without sideways scrolling, and with scripts off it still shows the spec and buttons; only the auto-refresh needs the script. |
+| FR-14 | The page works only on the owner's PC (OQ-1, owner, 2026-11-28: "PC only"). Links are `http://127.0.0.1:<port>/r/<token>`. The server answers only requests whose `Host` header is `127.0.0.1:<port>` or `localhost:<port>`, so a web page using DNS rebinding can't reach it. Nothing exposes the port beyond the PC; the engine never opens a tunnel or a firewall rule. In the console, `open S-nnnn` (or the key shown next to the link) opens the link in the default browser. |
+| FR-15 | The page works in a browser window 360 px wide without sideways scrolling, and with scripts off it still shows the spec and buttons; only the auto-refresh needs the script. |
 
 ## 4. Acceptance criteria
 
@@ -102,6 +102,8 @@ in the inbox issue or the console and has to open the spec file separately.
 
 ## 6. Edge cases
 
+- The owner is away from the PC: the link can't be used (OQ-1). The console
+  is reachable only on the PC too; the GitHub issue works from anywhere.
 - The PC sleeps or the engine stops: the link can't be reached. The console
   and the issue still work; the link works again once the engine is back,
   unless it expired meanwhile (FR-11 runs on start).
@@ -113,16 +115,17 @@ in the inbox issue or the console and has to open the spec file separately.
   producing a new version: the page keeps saying "Updating" and adds "The
   analyst has a question for you in the console" when a Decision item for the
   feature is open.
-- A link pasted into a chat app that fetches previews: a preview fetch is a
-  GET and can't answer (FR-7 needs a POST with the right `Origin`), but it
-  does read the spec. This is part of risk 2 in proposal 0036.
+- Another program or user on the PC that learns the token can read the spec
+  and answer. That is the remaining risk (SR-1).
+- A web page open in the owner's browser can't read or answer: it doesn't
+  know the token, a cross-site POST fails the `Origin` check (FR-7), and DNS
+  rebinding fails the `Host` check (FR-14).
 - Abuse: guessing a 256-bit token is not feasible; wrong-token traffic is
-  counted (FR-12). Funnel's bandwidth limits bound a flood.
+  counted (FR-12).
 
 ## 7. Dependencies
 
-F-011, F-015 (FR-27), F-021, F-023. Tailscale with Funnel on the owner's PC
-for OQ-1 A (outside the factory; one-time setup by the owner).
+F-011, F-015 (FR-27), F-021, F-023.
 
 ### Configuration changes needed before implementation
 
@@ -133,21 +136,21 @@ for OQ-1 A (outside the factory; one-time setup by the owner).
 
 | Id | Assumption | Decision link | Status |
 |---|---|---|---|
-| A-1 | The owner can install Tailscale on the PC and run `tailscale funnel` once from an Administrator console (Tailscale docs, Windows). | OQ-1 | Pending |
-| A-2 | GitHub Mobile shows the issue's link as tappable, so a push leads to the page in two taps. Checked by hand at build. | OQ-5 | Pending |
+| A-1 | Withdrawn in v2: no tunnel (OQ-1 "PC only"). | OQ-1 | Withdrawn |
+| A-2 | Withdrawn in v2: the link doesn't work from a phone (OQ-1). | OQ-1 | Withdrawn |
 
 ## 9. Security considerations
 
 | Id | Requirement | Source (analyst / Security and Testability Review) | Status |
 |---|---|---|---|
-| SR-1 | Risk the owner accepts: anyone holding the link can read the full spec and approve, reject or request changes as the owner; the record says only that the answer came from the link. Revisit at Alpha alongside interview sign-in. | Analyst; W3C TAG, Good Practices for Capability URLs (2014 draft) §4.1 | Proposed |
+| SR-1 | Risk the owner accepts: any program or person on the owner's PC that has the link can read the full spec and approve, reject or request changes as the owner; the record says only that the answer came from the link. Nobody off the PC can reach it (OQ-1). Revisit at Alpha alongside interview sign-in. | Analyst; W3C TAG, Good Practices for Capability URLs (2014 draft) §4.1 | Proposed |
 | SR-2 | 256-bit tokens from a CSPRNG, stored only as SHA-256 hashes, compared in constant time (FR-1, FR-2). Exceeds the 64-bit minimum in the OWASP Session Management Cheat Sheet. | Analyst; OWASP Session Management Cheat Sheet | Proposed |
 | SR-3 | No `Referer` leak, no caching, no indexing, no third-party content, no framing (FR-4). | Analyst; W3C TAG Capability URLs §4.1 | Proposed |
 | SR-4 | Answers only by POST with JSON, a matching `Origin`, the current version and, for Approve and Reject, a confirm flag (FR-7, OQ-4), so a link preview or a cross-site form can't answer. | Analyst; OWASP CSRF Prevention Cheat Sheet | Proposed |
 | SR-5 | The link closes on a final answer, expires after 14 days (OQ-2), and can be revoked (FR-10). | Analyst; W3C TAG Capability URLs | Proposed |
-| SR-6 | The spec is served from the PC; with OQ-1 A, TLS ends on the PC and Tailscale's relay can't read it. The token never goes into a public repo, a log the engine writes, or the inbox record. | Analyst; Tailscale Funnel docs | Proposed |
+| SR-6 | The spec never leaves the PC through this feature (OQ-1). The token never goes into a public repo, a log the engine writes, or the inbox record. | Analyst | Proposed |
 | SR-7 | Spec Markdown is untrusted text: raw HTML escaped, links not auto-followed (FR-5). | Analyst | Proposed |
-| SR-8 | The server binds only to `127.0.0.1`; only the tunnel exposes it. | Analyst | Proposed |
+| SR-8 | The server binds only to `127.0.0.1` and checks the `Host` header (FR-14) against DNS rebinding. | Analyst; OWASP Server-Side Request Forgery / DNS rebinding guidance | Proposed |
 
 ## 10. Interface requirements
 
@@ -159,7 +162,7 @@ Each needs the owner's approval of its text before build.
 - **H-0300, Inbox record:** a history entry may carry `via: "link"`
   alongside the console's fields.
 - **H-0301, `engine.yaml` (and its JSON Schema):** a `review_link` block:
-  `enabled` (default false), `port` (default 8743), `public_base_url`.
+  `enabled` (default false), `port` (default 8743).
 - **H-0302, Review links file v1.0 (new):** `review-links/1.0` JSON with a
   JSON Schema: per link the token hash, project, feature, created, expires,
   state (`live`, `updating`, `closed`, `revoked`, `expired`) and the last
@@ -167,8 +170,8 @@ Each needs the owner's approval of its text before build.
 - **H-0303, Engine control channel v1.9 to v1.10:** `review_link.list`,
   `review_link.revoke { feature }`, `review_link.new { feature }`, used by
   the console's `links` commands.
-- **H-0304, ADR 0039:** capability links for spec sign-off, serving from the
-  PC through Tailscale Funnel (as OQ-1 resolves), and the accepted risk SR-1.
+- **H-0304, ADR 0039:** capability links for spec sign-off, served only on
+  the PC (OQ-1), and the accepted risk SR-1.
 
 ## 11. Readiness gate
 
@@ -176,20 +179,21 @@ Each needs the owner's approval of its text before build.
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [ ] Assumptions explicit (A-1, A-2 pending)
-- [ ] Blocking decisions resolved (OQ-1 to OQ-5; SR-1 risk acceptance; H-0299 to H-0304 text)
+- [x] Assumptions explicit (A-1, A-2 withdrawn)
+- [ ] Blocking decisions resolved (OQ-2 to OQ-5; SR-1 risk acceptance; H-0299 to H-0304 text)
 
 ## 12. Change log
 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 1 | 2026-11-28 | First draft from the owner's request and follow-up | — |
+| 2 | 2026-11-28 | OQ-1 decided: the page works only on the PC. FR-14 rewritten (localhost link, `Host` check, `open` in the console); Tailscale removed; A-1, A-2 withdrawn; SR-1, SR-6, SR-8 narrowed | Owner (OQ-1, decision card) |
 
 ## 13. Open questions for the owner
 
 | Id | Question | Recommendation | Status |
 |---|---|---|---|
-| OQ-1 | How the phone reaches the page | A. Tailscale Funnel | Open |
+| OQ-1 | How the phone reaches the page | A. Tailscale Funnel | Decided: D, PC only (owner, decision card, 2026-11-28 18:59Z) |
 | OQ-2 | How long a link lives | A. Until the final answer, at most 14 days | Open |
 | OQ-3 | What Reject does | A. Cancels the feature (F-015 FR-27) | Open |
 | OQ-4 | Confirm step on the page | A. Second tap for Approve and Reject | Open |
