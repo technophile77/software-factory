@@ -54,9 +54,17 @@ export class ReviewLinks {
 
   private load(): Doc {
     try {
-      const st = fs.lstatSync(this.file);
-      if (!st.isFile() || st.size > MAX_FILE_BYTES) return { schema: "review-links/1.0", links: [] };
-      const r = reviewLinks.safeParse(JSON.parse(fs.readFileSync(this.file, "utf8")));
+      // Checked and read through one descriptor, so the file can't be swapped between the check and the read.
+      const fd = fs.openSync(this.file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+      let text: string;
+      try {
+        const st = fs.fstatSync(fd);
+        if (!st.isFile() || st.size > MAX_FILE_BYTES) return { schema: "review-links/1.0", links: [] };
+        text = fs.readFileSync(fd, "utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
+      const r = reviewLinks.safeParse(JSON.parse(text));
       // A file that fails its schema holds no live link: every link reads as unknown (fails closed).
       return r.success ? r.data : { schema: "review-links/1.0", links: [] };
     } catch {
