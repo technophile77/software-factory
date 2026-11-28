@@ -114,5 +114,5 @@ See H-0294. Each change is an Interfaces decision for the owner.
 |---|---|---|---|
 | 1 | 2026-11-28 | Draft from proposal 0035 | — |
 | 2 | 2026-11-28 | Scope: interview, its assumptions and sign-off stay the owner's (FR-7) | Owner, 2026-11-28 18:39Z |
-| 4 | 2026-11-28 | FR-14 pause key in the console | Owner, 2026-11-28 23:44Z (interview card) |
 | 3 | 2026-11-28 | FR-12 breach restarts and FR-13 held commands (all, risk accepted) move to the orchestrator; FR-3 per-project setting confirmed | Owner, 2026-11-28 18:42Z and 18:43Z |
+| 4 | 2026-11-28 | FR-14 pause key in the console | Owner, 2026-11-28 23:44Z (interview card) |
