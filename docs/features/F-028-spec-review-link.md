@@ -8,7 +8,7 @@
   string so no sign-in is required"; "The page should show updating after a
   change is requested, and it should refresh when the new version is
   available with the same decisions")
-- **Spec version:** 5
+- **Spec version:** 6
 - **Proposal:** [0036](../proposals/0036-spec-review-link.md) (options,
   risks and sources for OQ-1 to OQ-5)
 - **Depends on:** F-011 (inbox on GitHub issues, FR-11 confirm step),
@@ -184,7 +184,7 @@ Each needs the owner's approval of its text before build.
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit (A-1, A-2 withdrawn)
-- [ ] Blocking decisions resolved (OQ-5; SR-1 risk acceptance; H-0299 to H-0304 text)
+- [ ] Blocking decisions resolved (SR-1 risk acceptance; H-0299 to H-0304 text)
 
 ## 12. Change log
 
@@ -195,6 +195,7 @@ Each needs the owner's approval of its text before build.
 | 3 | 2026-11-28 | OQ-2 decided: a link lives until the final answer, at most 14 days (FR-6, FR-11 as drafted) | Owner (OQ-2, decision card) |
 | 4 | 2026-11-28 | OQ-3 decided: Reject restarts the feature's requirements interview (FR-9, AC-8 rewritten; the link stays live through a Reject; Expected behavior 4 to 6) | Owner (OQ-3, decision card) |
 | 5 | 2026-11-28 | OQ-4 decided: Approve and Reject need a second tap (FR-7 as drafted) | Owner (OQ-4, decision card) |
+| 6 | 2026-11-28 | OQ-5 decided: the link shows in the console and in the private sign-off issue (FR-1, Expected behavior 1 as drafted). All open questions decided | Owner (OQ-5, decision card) |
 
 ## 13. Open questions for the owner
 
@@ -204,4 +205,4 @@ Each needs the owner's approval of its text before build.
 | OQ-2 | How long a link lives | A. Until the final answer, at most 14 days | Decided: A (owner, decision card, 2026-11-28 19:01Z) |
 | OQ-3 | What Reject does | A. Cancels the feature (F-015 FR-27) | Decided: B, restart the interview (owner, decision card, 2026-11-28 19:02Z) |
 | OQ-4 | Confirm step on the page | A. Second tap for Approve and Reject | Decided: A (owner, decision card, 2026-11-28 19:03Z) |
-| OQ-5 | Where the link appears | A. Console and the private inbox issue | Open |
+| OQ-5 | Where the link appears | A. Console and the private inbox issue | Decided: A (owner, decision card, 2026-11-28 19:04Z) |
