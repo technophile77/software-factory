@@ -8,7 +8,7 @@
   string so no sign-in is required"; "The page should show updating after a
   change is requested, and it should refresh when the new version is
   available with the same decisions")
-- **Spec version:** 7
+- **Spec version:** 8
 - **Proposal:** [0036](../proposals/0036-spec-review-link.md) (options,
   risks and sources for OQ-1 to OQ-5)
 - **Depends on:** F-011 (inbox on GitHub issues, FR-11 confirm step),
@@ -91,7 +91,7 @@ in the inbox issue or the console and has to open the spec file separately.
 | AC-12 | Given `links revoke F-028`, then the link returns 404 and `links` no longer lists it. | FR-10 |
 | AC-13 | Given the port is taken, when the engine starts, then it runs, sign-off items have no link, and the console says why. | FR-13 |
 | AC-14 | Given 25 wrong-token requests in a minute, then the console event log has one warning line. | FR-12 |
-| AC-15 | Given a 360 px wide viewport, then the page has no horizontal scroll; with scripts off, the spec and buttons still show. | FR-15 |
+| AC-15 | Given a 360 px wide viewport (Playwright), then `scrollWidth <= clientWidth`; with `javaScriptEnabled: false`, the spec and buttons still show. | FR-15 |
 
 ## 5. Constraints
 
@@ -146,14 +146,16 @@ F-011, F-015 (FR-27), F-021, F-023.
 
 | Id | Requirement | Source (analyst / Security and Testability Review) | Status |
 |---|---|---|---|
-| SR-1 | Risk the owner accepts: any program or person on the owner's PC that has the link can read the full spec and approve, reject or request changes as the owner; the record says only that the answer came from the link. Nobody off the PC can reach it (OQ-1). Revisit at Alpha alongside interview sign-in. | Analyst; W3C TAG, Good Practices for Capability URLs (2014 draft) §4.1 | Proposed |
-| SR-2 | 256-bit tokens from a CSPRNG, stored only as SHA-256 hashes, compared in constant time (FR-1, FR-2). Exceeds the 64-bit minimum in the OWASP Session Management Cheat Sheet. | Analyst; OWASP Session Management Cheat Sheet | Proposed |
-| SR-3 | No `Referer` leak, no caching, no indexing, no third-party content, no framing (FR-4). | Analyst; W3C TAG Capability URLs §4.1 | Proposed |
-| SR-4 | Answers only by POST with JSON, a matching `Origin`, the current version and, for Approve and Reject, a confirm flag (FR-7, OQ-4), so a link preview or a cross-site form can't answer. | Analyst; OWASP CSRF Prevention Cheat Sheet | Proposed |
-| SR-5 | The link closes on Approve, expires after 14 days (OQ-2), and can be revoked (FR-10). | Analyst; W3C TAG Capability URLs | Proposed |
-| SR-6 | The spec never leaves the PC through this feature (OQ-1). The token never goes into a public repo, a log the engine writes, or the inbox record. | Analyst | Proposed |
-| SR-7 | Spec Markdown is untrusted text: raw HTML escaped, links not auto-followed (FR-5). | Analyst | Proposed |
-| SR-8 | The server binds only to `127.0.0.1` and checks the `Host` header (FR-14) against DNS rebinding. | Analyst; OWASP Server-Side Request Forgery / DNS rebinding guidance | Proposed |
+| SR-1 | Risk the owner accepts: any program or person on the owner's PC that has the link can read the full spec and approve, reject or request changes as the owner; the record says only that the answer came from the link. Nobody off the PC can reach it (OQ-1). Revisit at Alpha alongside interview sign-in. | Analyst; W3C TAG, Good Practices for Capability URLs (2014 draft) §4.1 | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-2 | 256-bit tokens from a CSPRNG, stored only as SHA-256 hashes, compared in constant time (FR-1, FR-2). Exceeds the 64-bit minimum in the OWASP Session Management Cheat Sheet. | Analyst; OWASP Session Management Cheat Sheet | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-3 | No `Referer` leak, no caching, no indexing, no third-party content, no framing (FR-4). | Analyst; W3C TAG Capability URLs §4.1 | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-4 | Answers only by POST with JSON, a matching `Origin`, the current version and, for Approve and Reject, a confirm flag (FR-7, OQ-4), so a link preview or a cross-site form can't answer. | Analyst; OWASP CSRF Prevention Cheat Sheet | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-5 | The link closes on Approve, expires after 14 days (OQ-2), and can be revoked (FR-10). | Analyst; W3C TAG Capability URLs | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-6 | The spec never leaves the PC through this feature (OQ-1). The token never goes into a public repo, a log the engine writes, or the inbox record. | Analyst | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-7 | Spec Markdown is untrusted text: raw HTML escaped, links not auto-followed (FR-5). | Analyst | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-8 | The server binds only to `127.0.0.1` and checks the `Host` header (FR-14) against DNS rebinding. | Analyst; OWASP Server-Side Request Forgery / DNS rebinding guidance | Approved (owner, decision card, 2026-11-28 19:05Z) |
+| SR-9 | The Markdown renderer is pinned, passes the engine's OSV check and runs with raw HTML off; an existing engine dependency is reused if there is one. | Security and Testability Review #1 | Proposed |
+| SR-10 | Request bodies over 16 KB get 413 unread; headers and body each have a 10 s limit; at most 8 open connections. | Security and Testability Review #2 | Proposed |
 
 ## 10. Interface requirements
 
@@ -238,7 +240,7 @@ interview sign-in.
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit (A-1, A-2 withdrawn)
-- [ ] Blocking decisions resolved (SR-1 risk acceptance; H-0299 to H-0304 text)
+- [ ] Blocking decisions resolved (SR-9, SR-10; H-0299 to H-0304 text)
 
 ## 12. Change log
 
@@ -251,6 +253,7 @@ interview sign-in.
 | 5 | 2026-11-28 | OQ-4 decided: Approve and Reject need a second tap (FR-7 as drafted) | Owner (OQ-4, decision card) |
 | 6 | 2026-11-28 | OQ-5 decided: the link shows in the console and in the private sign-off issue (FR-1, Expected behavior 1 as drafted). All open questions decided | Owner (OQ-5, decision card) |
 | 7 | 2026-11-28 | Section 10: full drafts of H-0299 to H-0304; the history field is `source: link`, matching the console's `source: console` | — |
+| 8 | 2026-11-28 | SR-1 to SR-8 approved; Security and Testability Review filed (`F-028-security-testability-review.md`): 0 Critical, 0 High; SR-9, SR-10 proposed; AC-11, AC-14 use the engine `Clock`; AC-15 tested with Playwright | Owner (SR-1 to SR-8, decision card, 19:05Z) |
 
 ## 13. Open questions for the owner
 
