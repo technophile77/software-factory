@@ -393,6 +393,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   const myFactory = factoryId(home);
   const sightings = new LeaseSightings();
   const ISSUE_WRITES = ["dispatch", "comment", "editComment", "updateIssue"] as const;
+  /** Items an orchestrator session is deciding now, so one item never gets two. */
+  const deciding = new Set<string>();
+  /** Features whose build an overrule is stopping: their stop files nothing for the owner. Declared before startup, whose first alert reads it. */
+  const overruling = new Set<string>();
+  const overrulingKey = (p: Project, fid: string) => `${p.real}\0${fid}`;
+
   const PULL_WRITES = ["createPull", "updatePull", "markReady", "comment", "merge"] as const;
   /** A project refused for another factory's lease is checked again on a takeover confirm, and every 10 minutes for staleness. */
   const leaseWait = (name: string) => async () => `${pins.get(name)?.takeover ?? ""}|${Math.floor(clock.now() / LEASE_RENEW_MS)}`;
@@ -3392,11 +3398,6 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
 
   // ---- F-027: the orchestrator decides, the owner reviews (ADR 0038) ----------------
 
-  /** Items an orchestrator session is deciding now, so one item never gets two. */
-  const deciding = new Set<string>();
-  /** Features whose build an overrule is stopping: their stop files nothing for the owner. */
-  const overruling = new Set<string>();
-  const overrulingKey = (p: Project, fid: string) => `${p.real}\0${fid}`;
   /** Projects whose open items were looked at once since the engine started (section 6: a restart decides again from the item). */
   const redelegated = new Set<string>();
 
