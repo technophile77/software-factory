@@ -59,10 +59,15 @@ export interface FeatureBranches {
   test: string;
 }
 
-/** ADR 0005 names, from the feature's config-repo branch `feature/F-nnn-name`. */
-export function featureBranches(fid: string, configBranch: string): FeatureBranches {
+/**
+ * ADR 0005 names, from the feature's config-repo branch `feature/F-nnn-name`.
+ * F-027 FR-9: a rework after the PR merged builds cycle `n` on new branches
+ * from main, so the merged branches stay as they were.
+ */
+export function featureBranches(fid: string, configBranch: string, cycle = 0): FeatureBranches {
   if (!configBranch.startsWith(`feature/${fid}-`) && configBranch !== `feature/${fid}`) throw new CodeRepoError(`branch ${configBranch} isn't ${fid}'s`);
-  return { feature: configBranch, dev: `feature/${fid}/dev`, test: `feature/${fid}/test` };
+  if (!cycle) return { feature: configBranch, dev: `feature/${fid}/dev`, test: `feature/${fid}/test` };
+  return { feature: `${configBranch}-rework-${cycle}`, dev: `feature/${fid}/rework-${cycle}/dev`, test: `feature/${fid}/rework-${cycle}/test` };
 }
 
 const MAIN = "refs/heads/main";
@@ -217,6 +222,32 @@ export class CodeRepo {
       }
       if (head !== start) await this.git.run(this.localDir, ["update-ref", `refs/heads/${b.feature}`, head, start]);
       return { status: "merged", commit: head };
+    } finally {
+      await this.git.run(this.localDir, ["worktree", "remove", "--force", worktree], { okCodes: [128] });
+    }
+  }
+
+  /**
+   * F-027 FR-9: a branch from `main` with one commit that reverts `commit`
+   * (its first parent kept for a merge commit), made by engine code only.
+   * Returns the new commit, or null when the revert doesn't apply cleanly.
+   */
+  async revertOnMain(branch: string, commit: string, worktree: string, identity: Identity, message: string): Promise<string | null> {
+    if (!/^[0-9a-f]{40}$/.test(commit)) throw new CodeRepoError("malformed commit");
+    const main = await this.head("main");
+    if (!main) throw new CodeRepoError("the code repo has no main branch");
+    const parents = (await this.git.out(this.localDir, ["rev-list", "--parents", "-n", "1", commit])).trim().split(/\s+/).length - 1;
+    fs.rmSync(worktree, { recursive: true, force: true });
+    await this.git.run(this.localDir, ["worktree", "prune"]);
+    ensureOwnerDir(path.dirname(worktree));
+    await this.git.run(this.localDir, ["worktree", "add", "--detach", worktree, main]);
+    try {
+      const r = await this.git.run(worktree, ["revert", "--no-edit", ...(parents > 1 ? ["-m", "1"] : []), "--no-commit", commit], { identity, okCodes: [1] });
+      if (r.code !== 0) return null;
+      await this.git.run(worktree, ["commit", "--no-verify", "-m", message], { identity });
+      const head = await this.git.out(worktree, ["rev-parse", "HEAD"]);
+      await this.git.run(this.localDir, ["update-ref", `refs/heads/${branch}`, head]);
+      return head;
     } finally {
       await this.git.run(this.localDir, ["worktree", "remove", "--force", worktree], { okCodes: [128] });
     }

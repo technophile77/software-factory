@@ -34,6 +34,9 @@ Every level runs every gate. Only the bar changes.
 | Validation judge (approved) | Full checklist; any number of Major findings (logged) | Full checklist; up to 3 Major | Full checklist; up to 1 Major | Full checklist; no Major |
 | Tests before a PR opens (approved) | The tests covering the change pass locally (ADR 0030) | Same | Same | Same |
 | Who merges a PR (approved) | Claude, once local tests pass and the owner approved the content (ADR 0030) | The owner, unless he keeps Claude merging when approving the promotion | Same as Alpha | Same as Alpha |
+| Who decides non-security decisions after sign-off | The orchestrator, reviewed by the owner afterwards, where `settings.delegate_decisions_up_to` covers the level (ADR 0038); otherwise the owner | Same | Same | Same |
+
+A promotion is approved only when the project has no open reviews (F-027 FR-10).
 
 The engine merges a project's feature PRs only when that project's `settings.auto_merge_up_to` covers the repo's level, after its code has checked the tests, checks and definition of done and the orchestrator has approved (F-015 FR-18, H-0254). Otherwise the row above applies.
 

@@ -171,6 +171,9 @@ export function analystReturnTurn(feature: string, specPath: string, returns: Re
   if (returns.some((r) => r.why === "signoff_changes" || r.why === "owner_note")) {
     lines.push(`For each "signoff_changes" or "owner_note" below, the owner asked for changes to the spec. Work them through the interview with the owner.`);
   }
+  if (returns.some((r) => r.why === "review_overruled")) {
+    lines.push(`For each "review_overruled" below, the owner overruled a decision the orchestrator made after sign-off (F-027 FR-9). Revise the spec to the owner's answer in "label" and "note", remove any "decided by the orchestrator, owner review open" mark from that decision, and add a change log row naming the item. Ask the owner only where the answer leaves the spec unclear.`);
+  }
   return [
     `${feature}'s spec (${specPath}) is back in the interview.`,
     ...lines,

@@ -21,7 +21,13 @@ export function parseCommand(body: string): Command | null {
   if ((m = /^\/choose ([A-D])$/.exec(first))) return { kind: "action", action: `choose:${m[1]}` };
   if ((m = /^\/step ([1-9]\d?)$/.exec(first))) return { kind: "action", action: `step:${m[1]}` };
   if ((m = /^\/confirm ([A-Z0-9]{4})$/.exec(first))) return { kind: "confirm", code: m[1]! };
-  if ((m = /^\/(approve|reject|defer|restore|dismiss)$/.exec(first))) return { kind: "action", action: m[1]! };
+  if ((m = /^\/(approve|reject|defer|restore|dismiss|agree|detail|later)$/.exec(first))) return { kind: "action", action: m[1]! };
+  // F-027 FR-9 (Inbox item v4.3): an overrule names another option; any further lines are the owner's note.
+  if ((m = /^\/overrule ([A-D])$/.exec(first))) {
+    const note = rest.trim();
+    if (note.length > MAX_NOTE_CHARS) return null;
+    return { kind: "action", action: `overrule:${m[1]}`, ...(note ? { note } : {}) };
+  }
   if ((m = /^\/(changes|research) (\S.*)$/.exec(first))) {
     const note = [m[2]!, rest].join("\n").trim();
     if (note.length > MAX_NOTE_CHARS) return null;

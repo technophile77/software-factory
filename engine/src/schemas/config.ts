@@ -141,6 +141,8 @@ export const manifestFile = z.strictObject({
     interview_sign_in: open.optional(),
     /** F-015 FR-18 (manifest v1.10); the manifest reader checks the value. */
     auto_merge_up_to: text(40).optional(),
+    /** F-027 FR-3 (manifest v1.13); the manifest reader checks the value. */
+    delegate_decisions_up_to: text(40).optional(),
   }).optional(),
   notes: text(20000).optional(),
   policy: open.optional(),

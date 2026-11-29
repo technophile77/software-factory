@@ -23,7 +23,7 @@ import { clean, fence, isWellFormed, quotesReply } from "./text";
 type Obj = Record<string, unknown>;
 export type Operation =
   | "status" | "start" | "list" | "open" | "approval" | "next" | "reply" | "state" | "close"
-  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links";
+  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation";
 
 /**
  * F-021: the session key a console session is kept under. Feature ids are
@@ -52,12 +52,18 @@ export const FIELDS: Record<Operation, readonly string[]> = {
   transcript: ["feature", "after"],
   cancel: ["feature", "reason"],
   links: ["feature", "do", "target"],
+  delegation: ["feature", "do", "target"],
 };
+
+/** F-027 (channel v1.12): what the console's delegation command may do. */
+const DELEGATION_DO = ["status", "pause", "resume", "precedents", "remove"];
+const PRECEDENT_ID_RE = /^P-\d{4,8}$/;
+const LEVEL_RE = /^[a-z][a-z-]{0,39}$/;
 
 /** F-028: the only URL a review link can be, so the console never opens anything else. */
 export const REVIEW_URL_RE = /^http:\/\/127\.0\.0\.1:\d{1,5}\/r\/[A-Za-z0-9_-]{43}$/;
 
-const INBOX_ACTION_RE = /^(?:choose:[A-D]|step:[1-9]\d?|approve|reject|changes|research|defer|restore|dismiss)$/;
+const INBOX_ACTION_RE = /^(?:choose:[A-D]|step:[1-9]\d?|approve|reject|changes|research|defer|restore|dismiss|agree|overrule|overrule:[A-D]|revert:[A-D]|detail|later)$/;
 /** F-021 FR-18: what a transcript entry may name; anything else is dropped. */
 const ROLE_RE = /^[a-z][a-z0-9-]{0,40}$/;
 const RUN_RE = /^R-[0-9a-f]{12}$/;
@@ -139,7 +145,11 @@ export function validate(op: Operation, req: Obj): void {
     }
     if (req.issue !== undefined && !parseSourceIssue(req.issue)) throw new Refused("bad_request", "`issue` must be owner/repo#number.");
   }
-  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links"].includes(op)) needId(req, "feature");
+  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation"].includes(op)) needId(req, "feature");
+  if (op === "delegation") {
+    if (!DELEGATION_DO.includes(req.do as string)) throw new Refused("bad_request", `\`do\` must be one of ${DELEGATION_DO.join(", ")}.`);
+    if (req.do === "remove" && (typeof req.target !== "string" || !PRECEDENT_ID_RE.test(req.target))) throw new Refused("bad_request", "`target` must be a precedent id such as P-0001.");
+  }
   if (op === "links") {
     if (req.do !== "list" && req.do !== "revoke" && req.do !== "new") throw new Refused("bad_request", "`do` must be list, revoke or new.");
     if (req.do !== "list") needId(req, "target");
@@ -254,6 +264,10 @@ export class Interview {
         throw new Refused("links_unsupported", "This engine has no review links; it needs an engine whose engine.json lists the "
           + "\"review_link\" capability (F-028). Nothing was sent.");
       }
+      if (op === "delegation" && !where.capabilities.has("delegation")) {
+        throw new Refused("delegation_unsupported", "This engine doesn't delegate decisions; it needs an engine whose engine.json lists the "
+          + "\"delegation\" capability (F-027). Nothing was sent.");
+      }
       if (op.startsWith("inbox_") && !where.capabilities.has("inbox")) {
         throw new Refused("inbox_unsupported", "This engine can't take inbox answers in the console; it needs an engine whose "
           + "engine.json lists the \"inbox\" capability (F-021). Answer on the item's GitHub issue instead. Nothing was sent.");
@@ -292,6 +306,7 @@ export class Interview {
       case "transcript": return this.transcript(req, run);
       case "cancel": return this.cancel(req, run);
       case "links": return this.links(req, run);
+      case "delegation": return this.delegation(req, run);
     }
   }
 
@@ -310,6 +325,11 @@ export class Interview {
     };
     // Only a plain version number gets through.
     if (typeof r.version === "string" && VERSION_RE.test(r.version)) out.version = r.version;
+    // F-027 FR-8, FR-14: the delegation setting, pause and open review count, checked.
+    const d = r.delegation;
+    if (isObj(d) && typeof d.paused === "boolean" && isInt(d.reviews) && d.reviews >= 0) {
+      out.delegation = { setting: typeof d.setting === "string" && LEVEL_RE.test(d.setting) ? d.setting : null, paused: d.paused, reviews: d.reviews };
+    }
     // F-021 FR-18: the hold's own words, cleaned, for the console's one line.
     if (isObj(r.held) && typeof r.held.reason === "string") out.held = clean(r.held.reason, true).slice(0, 200);
     out.advisor = run.advisor;
@@ -431,6 +451,7 @@ export class Interview {
         priority: PRIORITY_WORDS.includes(i.priority as string) ? i.priority : "medium",
         ...(typeof i.feature === "string" && ID_RE.test(i.feature) ? { feature: i.feature } : {}),
         title: clean(typeof i.title === "string" ? i.title : "", true).slice(0, 200),
+        ...(i.review === true ? { review: true } : {}),
       }];
     });
     return { items };
@@ -617,6 +638,37 @@ export class Interview {
     const r = result(await this.sessionCall(req, run, "review_link.new", { feature: req.target }));
     if (typeof r.url !== "string" || !REVIEW_URL_RE.test(r.url)) throw new ChannelFailure("bad_response", "The engine sent an invalid link.", { sent: true });
     return { url: r.url };
+  }
+
+  /** F-027 FR-14, FR-15: pause or resume delegation, and the project's precedents; only checked values get through. */
+  private async delegation(req: Obj, run: Run): Promise<Obj> {
+    const status = (v: unknown): Obj => {
+      if (!isObj(v) || typeof v.paused !== "boolean" || !isInt(v.reviews)) throw new ChannelFailure("bad_response", "The engine sent an invalid delegation state.", { sent: true });
+      return { setting: typeof v.setting === "string" && LEVEL_RE.test(v.setting) ? v.setting : null, paused: v.paused, reviews: v.reviews };
+    };
+    if (req.do === "status") {
+      const r = result(await run.call("engine.status"));
+      return { delegation: status(r.delegation) };
+    }
+    if (req.do === "pause" || req.do === "resume") {
+      return { delegation: status(result(await this.sessionCall(req, run, `delegation.${req.do as string}`, {})).delegation) };
+    }
+    if (req.do === "remove") {
+      result(await this.sessionCall(req, run, "precedents.remove", { id: req.target }));
+      return { removed: req.target };
+    }
+    const r = result(await this.sessionCall(req, run, "precedents.list", {}));
+    const text = (v: unknown, n: number) => clean(typeof v === "string" ? v : "", true).slice(0, n);
+    const precedents = (Array.isArray(r.precedents) ? r.precedents.filter(isObj) : []).flatMap((x) => {
+      if (typeof x.id !== "string" || !PRECEDENT_ID_RE.test(x.id) || typeof x.item !== "string" || !INBOX_ID_RE.test(x.item)) return [];
+      const c = isObj(x.command) ? x.command : null;
+      return [{
+        id: x.id, item: x.item, source: text(x.source, 100), question: text(x.question, 300),
+        orchestrator: text(x.orchestrator_option, 300), owner: text(x.owner_option_or_answer, 500),
+        ...(c ? { command: [text(c.program, 64), text(c.subcommand, 64)].filter(Boolean).join(" ") } : {}),
+      }];
+    });
+    return { precedents };
   }
 
   /** F-015 FR-27: the owner's cancel, after the console's confirmation. */

@@ -115,6 +115,10 @@ export class ConsoleModel {
   statusRows: string[] = [];
   features: FeatureRow[] = [];
   inboxCount = 0;
+  /** F-027: the project's delegation pause and open reviews, from the last status; null from an engine without it. */
+  delegation: { paused: boolean; reviews: number } | null = null;
+  /** F-027 FR-14: what the pause key does; set by the command that owns the engine connection. */
+  onPauseKey: (() => void) | null = null;
   transcriptOn: boolean;
   agents: Agent[] = [];
   selectedRun: string | null = null;
@@ -173,6 +177,12 @@ export class ConsoleModel {
     this.conversation[this.conversation.length - 1] += parts[0]!;
     for (const p of parts.slice(1)) this.conversation.push(p);
     if (this.conversation.length > MAX_CONVERSATION) this.conversation.splice(0, this.conversation.length - MAX_CONVERSATION);
+    this.changed();
+  }
+
+  setDelegation(d: { paused: boolean; reviews: number }): void {
+    if (this.delegation && this.delegation.paused !== d.paused) this.addLog(d.paused ? "Delegation paused" : "Delegation resumed");
+    this.delegation = d;
     this.changed();
   }
 
@@ -283,6 +293,8 @@ export class ConsoleModel {
 
   key(input: string, k: Key): void {
     if (k.ctrl && input === "c") return this.stop();
+    // F-027 FR-14: the pause key works even while a prompt waits, so a pause never waits on an answer.
+    if (k.ctrl && input === "p") return void this.onPauseKey?.();
     if (k.tab) return this.cycle(k.shift ? -1 : 1);
     const typing = this.prompt !== null;
     if (k.upArrow || k.downArrow || k.pageUp || k.pageDown || k.home || k.end) return this.move(k);
@@ -300,6 +312,7 @@ export class ConsoleModel {
     }
     if (input === "q") return this.stop();
     if (input === "v") return this.toggleTranscript();
+    if (input === "p") return void this.onPauseKey?.();
     if (/^[1-9]$/.test(input)) {
       const t = this.visibleTabs()[Number(input) - 1];
       if (t) this.select(t);
@@ -439,9 +452,11 @@ export class ConsoleModel {
     this.scroll[this.tab] = off;
     const lines = wrapped.slice(Math.max(0, wrapped.length - height - off), wrapped.length - off);
     const running = this.statusRows.filter((r) => r.includes(":")).length;
-    const summary = `${running} feature${running === 1 ? "" : "s"} running, ${this.inboxCount} item${this.inboxCount === 1 ? "" : "s"} waiting`;
+    const reviews = this.delegation?.reviews ? `, ${this.delegation.reviews} to review` : "";
+    const paused = this.delegation?.paused ? "delegation paused" : "";
+    const summary = `${running} feature${running === 1 ? "" : "s"} running, ${this.inboxCount} item${this.inboxCount === 1 ? "" : "s"} waiting${reviews}`;
     const engine = this.engine === "connected" ? "engine connected" : this.engine === "connecting" ? "connecting" : this.engine;
-    const title = [this.project, engine, summary, this.busy ?? ""].filter(Boolean).join("  |  ") + (this.stale ? "  (stale)" : "");
+    const title = [this.project, engine, summary, paused, this.busy ?? ""].filter(Boolean).join("  |  ") + (this.stale ? "  (stale)" : "");
     const tabs = this.visibleTabs().map((t, i) => {
       const n = this.count(t) - (t === "inbox" ? 0 : this.seen[t]);
       const badge = t === this.tab || n <= 0 ? "" : ` (${t === "inbox" ? this.inboxCount : n})`;
@@ -450,7 +465,7 @@ export class ConsoleModel {
     if (this.tab !== "inbox" && this.tab !== "status") this.seen[this.tab] = this.count(this.tab);
     const hints = this.prompt !== null
       ? "Enter sends  |  Tab: next window  |  Up/Down scroll  |  Ctrl+C quits"
-      : `Tab or 1-${tabs.length}: windows  |  Up/Down ${this.tab === "agents" ? "pick an agent" : "scroll"}  |  v: ${this.transcriptOn ? "hide" : "show"} transcript  |  q: quit`;
+      : `Tab or 1-${tabs.length}: windows  |  Up/Down ${this.tab === "agents" ? "pick an agent" : "scroll"}  |  v: ${this.transcriptOn ? "hide" : "show"} transcript${this.delegation ? `  |  p: ${this.delegation.paused ? "resume" : "pause"} delegation` : ""}  |  q: quit`;
     return { tooSmall, title, tabs, windowTitle, lines, prompt: this.prompt ?? "", input: this.input, hints, pane };
   }
 }

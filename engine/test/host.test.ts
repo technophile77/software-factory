@@ -197,10 +197,11 @@ describe("the tool gate for sessions on the owner's PC", () => {
 
     let n = 0;
     const ok = gateOf("software-developer", wt, { ask: async () => (n++, true) });
-    expect((await ok.gate("Bash", { command: "git push" }, sig)).behavior).toBe("allow");
-    expect((await ok.gate("Bash", { command: "git push" }, sig)).behavior).toBe("allow");
+    // F-027 FR-13: `git push` is on the denied list now, so a command the orchestrator may decide is held instead.
+    expect((await ok.gate("Bash", { command: "docker build ." }, sig)).behavior).toBe("allow");
+    expect((await ok.gate("Bash", { command: "docker build ." }, sig)).behavior).toBe("allow");
     // A third call is a new command: the owner is asked again.
-    expect((await ok.gate("Bash", { command: "git push" }, sig)).behavior).toBe("allow");
+    expect((await ok.gate("Bash", { command: "docker build ." }, sig)).behavior).toBe("allow");
     expect(n).toBe(2);
 
     const extra = gateOf("software-developer", wt, { askExtra: ["stripe"] });
@@ -213,7 +214,7 @@ describe("the tool gate for sessions on the owner's PC", () => {
     let seen: AbortSignal | undefined;
     const { gate } = gateOf("software-developer", wt, { ask: async (_c, _m, signal) => ((seen = signal), !signal?.aborted) });
     ac.abort();
-    expect((await gate("Bash", { command: "git push" }, { signal: ac.signal })).behavior).toBe("deny");
+    expect((await gate("Bash", { command: "docker build ." }, { signal: ac.signal })).behavior).toBe("deny");
     expect(seen).toBe(ac.signal);
   });
 });

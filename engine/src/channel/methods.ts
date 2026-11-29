@@ -44,8 +44,19 @@ export interface ProjectChannel {
   held?(): { reason: string; shows(r: InboxRecord): boolean } | null;
   /** F-028 (channel v1.10, H-0303): the project's spec review links, or null while links are off. */
   reviewLinks?(): ReviewLinkControl | null;
+  /** F-027 (channel v1.12, H-0294): the project's delegation setting, pause and open reviews; absent on an engine without it. */
+  delegation?(): DelegationControl;
   /** Files the Security item behind a -32008 for a secret the scan found (H-0084). */
   secretRefused(where: string, found: SecretFound, feature?: string): Promise<void>;
+}
+
+/** F-027 FR-14, FR-15: what the console's pause and precedents commands do. */
+export interface DelegationControl {
+  status(): Promise<{ setting: string | null; paused: boolean; reviews: number }>;
+  setPaused(paused: boolean): Promise<void>;
+  precedents(): Promise<unknown[]>;
+  /** False: no precedent has that id. */
+  removePrecedent(id: string): Promise<boolean>;
 }
 
 /** F-028 FR-10: what the console's `links` commands do. */
@@ -73,7 +84,23 @@ export class SourceIssueRefused extends Error {}
 export class CancelRefused extends Error {}
 
 const INBOX_ITEM_RE = /^[DTHSMN]-\d{4,8}$/;
-const ACTION_RE = /^(?:choose:[A-D]|step:[1-9]\d?|approve|reject|changes|research|defer|restore|dismiss)$/;
+const ACTION_RE = /^(?:choose:[A-D]|step:[1-9]\d?|approve|reject|changes|research|defer|restore|dismiss|agree|overrule|overrule:[A-D]|revert:[A-D]|more_detail|detail|later)$/;
+const OPTION_RE = /^[A-D]$/;
+const PRECEDENT_RE = /^P-\d{4,8}$/;
+
+/**
+ * Channel v1.12 (F-027): a Review's wire actions as the inbox names them.
+ * `overrule` with an option is `overrule:<option>` (`revert:<option>` with
+ * `revert: true`); with no option it is the owner's own answer, which needs
+ * a note.
+ */
+function reviewAction(action: string, option: unknown, revert: unknown): string {
+  if (option !== undefined && (action !== "overrule" || typeof option !== "string" || !OPTION_RE.test(option))) throw new RpcError(RPC.invalidParams, "option goes only with overrule, as A to D.");
+  if (revert !== undefined && (revert !== true || option === undefined)) throw new RpcError(RPC.invalidParams, "revert: true goes only with overrule and an option.");
+  if (action === "more_detail") return "detail";
+  if (action === "overrule" && option !== undefined) return `${revert === true ? "revert" : "overrule"}:${option as string}`;
+  return action;
+}
 const CODE_RE = /^[A-Z0-9]{4}$/;
 const MAX_NOTE_CHARS = 4000;
 /** Results of console answers by reply_id, so a resent call after a lost reply gets the first result, not a second answer. */
@@ -162,7 +189,11 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
           return { version: st.version, capabilities: st.capabilities, uptime_s: st.uptime_s, features: [], held: { reason: held.reason } };
         }
         only(p, []);
-        return engine.status();
+        {
+          const st = engine.status();
+          const d = project.delegation?.();
+          return d ? { ...st, delegation: await d.status() } : st;
+        }
       case "engine.pause":
         only(p, ["feature"]);
         if (p.feature !== undefined) feature(p.feature);
@@ -300,6 +331,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
           items: (await inbox().list()).filter((r) => !held || held.shows(r)).map((r) => ({
             id: r.id, kind: r.kind, title: r.title, ...(r.feature ? { feature: r.feature } : {}),
             priority: r.effective_priority, blocking: r.blocking, rev: r.revisions[r.revisions.length - 1]!.rev,
+            ...(r.status === "decided" ? { review: true } : {}),
           })),
         };
       }
@@ -316,20 +348,21 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
         };
       }
       case "inbox.answer": {
-        only(p, ["session", "item", "rev", "action", "note", "reply_id"]);
+        only(p, ["session", "item", "rev", "action", "note", "reply_id", "option", "revert"]);
         const s = project.sessions.approved(p.session);
         const replyId = id(p.reply_id, "reply_id");
         const item = inboxItem(p.item);
         await heldShows(item);
         const rev = revision(p.rev);
         if (typeof p.action !== "string" || !ACTION_RE.test(p.action)) throw new RpcError(RPC.invalidParams, "action must be an inbox action.");
+        const action = reviewAction(p.action, p.option, p.revert);
         if (p.note !== undefined && (typeof p.note !== "string" || p.note.length > MAX_NOTE_CHARS)) throw new RpcError(RPC.invalidParams, `note must be text up to ${MAX_NOTE_CHARS} characters.`);
         const now = clock.now();
         for (const [k, v] of replies) if (now - v.at > REPLY_KEEP_MS) replies.delete(k);
         const seen = replies.get(`${s.no}/${replyId}`);
         if (seen) return seen.result;
         try {
-          const result = consoleWire(await inbox().answer({ id: item, rev, action: p.action, ...(p.note !== undefined ? { note: p.note } : {}), session: s.no, signedIn: s.signedIn }));
+          const result = consoleWire(await inbox().answer({ id: item, rev, action, ...(p.note !== undefined ? { note: p.note } : {}), session: s.no, signedIn: s.signedIn }));
           replies.set(`${s.no}/${replyId}`, { at: now, result });
           return result;
         } catch (e) {
@@ -355,6 +388,24 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
           }
           throw e;
         }
+      }
+      // Channel v1.12 (F-027 FR-14, FR-15): the owner pauses delegation and manages precedents from the console.
+      case "delegation.pause":
+      case "delegation.resume":
+      case "precedents.list":
+      case "precedents.remove": {
+        only(p, method === "precedents.remove" ? ["session", "id"] : ["session"]);
+        project.sessions.approved(p.session);
+        const d = project.delegation?.();
+        if (!d) throw new RpcError(RPC.unknown, "This engine doesn't delegate decisions.");
+        if (method === "precedents.list") return { precedents: await d.precedents() };
+        if (method === "precedents.remove") {
+          if (typeof p.id !== "string" || !PRECEDENT_RE.test(p.id)) throw new RpcError(RPC.invalidParams, "id must be a precedent id.");
+          if (!(await d.removePrecedent(p.id))) throw new RpcError(RPC.unknown, `No precedent ${p.id}.`);
+          return { removed: p.id };
+        }
+        await d.setPaused(method === "delegation.pause");
+        return { delegation: await d.status() };
       }
       // Channel v1.10 (F-028 FR-10, H-0303): the console lists, revokes and makes review links.
       case "review_link.list":

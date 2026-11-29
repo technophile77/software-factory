@@ -70,7 +70,28 @@ export interface ItemInput {
 /** An action's id, as the marker of its action comment names it: `choose:A`, `step:2`, `approve`, ... */
 export type ActionId = string;
 
-export function actionsFor(item: Pick<ItemInput, "kind" | "options" | "steps">): ActionId[] {
+/**
+ * F-027 FR-8 (Inbox item v4.3): a Review's actions. The orchestrator's own
+ * option isn't offered as an overrule. `extra` adds the console-only ones:
+ * the owner's own answer, and a revert when the feature's PR has merged.
+ */
+export function reviewActions(options: ReadonlyArray<{ id: string }> | undefined, decided: string | undefined, extra: { answer: boolean; revert: boolean } = { answer: false, revert: false }): ActionId[] {
+  const others = (options ?? []).map((o) => o.id).filter((id) => id !== decided);
+  return [
+    "agree",
+    ...others.map((id) => `overrule:${id}`),
+    ...(extra.answer ? ["overrule"] : []),
+    ...(extra.revert ? others.map((id) => `revert:${id}`) : []),
+    "detail",
+    "later",
+  ];
+}
+
+/** The shape `actionsFor` reads; `status` and `decided` only matter for a Review. */
+export type ActionShape = Pick<ItemInput, "kind" | "options" | "steps"> & { status?: string; decided?: string };
+
+export function actionsFor(item: ActionShape): ActionId[] {
+  if (item.status === "decided") return reviewActions(item.options, item.decided);
   switch (item.kind) {
     case "decision":
       return [...(item.options ?? []).map((o) => `choose:${o.id}`), "reject", "changes", "research", "defer", "restore"];
@@ -90,13 +111,15 @@ export function actionsFor(item: Pick<ItemInput, "kind" | "options" | "steps">):
 
 /** F-011 FR-11: actions that need a second, confirming step. */
 export function isRisky(item: Pick<ItemInput, "kind" | "category">, action: ActionId): boolean {
+  // F-027 FR-9: an overrule shows what will be redone and needs the owner's confirmation.
+  if (action === "overrule" || action.startsWith("overrule:") || action.startsWith("revert:")) return true;
   if (action === "approve") return item.kind === "hygiene" || item.kind === "maturity" || item.kind === "spec";
   if (action === "reject" && item.kind === "spec") return true;
   return item.kind === "decision" && item.category === "Security" && action.startsWith("choose:");
 }
 
 /** Actions that leave the issue open (F-011 FR-7). */
-export const KEEPS_OPEN = new Set<ActionId>(["defer", "restore", "research"]);
+export const KEEPS_OPEN = new Set<ActionId>(["defer", "restore", "research", "detail", "later"]);
 
 /** The record shape comes from its schema (F-020 FR-1); these names are what the inbox modules use. */
 export type InboxRecord = InboxRecordData;

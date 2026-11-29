@@ -67,8 +67,13 @@
         "research_requested",
         "deferred",
         "dismissed",
-        "closed"
+        "closed",
+        "decided"
       ]
+    },
+    "decided_by": {
+      "type": "string",
+      "const": "orchestrator"
     },
     "repo": {
       "type": "string",
@@ -308,7 +313,12 @@
               "deferred",
               "restored",
               "dismissed",
-              "step_chosen"
+              "step_chosen",
+              "delegated",
+              "decided",
+              "review_agreed",
+              "overruled",
+              "rework_started"
             ]
           },
           "option": {
@@ -483,6 +493,28 @@
             "maxLength": 100
           },
           "from": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "policy_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "rule": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 9007199254740991
+          },
+          "report_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "rework": {
             "type": "string",
             "maxLength": 500
           }

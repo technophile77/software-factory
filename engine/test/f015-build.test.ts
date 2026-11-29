@@ -603,7 +603,9 @@ describe("F-015 FR-21: no answer leaves a build at a dead end", () => {
     await twoPolls(w);
     expect(next()).toHaveLength(1);
 
-    await act(w, gh, next()[0]!.record.issue, "choose:A");
+    // F-027: a What next item is a Product decision now, so a choice needs no confirm code.
+    expect(next()[0]!.record.category).toBe("Product");
+    await act(w, gh, next()[0]!.record.issue, "choose:A", false);
     await pollUntil(w, "the developer's second run", () => turns.length === 2);
     await until("the tests after it", () => e.feature("acme", feature)?.state.build.actions.slice(-2).join() === "to_developer,done", 30_000);
     expect(turns).toHaveLength(2);
@@ -774,5 +776,84 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
     expect(e.feature("acme", feature)!.state.build.actions.at(-1)).toBe("owner_closed");
     expect(e.feature("acme", feature)!.state.cancelled).toMatchObject({ reason: "the pull request was closed without merging" });
     expect(stageOf(e, feature)).toBe("cancelled");
+  }, 150_000);
+});
+
+describe("F-027: the orchestrator decides, the owner reviews", () => {
+  /** A feature whose judge asks for the owner's call, in a repo at `level`, with delegation up to rapid-prototype. */
+  async function toJudge(level: string) {
+    const { w, d, gh, id } = await signedOff((yaml, root) => {
+      const script = path.join(root, "pass.js");
+      fs.writeFileSync(script, `require("fs").writeFileSync("test-results.xml", '<?xml version="1.0"?><testsuites><testsuite name="export"><testcase classname="test/export.test.js" name="May"/></testsuite></testsuites>');\n`);
+      return yaml
+        .replace("    url: https://github.com/example-org/acme-web\n", `    url: https://github.com/example-org/acme-web\n    maturity: ${level}\n    commands:\n      test: [${JSON.stringify(process.execPath)}, ${JSON.stringify(script)}]\n      test_results: test-results.xml\n`)
+        .replace(/(\n    mode: \w+\n)/, "$1  delegate_decisions_up_to: rapid-prototype\n");
+    });
+    const feature = id.value;
+    const seen = { refused: [] as string[], first: "" };
+    const turns: string[] = [];
+    const report = (role: string, stage: string, body: unknown) => async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      const turn = (await sc.next())!;
+      yield { type: "result", subtype: "success", session_id: `${role}-${n}`, num_turns: 2, structured_output: { schema: "agent-report/1.0", role, feature, stage, commit: turnFact(turn, /at commit ([0-9a-f]{40})/), outcome: "complete", summary: "Fine.", body } } as SdkMessage;
+    };
+    const decide = async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      const turn = (await sc.next())!;
+      turns.push(turn);
+      yield {
+        type: "result", subtype: "success", session_id: `orchestrator-${n}`, num_turns: 2,
+        structured_output: {
+          schema: "agent-report/1.0", role: "orchestrator", feature, stage: "decide", commit: turnFact(turn, /commit "([0-9a-f]{40})"/), outcome: "complete", summary: "Open the pull request.",
+          body: {
+            gate: "decide", choice: "C", reasons: [{ text: "The judge's question is settled by the spec's section 4.", source: "spec section 4" }],
+            agrees_with_recommendation: false, disagreement: "The product code already meets AC-1.", precedents: [],
+            flags: { credentials: false, auth_or_permissions: false, network_access: false, new_dependency: false, personal_data: false, outside_action: false, irreversible: false },
+          },
+        },
+      } as SdkMessage;
+    };
+    const semgrep = nodeProgram(path.join(w.root, "semgrep"), String.raw`
+const a = process.argv.slice(2);
+if (a[0] === "--version") { console.log("1.183.0"); process.exit(0); }
+require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ results: [], errors: [] }));
+`);
+    const s = scriptedSdk({
+      analyst: async function* () {}, developer: developer(() => feature, seen), tester: tester(() => feature, seen),
+      reviewer: report("security-reviewer", "code_review", { gate: 2, findings: [] }),
+      judge: report("validation-judge", "validation", { verdict: "NEEDS_HUMAN_REVIEW", checklist: [{ area: "Export format", status: "Needs owner", evidence: "The spec doesn't say CSV or TSV." }], findings: [] }),
+      orchestrator: decide,
+    });
+    const pulls = new MergingPulls(path.join(w.root, "remote", "example-org", "acme-web.git"));
+    const tokenApi = { reachableRepos: async () => [{ name: "example-org/acme-web", private: true }, { name: "example-org/acme-config", private: true }], workflowWriteRefused: async () => true };
+    const { e } = await boot(w, onPc(d, s.sdk), { issues: () => gh, semgrep: { program: semgrep }, pulls: () => pulls, merge: () => pulls, prPollMs: 50, tokenCheck: () => tokenApi });
+    return { w, gh, e, s, feature, turns };
+  }
+
+  it("AC-1, AC-8: with the setting covering the repo, the orchestrator decides the judge's call, the feature goes on, and a Review is filed", async () => {
+    const { w, e, s, feature, turns } = await toJudge("rapid-prototype");
+    await until("the orchestrator's choice applied", () => e.feature("acme", feature)?.state.build.actions.includes("to_pull_request") ?? false, 90_000);
+    const item = items(w).find((i) => i.record.effect?.type === "builddecision")!;
+    expect(item.record).toMatchObject({ status: "decided", decided_by: "orchestrator", blocking: false, category: "Product" });
+    const actions = item.record.history.map((h: { action: string }) => h.action);
+    expect(actions).toEqual(expect.arrayContaining(["delegated", "decided", "effect_done"]));
+    expect(item.record.history.find((h: { action: string }) => h.action === "delegated")).toMatchObject({ policy_version: 1 });
+    const decided = item.record.history.find((h: { action: string }) => h.action === "decided");
+    expect(decided).toMatchObject({ by: "engine", option: "C", report_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(item.record.history.some((h: { by: string }) => h.by === "owner")).toBe(false);
+    const stored = git(w.config, "show", `factory/state:runs/${feature}/decide/orchestrator-1.json`);
+    expect(JSON.parse(stored)).toMatchObject({ role: "orchestrator", stage: "decide", body: { gate: "decide", choice: "C" } });
+    expect(s.count.orchestrator).toBe(1);
+    expect(turns[0]).toContain(`Decide inbox item ${item.record.id} of ${feature}`);
+    expect(e.feature("acme", feature)!.state.build.events.find((x) => x.action === "to_pull_request")).toMatchObject({ item: item.record.id });
+  }, 150_000);
+
+  it("AC-2: a repo above the setting keeps the judge's call for the owner, with no orchestrator session", async () => {
+    const { w, e, s, feature } = await toJudge("alpha");
+    await until("the judge's call", () => e.feature("acme", feature)?.state.build.actions.includes("needs_human") ?? false, 90_000);
+    await pollUntil(w, "a poll after the call", () => true);
+    await new Promise((r) => setTimeout(r, 1000));
+    const item = items(w).find((i) => i.record.effect?.type === "builddecision")!;
+    expect(item.record.status).toBe("open");
+    expect(item.record.decided_by).toBeUndefined();
+    expect(s.count.orchestrator ?? 0).toBe(0);
   }, 150_000);
 });

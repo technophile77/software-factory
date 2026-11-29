@@ -254,6 +254,10 @@ async function windowed(runner: Runner, o: { project: string; transcript: boolea
   const model = new ConsoleModel({ project: o.project, transcript: o.transcript });
   const t = new TerminalInterview(runner, windowedIo(model, timing), o.marker);
   const poller = new Poller(model, runner, () => t.sessionKey(), timing);
+  // F-027 FR-14: the pause key; the title line shows the new state at the next status read.
+  model.onPauseKey = () => void t.toggleDelegation().then((line) => {
+    if (line) model.addLog(line);
+  });
   const ui = (await import(pathToFileURL(path.join(__dirname, "console.mjs")).href)) as ScreenModule;
   const screen = ui.mount(model, { ascii: o.ascii, marker: o.marker });
   const stop = () => model.stop();

@@ -56,10 +56,10 @@ Project manifest v1.7 (H-0193) and Agent report v1.5 (H-0194) for F-015
 
 ---
 
-## Inbox item — v4.2
+## Inbox item — v4.3
 
-- Status: Approved (v4.0, H-0241; v4.1, F-021 H-0246; v4.2, F-028 H-0299, H-0300)
-- Owner decision: ADR 0022; v4.2 Spec sign-off Reject and review link answers (F-028 H-0299, H-0300, ADR 0039) approved by the owner 2026-11-28 19:11Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.0 records as JSON (F-020 H-0241, ADR 0032), approved by the owner 2026-11-14 09:20Z (decision card, H-0241 to H-0244 as specced); v4.1 console answers (F-021 H-0246) approved by the owner 2026-11-14 10:30Z (decision card), records keeping `schema: inbox-record/4.0` since the new fields are optional; v3.0 by the owner, 2026-11-13 (F-011 H-0165, decision card); v3.1 (F-016 H-0180, `effect_done` and `accepted_risk`) by the owner, 2026-11-13 (decision card). v3.0 replaces v1.1, and v2.0 (F-011 H-0120), v2.1 and Phone issue v1.0 (F-012 H-0125), which were approved but never applied.
+- Status: Approved (v4.0, H-0241; v4.1, F-021 H-0246; v4.2, F-028 H-0299, H-0300; v4.3, F-027 H-0294)
+- Owner decision: ADR 0022; v4.3 reviews of delegated decisions (F-027 H-0294, ADR 0038) approved by the owner 2026-11-29 03:35Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.2 Spec sign-off Reject and review link answers (F-028 H-0299, H-0300, ADR 0039) approved by the owner 2026-11-28 19:11Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.0 records as JSON (F-020 H-0241, ADR 0032), approved by the owner 2026-11-14 09:20Z (decision card, H-0241 to H-0244 as specced); v4.1 console answers (F-021 H-0246) approved by the owner 2026-11-14 10:30Z (decision card), records keeping `schema: inbox-record/4.0` since the new fields are optional; v3.0 by the owner, 2026-11-13 (F-011 H-0165, decision card); v3.1 (F-016 H-0180, `effect_done` and `accepted_risk`) by the owner, 2026-11-13 (decision card). v3.0 replaces v1.1, and v2.0 (F-011 H-0120), v2.1 and Phone issue v1.0 (F-012 H-0125), which were approved but never applied.
 - Used by: engine (files, reads, records; from v4.1 also the console answers of `factory-engine inbox`; from v4.2 the answers given on a review link), the config repo workflow (opens issues, posts action comments), Microsoft's GitHub Pull Requests extension and GitHub Mobile (view only)
 - Compatibility: breaking (major) from v1.1: items are issues in the project's private config repo, not files; `pull_request` is not a kind (F-011 OQ-12); owner actions are proven by GitHub (ADR 0018, ADR 0022), not signed commits. Adding a kind, action, label or optional record field is minor; changing a template's fixed text, the marker lines or the command grammar is major. v4.0 is breaking: records move from `inbox/<id>.yaml` to `inbox/<id>.json`, moved once by a script; the fields don't change.
 
@@ -208,11 +208,28 @@ The engine never reads its own comments as commands (F-011 SR-17).
 - New engine comment: `Recorded from the review link: <action>.`
 - `inbox.answer`'s `already.by` may be `"link"`.
 
+**Reviews of delegated decisions (F-027 H-0294, ADR 0038, v4.3).**
+- Status `decided`: the orchestrator made the decision and the engine applied
+  it; the item is a **Review** and waits for the owner without blocking.
+  Optional `decided_by: "orchestrator"`. The issue also carries the label
+  `factory-review`.
+- History actions: `delegated` (`policy_version`, `rule`), `decided`
+  (`report_sha256`, `option`), `review_agreed`, `overruled` (`from`, `to`,
+  `rework`) and `rework_started`.
+- Review actions, as in `decision-management.md` § Delegated decisions and
+  reviews: Agree, Overrule (another option, or the owner's own answer; a
+  risky action with the usual confirmation, whose target says what will be
+  redone), Ask for more detail, Later. Commands: `/agree`, `/overrule <option>`,
+  `/detail`, `/later`; action ids `agree`, `overrule:<option>`, `overrule`
+  (the owner's own answer, console only, note required), `revert:<option>`
+  (console only, a merged PR), `detail`, `later`.
+- Records keep `schema: inbox-record/4.0`: every new field is optional.
+
 **Advisor (from v1.1, F-006).** `advisor_reason` is set only by the orchestrator when filing; `advice` entries are written only by the engine, with the advice file at `.factory/advice/<call>.json` on `factory/state` (from v4.0, an Advisor answer v1.0; `.md` before) and the sha256 of its exact bytes (F-020 SR-9); the issue shows it under an **Advisor** heading, rendered as untrusted text (F-011 SR-10), with the advisor's options named "Advisor option 1" and so on, which are never the item's options or `/choose` targets (F-020 SR-8).
 
 ---
 
-## Agent report — v1.8
+## Agent report — v1.9
 
 - Status: Approved (v1.1); v1.2 draft, awaiting owner approval (H-0041);
   v1.3 Security and Testability Review fields approved (H-0096, owner, decision card, 2026-11-12);
@@ -221,7 +238,8 @@ The engine never reads its own comments as commands (F-011 SR-17).
   decision card, 2026-11-14); v1.6 report fields and schemas approved
   (F-020 H-0242, owner, decision card, 2026-11-14); v1.7 CI-only tests
   (F-015 FR-29, H-0280) approved (owner, decision card, 2026-11-27);
-  v1.8 CI job requests (F-026 FR-1, H-0282) approved (owner, decision card, 2026-11-28 07:07Z)
+  v1.8 CI job requests (F-026 FR-1, H-0282) approved (owner, decision card, 2026-11-28 07:07Z);
+  v1.9 the orchestrator's `decide` body (F-027 FR-4, H-0294) approved (owner, decision card, 2026-11-29 03:35Z)
 - Owner decision: follows ADR 0001; v1.1 adds optional fields (F-002 A-8);
   v1.2 adds the context-hygiene body and `proposed_items`, requested by the
   owner 2026-11-10 (PR #17)
@@ -278,7 +296,7 @@ FR-7). Tuning metrics and Calibration result group rungs by the full
 | test-engineer | `tests_run`, `passed`, `failed`, `skipped`, `criteria_map` (AC id → test ids), `failures` (test, expected, actual, log ref), `not_run` (with reason); from v1.6 `tool_choices` (test type, tool, reason, approval ref or null); from v1.7 optional `ci_only` (test, reason), filled by the agent, and `ci_pending` (test, reason), filled by the engine; from v1.8 optional `ci_jobs` (CI job requests, F-026) |
 | security-reviewer | `gate` (1 or 2), `findings` (criterion, severity, location, explanation, fix, blocks (from F-016 v18 set by the engine from severity and maturity, never by the reviewer; from v1.6 a report that sets it is refused); from v1.3 optional `needs_owner`, `options` (id, label), `recommendation`); from v1.3 optional for Security and Testability Review: `checklist` (question, answer), `permissions_added`, `abuse_cases`, `not_applicable` (criterion, reason) |
 | validation-judge | `verdict` (PASS, FAIL, NEEDS_HUMAN_REVIEW), `checklist` (area, status, evidence), `findings` (grade, location, explanation) |
-| orchestrator | `gate`, `checks` (name, passed, evidence); from v1.5, for the stage 6 failure classifier (F-015), `failures` (test, cause, evidence), where cause is one of the failure causes in `testing-strategy.md` |
+| orchestrator | `gate`, `checks` (name, passed, evidence); from v1.5, for the stage 6 failure classifier (F-015), `failures` (test, cause, evidence), where cause is one of the failure causes in `testing-strategy.md`; from v1.9 (F-027 FR-4), a delegated decision's body is `gate: "decide"` with `choice` (option id), `reasons` ([{ text, source }]), `agrees_with_recommendation` (bool), `disagreement` (string, when false), `precedents` ([item id], relied on or set aside with why), `flags` ({ credentials, auth_or_permissions, network_access, new_dependency, personal_data, outside_action, irreversible }: bool) |
 | project-evaluator | `scope` (project or feature), `complexity` (simple, moderate, complex), `predictions` (role → rung, reason), and from v1.2 `proposed_items` |
 | context-hygiene (v1.2) | `sizes` (file, tokens, budget, change since last review), `duplicates` (instruction, locations), `skill_misses` (run, skill, `not_loaded` or `not_applicable`), `conflicts` (location, explanation), `proposed_items` |
 
@@ -330,7 +348,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
 
 ---
 
-## Engine control channel — v1.11
+## Engine control channel — v1.12
 
 - Status: Approved
 - Owner decision: follows ADR 0003; v1.1 by the owner, 2026-11-10 (H-0022, F-005); amendment
@@ -342,7 +360,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
   (F-006, the advisor) approved by the owner, 2026-11-10 (H-0063 and
   amendment H-0075: advisor fields stated exactly, call limits, budget flag,
   advice revision and hash; decision card, as drafted; renumbered from v1.2
-  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10)
+  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card)
 - Used by: VS Code extension, engine, `spec-interview` skill (F-005)
 - Compatibility: adding a method is non-breaking; changing a method's
   parameters or result is breaking.
@@ -401,6 +419,19 @@ it through GitHub (ADR 0014), and the residual risk is recorded in F-005 SR-5.
 | `review_link.list` | `{ session }` | `{ links: [{ feature, state, created_at, expires_at, url }] }`: the project's live and updating review links (v1.11, F-028 H-0303) |
 | `review_link.revoke` | `{ session, feature }` | `{ revoked: true }`; the link stops working at once. No live link for the feature: -32003 (v1.11) |
 | `review_link.new` | `{ session, feature }` | `{ url }`: a new link replaces the old one, which stops working, and the sign-off issue gets the new link in a comment. No open sign-off for the feature: -32602 (v1.11) |
+
+**Delegated decisions (v1.12, F-027 H-0294, ADR 0038).** `inbox.answer`
+takes the actions `agree`, `overrule` (with `option`, or with `note` for the
+owner's own answer; `revert: true` with an `option` picks the revert instead
+of the rework run when the feature's PR has merged), `more_detail` and `later`
+on a Review. `inbox.list` items gain `review: true` for a Review, listed
+after blocking items. `delegation.pause` / `delegation.resume { session }`
+pause and resume delegation for the session's project and return
+`{ delegation }`; `engine.status` gains `delegation: { setting, paused,
+reviews }`. `precedents.list { session }` returns `{ precedents: [...] }`
+(Decision precedents v1.0) and `precedents.remove { session, id }` removes
+one, owner only. These need an approved console session. An engine that
+does this lists the capability `delegation`. Non-breaking.
 
 **Held projects (v1.10, F-021 FR-18, H-0277).** A project the engine holds
 for a change to its pinned keys keeps its channel and `engine.json`.
@@ -577,7 +608,7 @@ for long-lived clients; a per-call client uses `interview.next` with `wait_s`.
 
 ---
 
-## Role policy — v2.13
+## Role policy — v2.15
 
 - Status: Approved (v2.2); v2.3 draft, awaiting owner approval (H-0040);
   v2.4 approved (H-0061, H-0076); v2.5 approved (H-0083); v2.7 approved
@@ -587,7 +618,9 @@ for long-lived clients; a per-call client uses `interview.next` with `wait_s`.
   (H-0264; owner, 2026-11-19, decision card); v2.11 approved
   (F-015 FR-20; owner, 2026-11-20, decision card and in thread); v2.12
   approved (F-015 v26 FR-25, test runs go through `run_tests`; owner, 2026-11-21, decision card);
-  v2.13 approved (F-025 H-0271; owner, 2026-11-21, decision card)
+  v2.13 approved (F-025 H-0271; owner, 2026-11-21, decision card); v2.15
+  approved (F-027 H-0294 SR-6 and H-0305; owner, 2026-11-29 03:35Z, decision
+  card; numbered v2.15 because the engine's shell-edit refusal already names v2.14)
 - Owner decision: follows ADR 0004; v2.0 and v2.1 by the owner, 2026-11-10
   (H-0008); the widenings in v2.2 approved in substance by the owner,
   2026-11-10 (F-005 OQ-2, OQ-4) and as drafted (H-0023, decision card);
@@ -697,6 +730,11 @@ the software developer and test engineer have a full shell (F-015, owner,
 2026-11-14): `commands` and the rule against naming a shell or interpreter
 don't apply to them.
 
+**Delegation files (v2.15, F-027 SR-6).** Every role denies writes to the
+precedent file (`precedents.json`), the delegation pause state
+(`delegation-pause.json`) and `engine/src/policy/decision-delegation.json`;
+only engine code writes them.
+
 **Owner asked before credentialed programs (v2.7, H-0201).** Until Beta,
 before any role runs a command that names a program on the ask list, the
 engine asks the owner. The engine's tool gate holds the command and files a
@@ -706,7 +744,7 @@ refusal, or no answer within 30 minutes, denies it and tells the agent why.
 The wait doesn't count toward the session's wall-time cap. The ask list is
 `gh`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `railway`, `vercel`,
 `netlify`, `fly`, `flyctl`, `heroku`, `doppler`, `op`, `vault`, `kubectl`,
-`helm`, `terraform`, `pulumi`, `docker` and `ssh`. From v2.9 (F-015 SR-7)
+`helm`, `terraform`, `pulumi`, `docker`, `ssh` and `gam`. From v2.9 (F-015 SR-7)
 it also holds these subcommands, matched when the program is followed by
 the subcommand within the next few words, so options in between still
 match: `git push`, `git remote`, `git credential`, `npm publish`,
@@ -721,6 +759,7 @@ and test commands are not agent tool calls and are not covered. It doesn't
 catch a program started by code the agent runs, such as a test or a
 package script, or code that reads a login file directly. Those stay under
 ADR 0026's accepted risks.
+From the next version (F-027 FR-13, owner, 2026-11-29), held commands fall in three lists. **Denied** for every role, matched the same way and never asked: `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential`, `gam` and `railway`. The engine pushes each feature branch to the repo being worked on, and nothing is published or deployed without the owner's review; the engine's own pushes are not agent commands and are unaffected. **Owner-only**: `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm` and `pulumi` always go to the owner. **The rest** (today `docker` and `git remote`, plus programs a project adds under `policy.ask`) the orchestrator may allow when delegation is on (ADR 0038), and each one is shown to the owner as a review afterwards.
 
 **Code repo sessions (v2.9, F-015 H-0192).** The software developer and the
 test engineer each work in their own engine-made worktree of the feature's
@@ -942,7 +981,7 @@ section allows nothing); a role missing from the policy may not run.
 
 ---
 
-## Project manifest — v1.12
+## Project manifest — v1.13
 
 - Status: Approved (v1.1); v1.2 draft, awaiting owner approval (H-0014);
   v1.3 approved (H-0080); v1.4 approved (H-0087); v1.5 approved (H-0135);
@@ -950,7 +989,7 @@ section allows nothing); a role missing from the policy may not run.
   approved (F-015 H-0193, owner, decision card, 2026-11-14); v1.8 approved
   (F-018 H-0227, owner, decision card, 2026-11-14); v1.9 approved (F-015
   SR-6 H-0249, owner, decision card and thread, 2026-11-14); v1.10 approved
-  (F-015 FR-18 H-0253, owner, decision card, 2026-11-15); v1.11 approved (F-015 v26 FR-25, `commands.test_one`; owner, 2026-11-21, decision card); v1.12 approved (F-025 H-0270, project MCP servers; owner, 2026-11-21, decision card)
+  (F-015 FR-18 H-0253, owner, decision card, 2026-11-15); v1.11 approved (F-015 v26 FR-25, `commands.test_one`; owner, 2026-11-21, decision card); v1.12 approved (F-025 H-0270, project MCP servers; owner, 2026-11-21, decision card); v1.13 approved (F-027 H-0294, `settings.delegate_decisions_up_to`; owner, 2026-11-29 03:35Z, decision card)
 - Owner decision: ADR 0010; requirements from the owner (2026-11-09); v1.1
   adds `policy` and `repos[].policy` (owner, 2026-11-10, H-0008); v1.2 adds
   `complexity` and `settings.agents` (F-002 A-6, A-8); v1.3 adds `enabled`,
@@ -1089,6 +1128,13 @@ refused. A repo's level is its `repos[].maturity`, else the project's
 checks and definition of done and the orchestrator has approved (F-015
 FR-18).
 
+From v1.13 (F-027 FR-3, H-0294), optional `settings.delegate_decisions_up_to`:
+`none` (the default) or a maturity level; that level and every lower one
+delegate. A decision qualifies when its repo's `repos[].maturity` (else the
+project's `maturity`) is at or below the setting; the orchestrator then makes
+the decisions `engine/src/policy/decision-delegation.json` marks delegable,
+and the owner reviews them afterwards (ADR 0038).
+
 From v1.4, optional `limits`: the same keys as the master factory's
 `engine/config/limits.yaml` (H-0087). For each key the engine uses the lower
 of the project's value and the master default. A project value above the
@@ -1196,6 +1242,35 @@ repo outside the project, expires within 30 days (GitHub's
 workflow file on a throwaway `hygiene/probe-*` branch, which it deletes at
 once (SR-3, SR-9). From 7 days before expiry it files a Security item to
 renew it (SR-5).
+
+---
+
+## Decision delegation policy — v1.0
+
+- Status: Approved (F-027 H-0294; owner, 2026-11-29 03:35Z, decision card)
+- Owner decision: ADR 0038, proposal 0035
+- Used by: engine (reads it at start; code decides who decides, F-027 SR-1)
+- Definition: `engine/src/policy/decision-delegation.json`, schema
+  `decision-delegation/1.0`, with a JSON Schema. `sources` ([{ match: { kind,
+  effect_type?, category? }, who: "owner" | "delegable", rework }]), `flags`
+  ({ <flag>: "owner" | "ignore" }), `version`. The engine refuses to start
+  when the file fails its schema or a row marks one of F-027 FR-2's floor
+  items delegable. Change-controlled.
+- Compatibility: adding a row or flag is minor; changing a field is major.
+
+---
+
+## Decision precedents — v1.0
+
+- Status: Approved (F-027 H-0294; owner, 2026-11-29 03:35Z, decision card)
+- Owner decision: ADR 0038; F-027 FR-15, FR-16
+- Used by: engine (writes on each overrule; gives them to every decide session; denies a held command an exact precedent matches)
+- Definition: schema `decision-precedents/1.0`, config repo `factory/state`
+  `precedents.json`: [{ id, item, source, question, orchestrator_option,
+  owner_option_or_answer, note?, command?: { program, subcommand?, role }, at }].
+  Only engine code writes it (F-027 SR-6); the owner removes one through the
+  console.
+- Compatibility: adding an optional field is minor.
 
 ---
 

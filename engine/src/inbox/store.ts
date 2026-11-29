@@ -8,7 +8,7 @@ import { MAX_NOTE_CHARS, confirmCode, looksLikeCommand, parseCommand } from "./c
 import { IssueComment, IssuesApi, WORKFLOW_LOGIN } from "./github-issues";
 import {
   ActionId, History, ID_RE, InboxRecord, ItemInput, KEEPS_OPEN, KIND_PREFIX, PRIORITIES, Revision, SECTIONS, Status,
-  actionsFor, bodyPath, currentRevision, isRisky, recordPath,
+  actionsFor, bodyPath, currentRevision, isRisky, recordPath, reviewActions,
 } from "./model";
 import { InboxLocal, PrivateDetail, MAX_PRIVATE_SECTION_CHARS } from "./local";
 import {
@@ -47,6 +47,17 @@ export interface InboxOptions {
   local?: InboxLocal;
   /** F-021 SR-5: replaces any secret the scan finds in private detail before it is stored. */
   scrub?: (text: string) => Promise<string>;
+  /**
+   * F-027 FR-9: what an overrule of a Review would redo, in the engine's
+   * words, for its confirmation; and whether the console may offer a revert
+   * (the feature's PR has merged). Engine code decides both.
+   */
+  review?: {
+    reworkWords(r: InboxRecord, action: ActionId): string;
+    canRevert(r: InboxRecord): boolean;
+  };
+  /** F-027 FR-4: called once an item is committed, so the engine can see whether the orchestrator decides it. */
+  onFiled?: (id: string, item: ItemInput) => void;
 }
 
 /** F-021 section 2 step 1: the fixed line an issue gets when its item has private detail. */
@@ -59,7 +70,7 @@ export type ConsoleResult =
   | { confirm: { words: string; code: string; expires_at: string } }
   | { already: { by: "github" | "console" | "link" | "engine"; action?: string } }
   | { changed: { rev: number } }
-  | { refused: "unknown item" | "not allowed" | "no console" | "confirm failed" | "note too long" };
+  | { refused: "unknown item" | "not allowed" | "no console" | "confirm failed" | "note too long" | "reviews open" };
 
 /**
  * The project's inbox on GitHub issues (F-011 H-0161). Filing writes the
@@ -70,6 +81,8 @@ export type ConsoleResult =
  * reads a comment or writes an issue (FR-20).
  */
 const OPEN: ReadonlySet<string> = new Set(["open", "deferred"]);
+/** Items the owner can still act on: open ones, and Reviews (F-027 FR-8), which never block. */
+const ANSWERABLE: ReadonlySet<string> = new Set(["open", "decided"]);
 
 export class Inbox {
   private privacy: { ok: boolean; reason: string } | null = null;
@@ -193,7 +206,10 @@ export class Inbox {
     // The next id comes from the committed tree, so two items filed at once would both take it (D-0001 twice in the live trial).
     const run = this.filing.then(() => this.fileNow(item, id, migratedFrom, notes));
     this.filing = run.catch(() => undefined);
-    return run;
+    return run.then((filed) => {
+      if (!migratedFrom) this.o.onFiled?.(filed, item);
+      return filed;
+    });
   }
 
   private filing: Promise<unknown> = Promise.resolve();
@@ -231,6 +247,17 @@ export class Inbox {
     return id;
   }
 
+  /** F-027 FR-5: an item a security flag kept for the owner is filed in the Security category; the record and its labels follow. */
+  recategorize(id: string, category: NonNullable<InboxRecord["category"]>): Promise<void> {
+    return this.exclusive(async () => {
+      const r = await this.read(id);
+      if (!r || r.category === category) return;
+      r.category = category;
+      await this.write(r, `category ${category}`);
+      if (this.c && r.issue !== undefined) await this.api.updateIssue(this.repo, r.issue, { labels: renderLabels(r) }).catch(() => undefined);
+    });
+  }
+
   /** F-011 FR-8: a changed item gets a new revision; its old action comments are marked stale at the next poll. */
   revise(id: string, item: ItemInput): Promise<number> {
     return this.exclusive(() => this.reviseNow(id, item));
@@ -239,11 +266,13 @@ export class Inbox {
   private async reviseNow(id: string, item: ItemInput): Promise<number> {
     checkItem(item);
     const r = await this.read(id);
-    if (!r || r.status !== "open") throw new Error(`${id} is not open`);
+    if (!r || !ANSWERABLE.has(r.status)) throw new Error(`${id} is not open`);
     const rev = currentRevision(r).rev + 1;
     await this.keepPrivate(id, rev, item);
     const body = renderBody(id, rev, this.withPrivateLine(id, item));
     r.title = item.title;
+    // F-027 FR-5: an item a security flag kept for the owner moves to the Security category.
+    if (item.category) r.category = item.category;
     if (item.options) r.options = item.options;
     if (item.recommendation) r.recommendation = item.recommendation;
     if (item.steps) r.steps = item.steps;
@@ -281,7 +310,7 @@ export class Inbox {
 
   private async withdrawNow(id: string, why: string): Promise<void> {
     const r = await this.read(id);
-    if (!r || r.status !== "open") return;
+    if (!r || !ANSWERABLE.has(r.status)) return;
     r.status = "closed";
     r.history.push({ at: iso(this.o.clock.now()), by: "engine", action: "closed" });
     await this.write(r, "withdrawn");
@@ -296,10 +325,13 @@ export class Inbox {
    * The record change that says an effect ran (F-016 H-0180, SR-5, SR-7),
    * for the caller to commit in the same commit as the feature's stage.
    */
-  async effectChange(id: string, effect: string, stage?: string): Promise<{ path: string; content: string }> {
+  async effectChange(id: string, effect: string, stage?: string, before: Array<Omit<History, "at" | "by">> = []): Promise<{ path: string; content: string }> {
     const r = await this.read(id);
     if (!r) throw new Error(`no inbox record ${id}`);
-    r.history.push({ at: iso(this.o.clock.now()), by: "engine", action: "effect_done", effect, ...(stage ? { stage } : {}) });
+    const at = iso(this.o.clock.now());
+    // F-027 FR-11: `rework_started` goes in the same commit as the effect it names.
+    for (const h of before) r.history.push({ ...h, at, by: "engine" } as History);
+    r.history.push({ at, by: "engine", action: "effect_done", effect, ...(stage ? { stage } : {}) });
     return { path: recordPath(id), content: jsonFileContent(recordPath(id), r, inboxRecord) };
   }
 
@@ -317,7 +349,8 @@ export class Inbox {
   async pendingEffects(): Promise<Recorded[]> {
     const out: Recorded[] = [];
     for (const r of await this.records()) {
-      const lastOwner = r.history.map((h) => h.by === "owner").lastIndexOf(true);
+      // F-027 FR-6: the orchestrator's `decided` entry is carried out by the same effect code as an owner's answer.
+      const lastOwner = r.history.map((h) => h.by === "owner" || h.action === "decided").lastIndexOf(true);
       if (lastOwner < 0) continue;
       if (r.history.slice(lastOwner + 1).some((h) => h.action === "effect_done")) continue;
       out.push({ id: r.id, record: r, entry: r.history[lastOwner]! });
@@ -340,7 +373,7 @@ export class Inbox {
     const r = rec.record;
     const e = rec.entry;
     if (e.source === "console" || e.source === "link") return this.verifyConsole(rec);
-    const action = actionOfEntry(e);
+    const action = actionOfEntry(e, r);
     if (e.by !== "owner" || e.actor_id !== this.ownerId || !r.issue || e.comment_id === undefined || !action) return false;
     // An answer to an earlier revision is stale (F-011 FR-8); one whose comment or reaction an earlier answer
     // already used, or that the poll refused, is a replay. Everything else is checked against GitHub, not the record.
@@ -416,8 +449,8 @@ export class Inbox {
     if (!privacy.ok) return [];
     const recorded: Recorded[] = [];
     const all = await this.records();
-    for (const r of all) if (r.status !== "open") await this.syncConsole(r);
-    const open = all.filter((r) => r.status === "open");
+    for (const r of all) if (!ANSWERABLE.has(r.status)) await this.syncConsole(r);
+    const open = all.filter((r) => ANSWERABLE.has(r.status));
     let listed: Awaited<ReturnType<IssuesApi["openIssues"]>> | null = null;
     for (const r of open) {
       const rev = currentRevision(r);
@@ -454,11 +487,11 @@ export class Inbox {
   private async dispatch(r: InboxRecord, rev: Revision): Promise<void> {
     const body = (await this.o.state.read(bodyPath(r.id, rev.rev)))?.toString("utf8");
     if (body === undefined) throw new Error(`${r.id} has no rendered body for revision ${rev.rev}`);
-    const comments = actionsFor({ kind: r.kind, ...(r.options ? { options: r.options } : {}), ...(r.steps ? { steps: r.steps } : {}) })
-      .map((a) => actionComment(r.id, rev.rev, r, a));
+    const comments = actionsFor(shape(r)).map((a) => actionComment(r.id, rev.rev, r, a));
     if (rev.rev > 1 && r.issue !== undefined) {
       // FR-8: the body moves to the new revision and the old action comments say so before new ones are posted.
-      await this.api.updateIssue(this.repo, r.issue, { body });
+      // F-027: a Review's labels change with it (factory-review in, blocking out).
+      await this.api.updateIssue(this.repo, r.issue, { body, ...(r.status === "decided" ? { labels: renderLabels(r) } : {}) });
       for (const old of r.revisions.slice(0, -1).flatMap((x) => x.action_comments)) {
         await this.api.editComment(this.repo, old.id, engineText.stale(rev.rev)).catch(() => undefined);
       }
@@ -475,7 +508,7 @@ export class Inbox {
   private bind(r: InboxRecord, rev: Revision, comments: IssueComment[], body: string): boolean {
     if (rev.action_comments.length) return true;
     if (sha256(normalBody(body)) !== rev.body_sha256) return false;
-    const want = actionsFor({ kind: r.kind, ...(r.options ? { options: r.options } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+    const want = actionsFor(shape(r));
     const mine = comments.filter((c) => c.author === WORKFLOW_LOGIN && c.authorType === "Bot").filter((c) => {
       const m = ACTION_MARKER_RE.exec(normalBody(c.body));
       return m && m[1] === r.id && Number(m[2]) === rev.rev;
@@ -615,7 +648,7 @@ export class Inbox {
         else confirms.push({ source: "command", comment: c, code: cmd.code, at: Date.parse(c.createdAt) || now });
         continue;
       }
-      const allowed = actionsFor({ kind: r.kind, ...(r.options ? { options: r.options } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+      const allowed = actionsFor(shape(r));
       if (!allowed.includes(cmd.action)) {
         await this.refuse(r, [key], "not a command");
         continue;
@@ -647,6 +680,11 @@ export class Inbox {
       action: cand.action, source: cand.source, comment_id: cand.comment.id, url: cand.comment.url,
       ...(cand.reaction_id !== undefined ? { reaction_id: cand.reaction_id } : {}), ...(cand.note !== undefined ? { note: cand.note } : {}),
     };
+    // F-027 FR-10: a promotion waits until the project's reviews are closed.
+    if (r.kind === "maturity" && cand.action === "approve" && (await this.openReviews()).length) {
+      await this.refuse(r, [{ comment_id: cand.comment.id, ...(cand.reaction_id !== undefined ? { reaction_id: cand.reaction_id } : {}) }], "reviews open");
+      return [];
+    }
     if (isRisky(r, cand.action)) {
       await this.askConfirm(r, chosen);
       return [];
@@ -664,7 +702,7 @@ export class Inbox {
 
   private async askConfirm(r: InboxRecord, chosen: Chosen): Promise<void> {
     const code = confirmCode(this.random);
-    const text = engineText.confirm(actionWords(r, chosen.action), confirmTarget(r, chosen.action), code);
+    const text = engineText.confirm(actionWords(r, chosen.action), confirmTarget(r, chosen.action, this.o.review), code);
     const id = await this.api.comment(this.repo, r.issue!, text);
     r.engine_comments.push(id);
     const entry: History & { chosen: Chosen } = {
@@ -676,10 +714,10 @@ export class Inbox {
 
   private async record(r: InboxRecord, chosen: Chosen, confirmedBy?: History["confirmed_by"]): Promise<Recorded> {
     const [verb, arg] = chosen.action.split(":");
-    const m = RECORDS[verb!]!;
+    const m = recordsFor(r, verb!);
     const entry: History = {
       at: iso(this.o.clock.now()), by: "owner", action: m.action,
-      ...(verb === "choose" ? { option: arg! } : {}), ...(verb === "step" ? { step: Number(arg) } : {}),
+      ...answerFields(r, verb!, arg),
       rev: currentRevision(r).rev, source: chosen.source, actor_id: this.ownerId, comment_id: chosen.comment_id,
       ...(chosen.reaction_id !== undefined ? { reaction_id: chosen.reaction_id } : {}),
       ref: chosen.url,
@@ -687,13 +725,13 @@ export class Inbox {
       ...(confirmedBy ? { confirmed_by: confirmedBy } : {}),
     };
     r.history.push(entry);
-    if (verb === "defer") r.effective_priority = priorityLower(r.effective_priority);
+    if (verb === "defer" || verb === "later") r.effective_priority = priorityLower(r.effective_priority);
     if (verb === "restore") r.effective_priority = r.priority;
     r.status = m.status;
     // FR-7: the record first, so the action stands whatever happens to the issue after.
-    await this.write(r, `${m.action}${verb === "choose" ? ` ${arg}` : ""} by the owner`);
+    await this.write(r, `${m.action}${arg ? ` ${arg}` : ""} by the owner`);
     await this.reply(r, engineText.recorded(actionWords(r, chosen.action)));
-    if (verb === "defer" || verb === "restore") {
+    if (verb === "defer" || verb === "restore" || verb === "later") {
       await this.api.updateIssue(this.repo, r.issue!, { labels: renderLabels(r) });
     } else if (!KEEPS_OPEN.has(chosen.action)) {
       await this.api.updateIssue(this.repo, r.issue!, { state: "closed" });
@@ -725,11 +763,54 @@ export class Inbox {
     return { ...item, sections: { ...item.sections, [context]: [...(item.sections[context] ?? []), { engine: privateLine(id) }] } };
   }
 
-  /** FR-2: open items, blocking first, then by effective priority, then by id. */
+  /** FR-2: open items, blocking first, then by effective priority, then by id; F-027 FR-8: Reviews after blocking items. */
   async consoleList(): Promise<InboxRecord[]> {
     const rank = (p: string) => PRIORITIES.indexOf(p as (typeof PRIORITIES)[number]);
-    return (await this.records()).filter((r) => r.status === "open")
-      .sort((a, b) => Number(b.blocking) - Number(a.blocking) || rank(a.effective_priority) - rank(b.effective_priority) || a.id.localeCompare(b.id));
+    const tier = (r: InboxRecord) => (r.blocking ? 0 : r.status === "decided" ? 1 : 2);
+    return (await this.records()).filter((r) => ANSWERABLE.has(r.status))
+      .sort((a, b) => tier(a) - tier(b) || rank(a.effective_priority) - rank(b.effective_priority) || a.id.localeCompare(b.id));
+  }
+
+  /** F-027 FR-8, FR-10: the project's Reviews the owner hasn't closed. */
+  async openReviews(): Promise<InboxRecord[]> {
+    return (await this.records()).filter((r) => r.status === "decided");
+  }
+
+  /** The actions the console offers: a Review's also include the owner's own answer, and a revert once the feature's PR has merged. */
+  private consoleActions(r: InboxRecord): ActionId[] {
+    if (r.status !== "decided") return actionsFor(shape(r));
+    return reviewActions(r.options, decidedOption(r), { answer: true, revert: this.o.review?.canRevert(r) ?? false });
+  }
+
+  /**
+   * F-027 FR-6: the orchestrator's choice, applied by the caller as an
+   * owner's answer would be. Under the inbox's lock the item must still be
+   * open with no owner action on it: an owner who answered first wins and
+   * this returns null (section 6). The item becomes a Review: status
+   * `decided`, a new revision with the review body, never blocking, and the
+   * history the audit needs (FR-11).
+   */
+  decide(id: string, d: { option: string; reportSha: string | null; policyVersion: number; rule: number; review: ItemInput }): Promise<Recorded | null> {
+    return this.exclusive(async () => {
+      const r = await this.read(id);
+      if (!r || r.status !== "open" || r.history.some((h) => h.by === "owner")) return null;
+      if (!r.options?.some((o) => o.id === d.option)) throw new Error(`${id} has no option ${d.option}`);
+      checkItem(d.review);
+      const rev = currentRevision(r).rev + 1;
+      await this.keepPrivate(id, rev, d.review);
+      const body = renderBody(id, rev, this.withPrivateLine(id, d.review));
+      const at = iso(this.o.clock.now());
+      r.status = "decided";
+      r.decided_by = "orchestrator";
+      r.blocking = false;
+      r.title = d.review.title;
+      if (d.review.category) r.category = d.review.category;
+      const entry: History = { at, by: "engine", action: "decided", option: d.option, ...(d.reportSha ? { report_sha256: d.reportSha } : {}), rev };
+      r.history.push({ at, by: "engine", action: "delegated", policy_version: d.policyVersion, rule: d.rule }, entry, { at, by: "engine", action: "revised", rev });
+      r.revisions.push({ rev, body_sha256: sha256(normalBody(body)), action_comments: [], dispatched: false });
+      await this.write(r, `decided ${d.option} by the orchestrator`, [{ path: bodyPath(id, rev), content: body }]);
+      return { id, record: r, entry };
+    });
   }
 
   /** FR-3: the current revision's body as the issue shows it, the private detail, and the actions in order. */
@@ -738,7 +819,7 @@ export class Inbox {
     if (!r) return null;
     const rev = currentRevision(r).rev;
     const body = (await this.o.state.read(bodyPath(id, rev)))?.toString("utf8") ?? "";
-    const actions = actionsFor(shape(r)).map((a) => ({ action: a, label: actionLabel(r, a) }));
+    const actions = this.consoleActions(r).map((a) => ({ action: a, label: actionLabel(r, a) }));
     return { record: r, rev, body, private: this.o.local?.readPrivate(id, rev) ?? null, actions };
   }
 
@@ -754,15 +835,17 @@ export class Inbox {
       const gate = this.consoleGate(r, a.rev);
       if (gate) return gate;
       if (!this.o.local) return { refused: "no console" };
-      if (!actionsFor(shape(r!)).includes(a.action)) return { refused: "not allowed" };
+      if (!this.consoleActions(r!).includes(a.action)) return { refused: "not allowed" };
       const note = noteOf(r!, a.action, a.note);
       if (note === null) return { refused: "not allowed" };
       if (note !== undefined && note.length > MAX_NOTE_CHARS) return { refused: "note too long" };
+      // F-027 FR-10: a promotion waits until the project's reviews are closed.
+      if (r!.kind === "maturity" && a.action === "approve" && (await this.openReviews()).length) return { refused: "reviews open" };
       if (isRisky(r!, a.action)) {
         const code = confirmCode(this.random);
         const at = this.o.clock.now();
         this.confirms.set(a.id, { action: a.action, ...(note !== undefined ? { note } : {}), code, rev: a.rev, at, session: a.session });
-        return { confirm: { words: `Confirm: ${actionWords(r!, a.action)} ${confirmTarget(r!, a.action)}.`, code, expires_at: iso(at + CONFIRM_MS) } };
+        return { confirm: { words: `Confirm: ${actionWords(r!, a.action)} ${confirmTarget(r!, a.action, this.o.review)}.`, code, expires_at: iso(at + CONFIRM_MS) } };
       }
       return { recorded: await this.recordConsole(r!, a.action, note, a.session, a.signedIn, false) };
     });
@@ -779,6 +862,8 @@ export class Inbox {
       if (!pending || pending.session !== a.session || pending.rev !== a.rev || pending.code !== a.code || this.o.clock.now() - pending.at > CONFIRM_MS) {
         return { refused: "confirm failed" };
       }
+      // F-027 FR-10: a review the orchestrator filed while the code waited still holds the promotion.
+      if (r!.kind === "maturity" && pending.action === "approve" && (await this.openReviews()).length) return { refused: "reviews open" };
       return { recorded: await this.recordConsole(r!, pending.action, pending.note, a.session, a.signedIn, true) };
     });
   }
@@ -823,11 +908,11 @@ export class Inbox {
   /** FR-7: an item answered elsewhere, withdrawn or revised since the owner saw it. */
   private consoleGate(r: InboxRecord | null, rev: number): ConsoleResult | null {
     if (!r) return { refused: "unknown item" };
-    if (r.status !== "open") {
+    if (!ANSWERABLE.has(r.status)) {
       // Owner answers never leave "closed"; only the engine's withdrawal does (F-016 FR-16).
       const lastOwner = [...r.history].reverse().find((h) => h.by === "owner");
       if (r.status === "closed" || !lastOwner) return { already: { by: "engine" } };
-      const action = actionOfEntry(lastOwner);
+      const action = actionOfEntry(lastOwner, r);
       const by = lastOwner.source === "console" || lastOwner.source === "link" ? lastOwner.source : "github";
       return { already: { by, ...(action ? { action: actionWords(r, action) } : {}) } };
     }
@@ -842,10 +927,10 @@ export class Inbox {
    */
   private async recordConsole(r: InboxRecord, action: ActionId, note: string | undefined, session: number, signedIn: boolean, confirmed: boolean, source: "console" | "link" = "console"): Promise<Recorded> {
     const [verb, arg] = action.split(":");
-    const m = RECORDS[verb!]!;
+    const m = recordsFor(r, verb!);
     const entry: History = {
       at: iso(this.o.clock.now()), by: "owner", action: m.action,
-      ...(verb === "choose" ? { option: arg! } : {}), ...(verb === "step" ? { step: Number(arg) } : {}),
+      ...answerFields(r, verb!, arg),
       rev: currentRevision(r).rev, source,
       // F-028 H-0300: a link answer has no console session, so nothing to say about sign-in.
       ...(source === "console" ? { signed_in: signedIn } : {}),
@@ -857,15 +942,15 @@ export class Inbox {
     if (source === "link") entry.link_answer = hash;
     else entry.console_answer = hash;
     r.history.push(entry);
-    if (verb === "defer") r.effective_priority = priorityLower(r.effective_priority);
+    if (verb === "defer" || verb === "later") r.effective_priority = priorityLower(r.effective_priority);
     if (verb === "restore") r.effective_priority = r.priority;
     r.status = m.status;
-    await this.write(r, `${m.action}${verb === "choose" ? ` ${arg}` : ""} by the owner ${source === "link" ? "from the review link" : "in the console"}`);
-    if (KEEPS_OPEN.has(action)) {
+    await this.write(r, `${m.action}${arg ? ` ${arg}` : ""} by the owner ${source === "link" ? "from the review link" : "in the console"}`);
+    if (KEEPS_OPEN.has(verb!)) {
       // The item stays open, so its issue does too; a failed comment or label change is only cosmetic.
       if (this.c && r.issue !== undefined) {
         await this.reply(r, recordedText(source, actionWords(r, action))).catch(() => undefined);
-        if (verb === "defer" || verb === "restore") await this.api.updateIssue(this.repo, r.issue, { labels: renderLabels(r) }).catch(() => undefined);
+        if (verb === "defer" || verb === "restore" || verb === "later") await this.api.updateIssue(this.repo, r.issue, { labels: renderLabels(r) }).catch(() => undefined);
         await this.write(r, "console answer posted").catch(() => undefined);
       }
     } else {
@@ -880,8 +965,8 @@ export class Inbox {
     const i = r.history.map((h) => h.by === "owner").lastIndexOf(true);
     const e = r.history[i];
     if (!e || (e.source !== "console" && e.source !== "link")) return;
-    const action = actionOfEntry(e);
-    if (!action || KEEPS_OPEN.has(action) || r.history.slice(i + 1).some((h) => h.by === "engine" && h.action === "closed")) return;
+    const action = actionOfEntry(e, r);
+    if (!action || KEEPS_OPEN.has(action.split(":")[0]!) || r.history.slice(i + 1).some((h) => h.by === "engine" && h.action === "closed")) return;
     if (r.issue === undefined) {
       if (currentRevision(r).dispatched) {
         const found = (await this.api.openIssues(this.repo)).find((x) => x.author === WORKFLOW_LOGIN && ITEM_MARKER_RE.exec(normalBody(x.body))?.[1] === r.id);
@@ -902,7 +987,7 @@ export class Inbox {
   private verifyConsole(rec: Recorded): boolean {
     const r = rec.record;
     const e = rec.entry;
-    const action = actionOfEntry(e);
+    const action = actionOfEntry(e, r);
     const n = r.history.indexOf(e);
     const proof = e.source === "link" ? e.link_answer : e.console_answer;
     if (!this.o.local || e.by !== "owner" || !action || n < 0 || e.rev !== currentRevision(r).rev || !proof) return false;
@@ -928,8 +1013,44 @@ const RECORDS: Record<string, { action: History["action"]; status: Status }> = {
   dismiss: { action: "dismissed", status: "dismissed" },
 };
 
+/**
+ * F-027 (Inbox item v4.3): what a Review's actions record. Agree and
+ * Overrule close it; Ask for more detail and Later keep it a Review.
+ */
+const REVIEW_RECORDS: Record<string, { action: History["action"]; status: Status }> = {
+  agree: { action: "review_agreed", status: "approved" },
+  overrule: { action: "overruled", status: "chosen" },
+  revert: { action: "overruled", status: "chosen" },
+  detail: { action: "research_requested", status: "decided" },
+  later: { action: "deferred", status: "decided" },
+};
+
+function recordsFor(r: InboxRecord, verb: string): { action: History["action"]; status: Status } {
+  const m = r.status === "decided" ? REVIEW_RECORDS[verb] : RECORDS[verb];
+  if (!m) throw new Error(`${verb} isn't an action on ${r.id}`);
+  return m;
+}
+
+/** The orchestrator's option on a Review: its last `decided` entry. */
+export function decidedOption(r: InboxRecord): string | undefined {
+  return [...r.history].reverse().find((h) => h.action === "decided")?.option;
+}
+
+/** The option and step fields an owner answer carries; an overrule also says from what to what (FR-11). */
+function answerFields(r: InboxRecord, verb: string, arg: string | undefined): Partial<History> {
+  if (verb === "choose") return { option: arg! };
+  if (verb === "step") return { step: Number(arg) };
+  if (verb === "overrule" || verb === "revert") {
+    return { ...(arg ? { option: arg } : {}), from: decidedOption(r) ?? "", to: arg ?? "answer", ...(verb === "revert" ? { rework: "revert" } : {}) };
+  }
+  return {};
+}
+
 /** The record fields `actionsFor` reads. */
-const shape = (r: InboxRecord) => ({ kind: r.kind, ...(r.options ? { options: r.options } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+const shape = (r: InboxRecord) => ({
+  kind: r.kind, ...(r.options ? { options: r.options } : {}), ...(r.steps ? { steps: r.steps } : {}),
+  status: r.status, ...(r.status === "decided" ? { decided: decidedOption(r) } : {}),
+});
 
 /**
  * F-021 FR-10: the hash of a console answer's history entry, without its
@@ -961,7 +1082,8 @@ interface Chosen {
  */
 function noteOf(r: InboxRecord, action: ActionId, given: string | undefined): string | undefined | null {
   const t = (given ?? "").trim();
-  if (action === "changes" || action === "research") return t || null;
+  if (action === "changes" || action === "research" || action === "overrule") return t || null;
+  if (action.startsWith("overrule:") || action.startsWith("revert:") || action === "detail") return t || undefined;
   if (action.startsWith("choose:") || (action === "reject" && r.kind === "spec")) return t || undefined;
   return undefined;
 }
@@ -969,7 +1091,9 @@ function noteOf(r: InboxRecord, action: ActionId, given: string | undefined): st
 const recordedText = (source: History["source"], what: string): string =>
   source === "link" ? engineText.recordedLink(what) : engineText.recordedConsole(what);
 
-function confirmTarget(r: InboxRecord, action: ActionId): string {
+function confirmTarget(r: InboxRecord, action: ActionId, review?: InboxOptions["review"]): string {
+  // F-027 FR-9: an overrule's confirmation says what will be redone, in the engine's words.
+  if (r.status === "decided") return `on ${r.id}: ${review?.reworkWords(r, action) ?? "the engine redoes what the decision fed"}`;
   if (r.kind === "spec" && action === "reject") return `for ${r.feature ?? r.id}: its requirements interview starts again`;
   switch (r.kind) {
     case "hygiene": return `for ${r.id}, which lands on main`;
@@ -999,8 +1123,17 @@ function githubConfirm(h: History): { source: "reaction" | "command"; comment_id
   return h.confirmed_by && h.confirmed_by.source !== "console" && h.confirmed_by.source !== "link" ? h.confirmed_by : undefined;
 }
 
-/** The action an owner history entry recorded, as action comments name it. */
-function actionOfEntry(e: History): ActionId | null {
+/** The action an owner history entry recorded, as action comments name it; a Review's own actions read differently (F-027). */
+function actionOfEntry(e: History, r: InboxRecord): ActionId | null {
+  if (r.decided_by && r.history.indexOf(e) > r.history.findIndex((h) => h.action === "decided")) {
+    switch (e.action) {
+      case "review_agreed": return "agree";
+      case "overruled": return e.rework === "revert" ? `revert:${e.option}` : e.option ? `overrule:${e.option}` : "overrule";
+      case "research_requested": return "detail";
+      case "deferred": return "later";
+      default: return null;
+    }
+  }
   switch (e.action) {
     case "chosen": return e.option ? `choose:${e.option}` : null;
     case "step_chosen": return e.step ? `step:${e.step}` : null;
