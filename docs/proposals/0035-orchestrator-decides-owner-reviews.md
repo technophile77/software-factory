@@ -213,7 +213,7 @@ Asked on decision cards, one at a time:
    section 1, with the requirements interview, its assumptions and the spec
    sign-off staying entirely the owner's.
 1b. **Held commands. Decided (owner, 2026-11-28, narrowed 2026-11-29):**
-   the orchestrator allows them except `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm` and `pulumi`
+   the orchestrator allows them except `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi` and `railway`
    (owner's); `git push`, `npm publish`, `twine upload`, `cargo publish` denied to agents.
 2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
    the per-project setting of section 4, default `none`.
