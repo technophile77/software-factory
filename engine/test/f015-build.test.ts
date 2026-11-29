@@ -123,8 +123,8 @@ function localClone(home: string): string {
 }
 
 /** A feature through the readiness gate and the owner's sign-off on the engine as F-016 runs it, with that engine stopped. */
-async function signedOff(manifestExtra?: (yaml: string, root: string) => string, issue?: string) {
-  const w = world({}, { orchestrator: true, build: true });
+async function signedOff(manifestExtra?: (yaml: string, root: string) => string, issue?: string, gate1: { findings?: unknown[]; maturity?: string } = {}) {
+  const w = world({}, { orchestrator: true, build: true, ...(gate1.maturity ? { maturity: gate1.maturity } : {}) });
   if (manifestExtra) {
     fs.writeFileSync(path.join(w.config, "factory-project.yaml"), manifestExtra(fs.readFileSync(path.join(w.config, "factory-project.yaml"), "utf8"), w.root));
     git(w.config, "commit", "-qam", "test commands");
@@ -134,7 +134,7 @@ async function signedOff(manifestExtra?: (yaml: string, root: string) => string,
   const id = { value: "" };
   const gh = new FakeIssues();
   const opened = { issueOpen: async () => true } as unknown as PullsApi;
-  const first = await start(w, d, { analyst: analyst(w, () => id.value), reviewer: reviewer(d, () => id.value), orchestrator: orchestrator(d, () => id.value) }, gh, undefined, issue ? { pulls: () => opened } : {});
+  const first = await start(w, d, { analyst: analyst(w, () => id.value), reviewer: reviewer(d, () => id.value, gate1.findings), orchestrator: orchestrator(d, () => id.value) }, gh, undefined, issue ? { pulls: () => opened } : {});
   await interview(w, first.e, first.c, () => id.value, (f) => (id.value = f), issue ? { issue } : {});
   await pollUntil(w, "the sign-off issue", () => items(w).some((i) => i.record.kind === "spec") && gh.issues.size === 1);
   await act(w, gh, 1, "approve");
@@ -855,5 +855,66 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
     expect(item.record.status).toBe("open");
     expect(item.record.decided_by).toBeUndefined();
     expect(s.count.orchestrator ?? 0).toBe(0);
+  }, 150_000);
+});
+
+describe("F-015 FR-32: owner choices the Security and Testability Review only recorded", () => {
+  const CHOICE = {
+    criterion: "S4.5", severity: "High", location: "FR-1", explanation: "Whatever is on main runs unattended.", fix: "The owner chooses what must hold on main.",
+    needs_owner: true, options: [{ id: "A", label: "Required CI checks only" }, { id: "B", label: "Required CI checks and branch protection" }], recommendation: "B",
+  };
+
+  it("AC-64, AC-65: the choice is asked before Code Review, validation waits for it, the judge gets the answer and the spec gains it before the PR", async () => {
+    const { w, d, gh, id } = await signedOff((yaml, root) => {
+      const script = path.join(root, "pass.js");
+      fs.writeFileSync(script, `require("fs").writeFileSync("test-results.xml", '<?xml version="1.0"?><testsuites><testsuite name="export"><testcase classname="test/export.test.js" name="May"/></testsuite></testsuites>');\n`);
+      return yaml.replace("    url: https://github.com/example-org/acme-web\n", `    url: https://github.com/example-org/acme-web\n    commands:\n      test: [${JSON.stringify(process.execPath)}, ${JSON.stringify(script)}]\n      test_results: test-results.xml\n`);
+    }, undefined, { findings: [CHOICE], maturity: "rapid-prototype" });
+    const feature = id.value;
+    const seen = { refused: [] as string[], first: "" };
+    const turns: Record<string, string[]> = { reviewer: [], judge: [] };
+    const report = (role: string, stage: string, body: unknown, key: string) => async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      const turn = (await sc.next())!;
+      turns[key]!.push(turn);
+      yield { type: "result", subtype: "success", session_id: `${role}-${n}`, num_turns: 2, structured_output: { schema: "agent-report/1.0", role, feature, stage, commit: turnFact(turn, /at commit ([0-9a-f]{40})/), outcome: "complete", summary: "Fine.", body } } as SdkMessage;
+    };
+    const semgrep = nodeProgram(path.join(w.root, "semgrep"), String.raw`
+const a = process.argv.slice(2);
+if (a[0] === "--version") { console.log("1.183.0"); process.exit(0); }
+require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ results: [], errors: [] }));
+`);
+    const s = scriptedSdk({
+      analyst: async function* () {}, developer: developer(() => feature, seen), tester: tester(() => feature, seen),
+      reviewer: report("security-reviewer", "code_review", { gate: 2, findings: [] }, "reviewer"),
+      judge: report("validation-judge", "validation", { verdict: "PASS", checklist: [{ area: "Each acceptance criterion", status: "Met", evidence: "passes" }], findings: [] }, "judge"),
+    });
+    const pulls = new MergingPulls(path.join(w.root, "remote", "example-org", "acme-web.git"));
+    const tokenApi = { reachableRepos: async () => [{ name: "example-org/acme-web", private: true }, { name: "example-org/acme-config", private: true }], workflowWriteRefused: async () => true };
+    // The review only recorded the finding: no item for it before the build.
+    expect(items(w).some((i) => i.record.effect?.type === "late_owner_choice")).toBe(false);
+    const { e } = await boot(w, onPc(d, s.sdk), { issues: () => gh, semgrep: { program: semgrep }, pulls: () => pulls, merge: () => pulls, prPollMs: 50, tokenCheck: () => tokenApi });
+    const late = () => items(w).find((i) => i.record.effect?.type === "late_owner_choice");
+    await until("the late item and Code Review", () => !!late() && turns.reviewer!.length === 1, 90_000);
+    expect(late()!.record).toMatchObject({ kind: "decision", category: "Security", feature, recommendation: "B", effect: { feature, finding: 1 } });
+    expect(late()!.record.options.map((o: { label: string }) => o.label)).toEqual(["Required CI checks only", "Required CI checks and branch protection"]);
+    // FR-32 (2): validation waits for the answer.
+    await until("the build at validation", () => e.feature("acme", feature)?.state.build.actions.includes("clean") ?? false, 90_000);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(turns.judge).toHaveLength(0);
+    const issue = () => [...gh.issues.entries()].find(([, i]) => i.title.startsWith(`${late()!.record.id} `))?.[0];
+    await pollUntil(w, "the late item's issue", () => issue() !== undefined);
+    await act(w, gh, issue()!, "choose:B");
+    await pollUntil(w, "the confirmed choice", () => effects(w, late()!.id).length > 0);
+    expect(effects(w, late()!.id).at(-1)).toMatchObject({ effect: "late_choice_decided" });
+    await until("the judge's run", () => turns.judge!.length === 1, 90_000);
+    expect(turns.judge![0]).toContain("Owner decisions after sign-off");
+    expect(turns.judge![0]).toContain('"label":"Required CI checks and branch protection"');
+    // FR-32 (4): the spec on the feature branch has the owner's choice before the PR.
+    await until("the PR", () => e.feature("acme", feature)?.state.build.actions.includes("opened") ?? false, 90_000);
+    const f = e.feature("acme", feature)!;
+    const spec = git(w.config, "show", `${f.state.branch}:${f.state.lastSpecReady!.spec_path}`);
+    expect(spec).toMatch(/\| SR-\d+ \| S4\.5: the owner chose option B: Required CI checks and branch protection \| Security and Testability Review #1; [^|]+ \| Approved \|/);
+    // A second pass at stage 9 doesn't write it twice.
+    expect(spec.match(/Security and Testability Review #1; /g)).toHaveLength(1);
   }, 150_000);
 });
