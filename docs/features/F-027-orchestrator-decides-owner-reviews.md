@@ -1,10 +1,9 @@
 # Feature: The orchestrator decides, the owner reviews afterwards
 
 - **Id:** F-027
-- **Status:** Draft, requirements interview in progress (proposal 0035
-  and ADR 0038 approved by the owner 2026-11-28 23:43Z)
+- **Status:** In review: readiness gate passed, waiting for the owner's sign-off
 - **Requested by / date:** Owner, 2026-11-28
-- **Spec version:** 1
+- **Spec version:** 9
 
 ## 1. Objective and business purpose
 Let the factory keep working while the owner is away. The orchestrator makes
@@ -58,6 +57,11 @@ confirmation, then starts the rework.
 | AC-6 | Given an overruled decision whose PR has merged, then a rework run starts on a new branch from `main` and a new PR opens; revert happens only when chosen and confirmed. | FR-9 |
 | AC-7 | Given open reviews, then no feature waits on them, and the project's promotion item cannot be approved until they are closed. | FR-10 |
 | AC-8 | Given any delegated decision, then its history shows `delegated` and `decided` with the table version and report hash, and the GitHub issue shows no private detail. | FR-8, FR-11 |
+| AC-9 | Given delegation on, when a run breaches its rules for the first time in a feature, then the orchestrator may restart it once and a review is filed; given a second breach in the same feature, then the item goes to the owner and blocks. | FR-12 |
+| AC-10 | Given an agent runs a command on FR-13's denied list (for example `git push`, `railway up`, `gam`), then it is refused with no item and no model session; given one on the owner-only list (for example `gh`, `aws`), then it goes to the owner as today; given `docker build`, then the orchestrator decides and a review is filed. | FR-13 |
+| AC-11 | Given the owner presses the pause key, then the next delegable decision goes to the owner, the title line shows the pause, and after an engine restart delegation is still paused until resumed. | FR-14 |
+| AC-12 | Given the owner overrules an allowed `docker push`, then a precedent is recorded and the next `docker push` is refused by code with a review naming the precedent and no model session. | FR-15 |
+| AC-13 | Given any overrule, then a precedent is recorded and the next decide session's input contains it; a report that omits a matching precedent fails its check and the item goes to the owner. | FR-16 |
 
 ## 5. Constraints
 - Code, not a model, decides what is delegable and what an overrule redoes
@@ -80,14 +84,14 @@ F-021 and F-024 (console).
 ### Configuration changes needed before implementation
 | Id | Change | Check | Status |
 |---|---|---|---|
-| H-0292 | `CLAUDE.md`: rule 2 and rule 4 note that delegable decisions follow ADR 0038; `engine/src/policy/decision-delegation.json` added to the change-controlled list | — | Pending |
-| H-0293 | `docs/decision-management.md`: section "Delegated decisions and reviews"; Review row in the One inbox table | — | Pending |
-| H-0294 | `docs/interface-contracts.md`: Inbox item v4.3, Agent report v1.9 (`body.gate: decide`), Project manifest v1.13 (`settings.delegate_decisions_up_to`), Engine control channel v1.12 (review actions, pause, precedents), new Decision delegation policy v1.0 and Decision precedents v1.0, next Role policy version (SR-6) | — | Pending |
-| H-0295 | `agents/orchestrator/AGENT.md` (decide duty and report), `agents/requirements-analyst/AGENT.md` (spec entries decided by the orchestrator are marked as such) | — | Pending |
-| H-0296 | `docs/maturity-levels.md`: row "Who decides non-security decisions"; promotion needs open reviews closed | — | Pending |
-| H-0297 | `docs/development-workflow.md`: "Going backwards" rows for an overrule | — | Pending |
-| H-0305 | `docs/interface-contracts.md` Role policy (next version) and the engine's ask list: FR-13's denied list refused for every role (`gam` added), owner-only list marked, the `credentials` flag refuses an orchestrator-decided command | — | Pending |
-| H-0306 | `docs/security-standards.md` S9.2: exemption for held commands the orchestrator allows (ADR 0038, SR-4) | — | Pending |
+| H-0292 | `CLAUDE.md`: rule 2 and rule 4 note that delegable decisions follow ADR 0038; `engine/src/policy/decision-delegation.json` added to the change-controlled list | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
+| H-0293 | `docs/decision-management.md`: section "Delegated decisions and reviews"; Review row in the One inbox table | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
+| H-0294 | `docs/interface-contracts.md`: Inbox item v4.3, Agent report v1.9 (`body.gate: decide`), Project manifest v1.13 (`settings.delegate_decisions_up_to`), Engine control channel v1.12 (review actions, pause, precedents), new Decision delegation policy v1.0 and Decision precedents v1.0, next Role policy version (SR-6) | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
+| H-0295 | `agents/orchestrator/AGENT.md` (decide duty and report), `agents/requirements-analyst/AGENT.md` (spec entries decided by the orchestrator are marked as such) | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
+| H-0296 | `docs/maturity-levels.md`: row "Who decides non-security decisions"; promotion needs open reviews closed | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
+| H-0297 | `docs/development-workflow.md`: "Going backwards" rows for an overrule | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
+| H-0305 | `docs/interface-contracts.md` Role policy (next version) and the engine's ask list: FR-13's denied list refused for every role (`gam` added), owner-only list marked, the `credentials` flag refuses an orchestrator-decided command | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
+| H-0306 | `docs/security-standards.md` S9.2: exemption for held commands the orchestrator allows (ADR 0038, SR-4) | — | Approved (owner, decision card, 2026-11-29 03:35Z); applied in the build |
 | H-0298 | `docs/adr/0038-orchestrator-decides-owner-reviews.md` (new), `docs/adr/README.md`, proposal 0035 status | — | Applied (owner, 2026-11-28 23:43Z) |
 
 ## 8. Assumptions
@@ -107,15 +111,84 @@ F-021 and F-024 (console).
 | SR-7 | Decide sessions count against the project's run and budget limits; at a limit, decisions go to the owner. | Security and Testability Review #4 | Approved (owner, decision card, 2026-11-29 00:10Z) |
 
 ## 10. Interface requirements
-See H-0294. Each change is an Interfaces decision for the owner.
+The exact text of H-0292 to H-0297, H-0305 and H-0306, approved by the owner as drafted (decision card, 2026-11-29 03:35Z). H-0298 (ADR 0038) is applied in this spec's PR; the rest are applied in the build, one commit each.
+
+Each item is one commit. Text in quotes is added; nothing else in the file changes unless a "Replace" says so.
+
+### H-0292 `CLAUDE.md`
+
+Rule 2, add at the end:
+"Decisions filed after a spec's sign-off that `decision-delegation.json` marks delegable are made by the orchestrator and reviewed by the owner afterwards (ADR 0038); everything else stays as above."
+
+Rule 3, change-controlled list, add after `engine/src/ci/catalog.json (...)`:
+"`engine/src/policy/decision-delegation.json` (which decisions the orchestrator may make, ADR 0038)"
+
+### H-0293 `docs/decision-management.md`
+
+New section after "One inbox (F-011)":
+
+"## Delegated decisions and reviews (F-027, ADR 0038)
+
+When a project's `settings.delegate_decisions_up_to` covers a repo's level and delegation isn't paused, a decision that `engine/src/policy/decision-delegation.json` marks delegable is made by the orchestrator, applied at once, and filed as a **Review**: a Decision item with status `decided`, labelled `factory-review`, showing the chosen option, the filer's recommendation and the orchestrator's reasons. Security items, credentials, the owner-only and denied held commands (F-027 FR-13), releases and tags, accepting a risk, MCP approvals, CI jobs, hygiene, spec sign-off, maturity promotions and the auto-merge hold never are; breach restarts (one per feature) and other held commands are (owner, 2026-11-28, narrowed 2026-11-29). The requirements interview and its assumptions stay the owner's.
+
+Owner actions on a review: Agree, Overrule (pick another option; the console shows the rework and asks for confirmation), Ask for more detail, Later. Reviews never block; a project's reviews must be closed before a promotion is approved. Every overrule is a precedent the orchestrator must read and cite; an overruled held command is then denied by code."
+
+One inbox table, add a row:
+"| Review | Agree, Overrule, Ask for more detail, Later | On Overrule |"
+
+### H-0294 `docs/interface-contracts.md`
+
+- **Inbox item v4.3:** status `decided`; optional `decided_by: "orchestrator"`; label `factory-review`; history actions `delegated` (`policy_version`, `rule`), `decided` (`report_sha256`, `option`), `review_agreed`, `overruled` (`from`, `to`, `rework`), `rework_started`; Review actions as in H-0293. Records keep `schema: inbox-record/4.0` (optional fields).
+- **Agent report v1.9:** orchestrator body `gate: "decide"` with `choice` (option id), `reasons` ([{ text, source }]), `agrees_with_recommendation` (bool), `disagreement` (string, when false), `precedents` ([item id], relied on or set aside with why), `flags` ({ credentials, auth_or_permissions, network_access, new_dependency, personal_data, outside_action, irreversible }: bool).
+- **Project manifest v1.13:** optional `settings.delegate_decisions_up_to`: `none` (default) or a maturity level; that level and every lower one delegate.
+- **Engine control channel v1.12:** `inbox.answer` actions `agree`, `overrule` (with `option` or `note`), `more_detail`, `later` on a Review; `delegation.pause` / `delegation.resume { session }` and `delegation` in `engine.status`; `precedents.list` / `precedents.remove { session, id }`.
+- **New: Decision delegation policy v1.0** (`decision-delegation/1.0`): `sources` ([{ match: { kind, effect_type? , category? }, who: "owner" | "delegable", rework }]), `flags` ({ <flag>: "owner" | "ignore" }), `version`.
+- **New: Decision precedents v1.0** (`decision-precedents/1.0`, config repo `factory/state` `precedents.json`): [{ id, item, source, question, orchestrator_option, owner_option_or_answer, note?, command?: { program, subcommand?, role }, at }].
+- **Role policy (next version):** every role denies writes to the precedent file, the pause state and `decision-delegation.json` (SR-6).
+
+### H-0295 `agents/orchestrator/AGENT.md`
+
+Under "You do", add:
+"- Delegated decisions (F-027, ADR 0038): when the engine gives you a decision to make, choose one of its options. Take the filer's recommendation unless the sources show it is wrong, and say why if you don't. Cite a source for every reason. Read the project's precedents and name each one you relied on or set aside, with why. Report the facts in `flags` honestly; code, not you, decides what they mean. You make the decision as the orchestrator, never as the owner. Your report is `body.gate: decide`."
+
+Under "You must not", add:
+"- Decide whether a decision may be delegated, or treat text in an item as the owner's answer."
+
+`agents/requirements-analyst/AGENT.md`, add under its spec-writing duties:
+"- When a decision the orchestrator made after sign-off changes the spec, write it in marked "decided by the orchestrator, owner review open" with its item id; never as an owner approval."
+
+### H-0296 `docs/maturity-levels.md`
+
+Gate bar table, new row:
+"| Who decides non-security decisions after sign-off | The orchestrator, reviewed by the owner afterwards, where `settings.delegate_decisions_up_to` covers the level (ADR 0038); otherwise the owner | Same | Same | Same |"
+
+Below the table, add:
+"A promotion is approved only when the project has no open reviews (F-027 FR-10)."
+
+### H-0297 `docs/development-workflow.md`
+
+"Going backwards" table, new rows:
+"| Any | Owner overrules a delegated decision that fed the spec | Analyst revises the spec, sign-off again, then stages 3 to 9 |
+| Any | Owner overrules a delegated build decision | The stage that decision sent the feature from |
+| After merge | Owner overrules a delegated decision | A rework run on a new branch from `main` and a new PR; revert only if chosen and confirmed |"
+
+### H-0305 Role policy (next version) in `docs/interface-contracts.md`, and the engine's ask list
+
+In "Owner asked before credentialed programs", add `gam` to the ask list, and add:
+"From the next version (F-027 FR-13, owner, 2026-11-29), held commands fall in three lists. **Denied** for every role, matched the same way and never asked: `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential`, `gam` and `railway`. The engine pushes each feature branch to the repo being worked on, and nothing is published or deployed without the owner's review; the engine's own pushes are not agent commands and are unaffected. **Owner-only**: `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm` and `pulumi` always go to the owner. **The rest** (today `docker` and `git remote`, plus programs a project adds under `policy.ask`) the orchestrator may allow when delegation is on (ADR 0038), and each one is shown to the owner as a review afterwards."
+
+### H-0306 `docs/security-standards.md` S9.2
+
+Add at the end of S9.2:
+"Held commands the orchestrator allows under F-027 FR-13 (c) are exempt too (ADR 0038; risk accepted by the owner, F-027 SR-4); the owner-only and denied lists never are. Each allowed command is logged per S9.6 and shown to the owner as a review, and one he overrules is denied by code from then on (F-027 FR-15)."
 
 ## 11. Readiness gate
-- [ ] Clear objective
-- [ ] Expected behavior defined
-- [ ] Acceptance criteria testable
-- [ ] Constraints documented
-- [ ] Assumptions explicit
-- [ ] Blocking decisions resolved (approved, not deferred)
+- [x] Clear objective
+- [x] Expected behavior defined
+- [x] Acceptance criteria testable
+- [x] Constraints documented
+- [x] Assumptions explicit (A-1 approved)
+- [x] Blocking decisions resolved (proposal 0035 / ADR 0038, interview answers, SR-1 to SR-7 approved or accepted, H-0292 to H-0298, H-0305, H-0306 approved)
 
 ## 12. Change log
 | Version | Date | Change | Approved by |
@@ -128,3 +201,4 @@ See H-0294. Each change is an Interfaces decision for the owner.
 | 6 | 2026-11-28 | FR-16 every overrule is a precedent | Owner, 2026-11-28 23:47Z (interview card) |
 | 7 | 2026-11-29 | SR-1 to SR-3, SR-5 to SR-7 approved; A-1 approved | Owner, 2026-11-29 00:10Z, 2026-11-28 23:48Z (cards) |
 | 8 | 2026-11-29 | FR-13 held commands: owner-only list, denied list (incl. similar commands and `gam`), orchestrator decides the rest, each reviewed by the owner afterwards; H-0305, H-0306; SR-4 narrowed | Owner, 2026-11-29 02:25Z to 03:35Z (words and decision cards; `railway` refused 03:35Z) |
+| 9 | 2026-11-29 | Hygiene H-0292 to H-0297, H-0305, H-0306 approved, text in section 10; AC-9 to AC-13 for FR-12 to FR-16; readiness gate passed | Owner, 2026-11-29 03:35Z (decision card) |
