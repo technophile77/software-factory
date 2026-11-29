@@ -393,6 +393,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   const myFactory = factoryId(home);
   const sightings = new LeaseSightings();
   const ISSUE_WRITES = ["dispatch", "comment", "editComment", "updateIssue"] as const;
+  /** FR-17: each project's owner identity, read from GitHub once per engine start. */
+  const identities = new Map<string, Promise<Identity>>();
+  /** Role policy v2.7: held commands waiting on the owner, by Security item id. */
+  const asks = new Map<string, (ok: boolean, withdrawn?: string) => void>();
+  // Item ids are numbered per project, so two projects can each have an S-0001 waiting.
+  const askKey = (p: Project, id: string) => `${p.real}\0${id}`;
   /** Items an orchestrator session is deciding now, so one item never gets two. */
   const deciding = new Set<string>();
   /** Features whose build an overrule is stopping: their stop files nothing for the owner. Declared before startup, whose first alert reads it. */
@@ -3254,12 +3260,6 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return caps;
   }
 
-  /** FR-17: each project's owner identity, read from GitHub once per engine start. */
-  const identities = new Map<string, Promise<Identity>>();
-  /** Role policy v2.7: held commands waiting on the owner, by Security item id. */
-  const asks = new Map<string, (ok: boolean, withdrawn?: string) => void>();
-  // Item ids are numbered per project, so two projects can each have an S-0001 waiting.
-  const askKey = (p: Project, id: string) => `${p.real}\0${id}`;
   const buildRoot = (p: Project) => path.join(home, "build", folderKey(p));
   const BUILD_WHAT: Record<BuildRole, { state: BuildState; what: string; rerun: BuildAction }> = {
     "software-developer": { state: "developer", what: "developer", rerun: "rerun_developer" },
