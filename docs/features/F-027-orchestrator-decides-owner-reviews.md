@@ -86,6 +86,7 @@ F-021 and F-024 (console).
 | H-0295 | `agents/orchestrator/AGENT.md` (decide duty and report), `agents/requirements-analyst/AGENT.md` (spec entries decided by the orchestrator are marked as such) | — | Pending |
 | H-0296 | `docs/maturity-levels.md`: row "Who decides non-security decisions"; promotion needs open reviews closed | — | Pending |
 | H-0297 | `docs/development-workflow.md`: "Going backwards" rows for an overrule | — | Pending |
+| H-0305 | `docs/security-standards.md` S9.2: exemption for held commands the orchestrator allows (ADR 0038, SR-4) | — | Pending |
 | H-0298 | `docs/adr/0038-orchestrator-decides-owner-reviews.md` (new), `docs/adr/README.md`, proposal 0035 status | — | Applied (owner, 2026-11-28 23:43Z) |
 
 ## 8. Assumptions
