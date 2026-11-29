@@ -1,9 +1,9 @@
 # Feature: The orchestrator decides, the owner reviews afterwards
 
 - **Id:** F-027
-- **Status:** In review: readiness gate passed, waiting for the owner's sign-off
+- **Status:** Approved (v10, owner sign-off 2026-11-29 03:36Z, decision card)
 - **Requested by / date:** Owner, 2026-11-28
-- **Spec version:** 9
+- **Spec version:** 10
 
 ## 1. Objective and business purpose
 Let the factory keep working while the owner is away. The orchestrator makes
@@ -202,3 +202,4 @@ Add at the end of S9.2:
 | 7 | 2026-11-29 | SR-1 to SR-3, SR-5 to SR-7 approved; A-1 approved | Owner, 2026-11-29 00:10Z, 2026-11-28 23:48Z (cards) |
 | 8 | 2026-11-29 | FR-13 held commands: owner-only list, denied list (incl. similar commands and `gam`), orchestrator decides the rest, each reviewed by the owner afterwards; H-0305, H-0306; SR-4 narrowed | Owner, 2026-11-29 02:25Z to 03:35Z (words and decision cards; `railway` refused 03:35Z) |
 | 9 | 2026-11-29 | Hygiene H-0292 to H-0297, H-0305, H-0306 approved, text in section 10; AC-9 to AC-13 for FR-12 to FR-16; readiness gate passed | Owner, 2026-11-29 03:35Z (decision card) |
+| 10 | 2026-11-29 | Spec signed off | Owner, 2026-11-29 03:36Z (decision card) |

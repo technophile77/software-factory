@@ -12,7 +12,7 @@
 - **Status:** Decided (ADR 0038). Choices 1 to 4 decided
   on 2026-11-28 by decision cards; the whole proposal approved by the owner
   on 2026-11-28 23:43Z (decision card "Approve, start F-027").
-- **Feature spec:** `docs/features/F-027-orchestrator-decides-owner-reviews.md` (draft)
+- **Feature spec:** `docs/features/F-027-orchestrator-decides-owner-reviews.md` (Approved v10)
 - **ADR:** [0038](../adr/0038-orchestrator-decides-owner-reviews.md)
 
 ## What changes, plainly
