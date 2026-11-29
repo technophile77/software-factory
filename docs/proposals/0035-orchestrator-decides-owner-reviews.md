@@ -9,7 +9,7 @@
   for me to approve before building it."
 - **Category:** Product (who decides what), with Architecture and
   Interfaces parts listed in F-027 section 10
-- **Status:** Decided (ADR 0038). Choices 1 to 4 and held commands decided
+- **Status:** Decided (ADR 0038). Choices 1 to 4 decided
   on 2026-11-28 by decision cards; the whole proposal approved by the owner
   on 2026-11-28 23:43Z (decision card "Approve, start F-027").
 - **Feature spec:** `docs/features/F-027-orchestrator-decides-owner-reviews.md` (draft)
@@ -73,17 +73,12 @@ Two Security items move to the orchestrator (owner, 2026-11-28 18:42Z):
   Residual risk: if the breach came from injected text in the feature's
   inputs, the restart runs the agent on the same input once more. The
   breaching writes are never committed, so the cost is one more run.
-- **Held commands (role policy ask list), all of them.** The orchestrator
-  may allow any held command, once, as the owner's approval does today.
-  **Risk accepted by the owner (2026-11-28 18:43Z, decision card "All of
-  them, risk accepted"):** a held command uses the owner's own credentials
-  on his PC (`gh`, `ssh`, `git push`, `npm publish`, `terraform` and
-  others), so a model lets another model act with his accounts, including
-  pushing code, publishing packages, running commands on remote hosts over
-  SSH and changing cloud resources. Text injected into a feature's inputs
-  could steer both models, and many of these actions cannot be undone. The
-  review shows the full command, role, feature and folder, and the
-  orchestrator's reasons.
+- **Held commands: not delegated (owner, 2026-11-29, amending his
+  2026-11-28 18:43Z choice).** They run with the owner's credentials, so
+  they stay his. `git push`, `npm publish`, `twine upload` and
+  `cargo publish` are denied to agents outright: the engine already pushes
+  to the repo being worked on, and nothing is published without his
+  review.
 
 What the table marks delegable (recommended starting set):
 
@@ -217,8 +212,9 @@ Asked on decision cards, one at a time:
 1. **Scope. Decided (owner, 2026-11-28 18:39Z):** the starting set in
    section 1, with the requirements interview, its assumptions and the spec
    sign-off staying entirely the owner's.
-1b. **Held commands. Decided (owner, 2026-11-28 18:43Z, decision card):**
-   all of them go to the orchestrator, risk accepted.
+1b. **Held commands. Decided (owner, 2026-11-29 03:12Z, amending
+   2026-11-28):** none go to the orchestrator; push and publish are denied
+   to agents.
 2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
    the per-project setting of section 4, default `none`.
 3. **Overrule after merge. Decided (owner, 2026-11-28 18:44Z, decision
