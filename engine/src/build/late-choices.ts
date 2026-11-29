@@ -54,7 +54,7 @@ export function specWithChoices(spec: string, choices: readonly LateChoice[], da
       num = Math.max(num, Number(m[2]));
     } else if (/^\|/.test(lines[i]!)) lastRow = i;
   }
-  const cell = (t: string) => t.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+  const cell = (t: string) => t.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
   const rows = todo.map((c, i) => `| ${prefix}-${num + i + 1} | ${cell(`${c.criterion}: the owner chose option ${c.option}: ${c.label ?? c.option}`)} | ${cell(lateSource(c))} | Approved |`);
   if (lastRow < 0) {
     lines.splice(s9 + 1, 0, "| Id | Requirement | Source (analyst / Security and Testability Review) | Status |", "|---|---|---|---|", ...rows);

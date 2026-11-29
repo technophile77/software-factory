@@ -43,6 +43,11 @@ describe("F-015 FR-32: owner choices after sign-off", () => {
     expect(specWithChoices(out, [B], "2026-11-30")).toBe(out);
   });
 
+  it("a backslash in a label can't undo the pipe escaping", () => {
+    const out = specWithChoices(SPEC, [{ ...B, label: "a\\| b" }], "2026-11-29");
+    expect(out).toContain("option B: a\\\\\\| b |");
+  });
+
   it("a spec with an empty section 9 gets the table", () => {
     const out = specWithChoices("- **Spec version:** 2\n\n## 9. Security considerations\n\n## 10. X\n", [B], "2026-11-29");
     expect(out).toContain("| SR-1 | S4.5: the owner chose option B");
