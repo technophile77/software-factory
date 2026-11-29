@@ -75,8 +75,8 @@ Two Security items move to the orchestrator (owner, 2026-11-28 18:42Z):
   breaching writes are never committed, so the cost is one more run.
 - **Held commands (owner, 2026-11-28 18:43Z, narrowed 2026-11-29).** The
   orchestrator may allow held commands, except `gh`, `ssh`, `terraform` and
-  `aws`, which stay the owner's. `git push` and `npm publish` are denied to
-  agents outright: the engine already pushes to the repo being worked on,
+  `aws`, which stay the owner's. `git push`, `npm publish`, `twine upload` and `cargo publish` are denied
+  to agents outright: the engine already pushes to the repo being worked on,
   and nothing is published without his review. The risk of the others
   (several still use his credentials) is accepted by the owner.
 
@@ -213,8 +213,8 @@ Asked on decision cards, one at a time:
    section 1, with the requirements interview, its assumptions and the spec
    sign-off staying entirely the owner's.
 1b. **Held commands. Decided (owner, 2026-11-28, narrowed 2026-11-29):**
-   the orchestrator allows them except `gh`, `ssh`, `terraform`, `aws`
-   (owner's); `git push` and `npm publish` denied to agents.
+   the orchestrator allows them except `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm` and `pulumi`
+   (owner's); `git push`, `npm publish`, `twine upload`, `cargo publish` denied to agents.
 2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
    the per-project setting of section 4, default `none`.
 3. **Overrule after merge. Decided (owner, 2026-11-28 18:44Z, decision

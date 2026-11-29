@@ -39,7 +39,7 @@ Overrules can cost rework, including a rework PR after merge.
 - Restarting after a rules breach (one per feature; a second breach goes to
   the owner) moves to the orchestrator, and so do held commands, except `gh`, `ssh`,
   `terraform` and `aws`, which stay the owner's; agents may not run
-  `git push` or `npm publish` at all (owner, 2026-11-29 02:25Z and 03:12Z,
+  `git push`, `npm publish`, `twine upload` or `cargo publish` at all (owner, 2026-11-29 02:25Z and 03:12Z,
   narrowing his 2026-11-28 choice before this ADR merged). The risk of the
   orchestrator allowing the other held commands is accepted by the owner.
 - The orchestrator reports its choice, reasons and fact flags as JSON; code
