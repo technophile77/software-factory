@@ -267,6 +267,10 @@
         "auto_merge_up_to": {
           "type": "string",
           "maxLength": 40
+        },
+        "delegate_decisions_up_to": {
+          "type": "string",
+          "maxLength": 40
         }
       },
       "additionalProperties": false

@@ -12,6 +12,10 @@ import { reviewLinks } from "./review-links";
 import { calibrationResult, runReview, tuningMetrics } from "./tuning";
 import { webReaderAnswer } from "./web-reader-answer";
 import { ciChange } from "../ci/item";
+import { decisionDelegation } from "../delegation/policy";
+import { decisionPrecedents } from "../delegation/precedents";
+import { delegationPause } from "../delegation/pause";
+import { decideReport } from "../delegation/report";
 
 /**
  * Every JSON format the engine owns, by the name and major version its
@@ -36,6 +40,11 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "mcp-server-record-1": mcpServerRecord,
   "ci-change-1": ciChange,
   "review-links-1": reviewLinks,
+  // F-027: the delegation table, the precedents, the pause, and the orchestrator's decide report (Agent report v1.9).
+  "decision-delegation-1": decisionDelegation,
+  "decision-precedents-1": decisionPrecedents,
+  "delegation-pause-1": delegationPause,
+  "agent-report-1.orchestrator-decide": decideReport,
   // Hand-edited YAML (FR-11): checked by the engine, published for reference.
   "factory-project-1": manifestFile,
   "factory-endpoints-1": endpointsFile,

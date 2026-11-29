@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "decision-delegation/1.0"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "sources": {
+      "minItems": 1,
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "match": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "decision",
+                  "testing",
+                  "hygiene",
+                  "spec",
+                  "maturity",
+                  "notice"
+                ]
+              },
+              "effect_type": {
+                "type": "string",
+                "pattern": "^[a-z_]{1,40}$"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "Product",
+                  "Architecture",
+                  "Interfaces",
+                  "Assumptions",
+                  "Security"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "who": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "delegable"
+            ]
+          },
+          "rework": {
+            "type": "string",
+            "enum": [
+              "build",
+              "spec",
+              "command",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "match",
+          "who",
+          "rework"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "flags": {
+      "type": "object",
+      "properties": {
+        "credentials": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "ignore"
+          ]
+        },
+        "auth_or_permissions": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "ignore"
+          ]
+        },
+        "network_access": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "ignore"
+          ]
+        },
+        "new_dependency": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "ignore"
+          ]
+        },
+        "personal_data": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "ignore"
+          ]
+        },
+        "outside_action": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "ignore"
+          ]
+        },
+        "irreversible": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "ignore"
+          ]
+        }
+      },
+      "required": [
+        "credentials",
+        "auth_or_permissions",
+        "network_access",
+        "new_dependency",
+        "personal_data",
+        "outside_action",
+        "irreversible"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "version",
+    "sources",
+    "flags"
+  ],
+  "additionalProperties": false
+}

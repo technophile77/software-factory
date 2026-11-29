@@ -66,6 +66,7 @@ export const BUILD_ACTIONS = [
   "resolved",
   "main_moved",
   "resolve",
+  "overruled",
 ] as const;
 export type BuildAction = (typeof BUILD_ACTIONS)[number];
 
@@ -149,6 +150,24 @@ blocked 'to_code_review' -> code_review;
 blocked 'to_validation' -> validation;
 blocked 'to_pull_request' -> opening_pr;
 blocked 'owner_closed' -> cancelled;
+
+// F-027 FR-9: an overrule stops the build wherever it is; the owner's answer then sends it on from blocked.
+waiting_dependency 'overruled' -> blocked;
+developer 'overruled' -> blocked;
+test_engineer 'overruled' -> blocked;
+merging 'overruled' -> blocked;
+resolving 'overruled' -> blocked;
+merging_main 'overruled' -> blocked;
+testing 'overruled' -> blocked;
+classifying 'overruled' -> blocked;
+fixing_product 'overruled' -> blocked;
+fixing_tests 'overruled' -> blocked;
+code_review 'overruled' -> blocked;
+validation 'overruled' -> blocked;
+opening_pr 'overruled' -> blocked;
+ci_wait 'overruled' -> blocked;
+pr_ready 'overruled' -> blocked;
+blocked 'overruled' -> blocked;
 `;
 
 const role = (r: string): Actor => ({ kind: "role", role: r });

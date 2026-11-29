@@ -17,6 +17,9 @@ const AWAY = new Set(["engine_not_running", "engine_unreachable", "connection_lo
 
 /** A status the console read, in the Status window and the side pane (FR-4, FR-15); `count` is null when the inbox wasn't read. */
 function showStatus(model: ConsoleModel, st: Obj, count: number | null): void {
+  // F-027 FR-8, FR-14: the title line counts open reviews and shows a pause.
+  const d = st.delegation as { paused?: unknown; reviews?: unknown } | undefined;
+  if (d && typeof d.paused === "boolean" && typeof d.reviews === "number") model.setDelegation({ paused: d.paused, reviews: d.reviews });
   model.setStatus(statusLines(st, true), count, featureRows(st));
 }
 

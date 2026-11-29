@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "agent-report/1.0"
+    },
+    "role": {
+      "type": "string",
+      "const": "orchestrator"
+    },
+    "feature": {
+      "type": "string",
+      "pattern": "^F-\\d{3,6}$"
+    },
+    "stage": {
+      "type": "string",
+      "const": "decide"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "blocked",
+        "failed",
+        "partial"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "gate": {
+          "type": "string",
+          "const": "decide"
+        },
+        "choice": {
+          "type": "string",
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        "reasons": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "text",
+              "source"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "agrees_with_recommendation": {
+          "type": "boolean"
+        },
+        "disagreement": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "precedents": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^P-\\d{4,}$"
+              },
+              "use": {
+                "type": "string",
+                "enum": [
+                  "relied_on",
+                  "set_aside"
+                ]
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "id",
+              "use",
+              "why"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "flags": {
+          "type": "object",
+          "properties": {
+            "credentials": {
+              "type": "boolean"
+            },
+            "auth_or_permissions": {
+              "type": "boolean"
+            },
+            "network_access": {
+              "type": "boolean"
+            },
+            "new_dependency": {
+              "type": "boolean"
+            },
+            "personal_data": {
+              "type": "boolean"
+            },
+            "outside_action": {
+              "type": "boolean"
+            },
+            "irreversible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "credentials",
+            "auth_or_permissions",
+            "network_access",
+            "new_dependency",
+            "personal_data",
+            "outside_action",
+            "irreversible"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "gate",
+        "choice",
+        "reasons",
+        "agrees_with_recommendation",
+        "precedents",
+        "flags"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "role",
+    "feature",
+    "stage",
+    "commit",
+    "outcome",
+    "summary",
+    "body"
+  ],
+  "additionalProperties": false
+}

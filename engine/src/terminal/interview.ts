@@ -188,7 +188,7 @@ const BUSY: Partial<Record<Operation, string>> = {
   reply: "Sending your reply", state: "Checking the item", close: "Closing the session",
   inbox_open: "Opening the inbox", inbox_list: "Getting the inbox", inbox_show: "Getting the item",
   inbox_answer: "Sending your answer", inbox_confirm: "Sending the code", cancel: "Cancelling the feature",
-  links: "Getting the review links",
+  links: "Getting the review links", delegation: "Asking about delegation",
 };
 
 const INBOX_ID = /^[DTHSMN]-\d{4,8}$/;
@@ -476,6 +476,54 @@ export class TerminalInterview {
     const r = await this.run("cancel", { feature: c.key, ...(reason ? { reason } : {}) });
     if (r.ok !== true) return this.show(r);
     this.say(`${c.key} is cancelled.`);
+  }
+
+  /**
+   * F-027 FR-14: the pause key and command. Pausing sends every decision to
+   * the owner at once; decisions already made stay as reviews. Returns the
+   * line to show, or null when the engine couldn't be asked.
+   */
+  async toggleDelegation(): Promise<string | null> {
+    const st = await this.run("delegation", { feature: CONSOLE_KEY, do: "status" });
+    if (st.ok !== true) {
+      this.show(st);
+      return null;
+    }
+    const paused = (st.delegation as { paused: boolean }).paused;
+    const r = await this.run("delegation", { feature: CONSOLE_KEY, do: paused ? "resume" : "pause" });
+    if (r.ok !== true) {
+      this.show(r);
+      return null;
+    }
+    const line = (r.delegation as { paused: boolean }).paused
+      ? "Delegation is paused: every decision comes to you until you resume it. Decisions already made stay as reviews."
+      : "Delegation is on again: the orchestrator decides what the policy table lets it, and you review afterwards.";
+    this.say(line);
+    return line;
+  }
+
+  /** F-027 FR-15, FR-16: the project's precedents; only the owner removes one. */
+  private async precedents(): Promise<void> {
+    for (;;) {
+      const r = await this.run("delegation", { feature: CONSOLE_KEY, do: "precedents" });
+      if (r.ok !== true) return this.show(r);
+      const list = r.precedents as Array<{ id: string; item: string; source: string; question: string; orchestrator: string; owner: string; command?: string }>;
+      if (!list.length) this.say("\nNo precedents yet. Each overrule of a decision the orchestrator made adds one.");
+      else {
+        this.say("\nPrecedents (each from one of your overrules):");
+        for (const x of list) this.say(`  ${x.id} from ${x.item} (${x.source}): ${x.question}. Orchestrator: ${x.orchestrator}. You: ${x.owner}.${x.command ? ` Code now denies \`${x.command}\`.` : ""}`);
+      }
+      const c = await this.choose([...list.map((x) => ({ label: `Remove ${x.id}`, key: x.id })), { label: "Back", key: "" }]);
+      if (!("key" in c) || !c.key) return;
+      const sure = await this.line(`Remove ${c.key}? The orchestrator no longer sees it${list.find((x) => x.id === c.key)?.command ? ", and code stops denying its command" : ""}. Type yes to remove: `);
+      if (sure?.trim().toLowerCase() !== "yes") {
+        this.say("Not removed.");
+        continue;
+      }
+      const out = await this.run("delegation", { feature: CONSOLE_KEY, do: "remove", target: c.key });
+      if (out.ok !== true) this.show(out);
+      else this.say(`${c.key} is removed.`);
+    }
   }
 
   /** F-028 FR-10: the live review links, to open in the browser, revoke, or replace. */
@@ -778,7 +826,7 @@ export class TerminalInterview {
           continue;
         }
         wait = RECONNECT_FIRST_MS;
-        const items = r.items as Array<{ id: string; kind: string; title: string; feature?: string; priority: string; blocking: boolean }>;
+        const items = r.items as Array<{ id: string; kind: string; title: string; feature?: string; priority: string; blocking: boolean; review?: boolean }>;
         if (!items.length) {
           const code = await this.watch();
           if (code !== null) return code;
@@ -793,16 +841,21 @@ export class TerminalInterview {
           this.say(`\n[${this.clock()}] This project is on hold: ${held}. Answer ${items.map((i) => i.id).join(", ")} to confirm the change, or press Ctrl+C and run \`factory-engine confirm --project ${this.projectArg}\`.`);
         }
         this.heldShown = held;
-        this.say("\nOpen items:");
+        // F-027 FR-8, FR-14: reviews are marked, and a pause is said, in the line console too.
+        const dg = st.ok === true && st.delegation ? st.delegation as { paused: boolean; reviews: number } : null;
+        this.say(`\nOpen items${dg?.paused ? " (delegation is paused)" : ""}:`);
         const c = await this.choose([
-          ...items.map((i) => ({ key: i.id, label: `${i.id} ${i.kind}${i.feature ? ` for ${i.feature}` : ""}, ${i.priority}${i.blocking ? ", blocking" : ""}: ${i.title}` })),
+          ...items.map((i) => ({ key: i.id, label: `${i.review ? "Review " : ""}${i.id} ${i.kind}${i.feature ? ` for ${i.feature}` : ""}, ${i.priority}${i.blocking ? ", blocking" : ""}: ${i.title}` })),
           ...asking.map((id) => ({ key: `ask:${id}`, label: `${id}: a question is waiting for you` })),
           { label: "Cancel a feature", key: "cancel" },
           { label: "Review links", key: "links" },
+          ...(dg ? [{ label: dg.paused ? "Resume delegation (key p in the windowed console)" : "Pause delegation (key p in the windowed console)", key: "pause" }, { label: "Precedents", key: "precedents" }] : []),
           { label: "Stop", key: "" },
         ]);
         if (!("key" in c) || !c.key) return 0;
-        if (c.key === "cancel") await this.cancelFeature();
+        if (c.key === "pause") await this.toggleDelegation();
+        else if (c.key === "precedents") await this.precedents();
+        else if (c.key === "cancel") await this.cancelFeature();
         else if (c.key === "links") await this.reviewLinks();
         else if (c.key.startsWith("ask:")) {
           this.answerOnly = true;
@@ -1044,6 +1097,19 @@ export class TerminalInterview {
           continue;
         }
         req.note = note;
+      } else if (c.key === "overrule") {
+        // F-027 FR-9: the owner's own answer on a Review is the note itself.
+        this.say("Type your own answer:");
+        const note = (await this.text()).trim();
+        if (!note) {
+          this.say("Nothing was typed, so nothing was sent.");
+          continue;
+        }
+        req.note = note;
+      } else if (c.key.startsWith("overrule:") || c.key.startsWith("revert:")) {
+        this.say("Add a note for the record and the precedent (press Enter for none):");
+        const note = (await this.text()).trim();
+        if (note) req.note = note;
       } else if (c.key === "reject" && s.kind === "spec") {
         // F-028 FR-9: the reason goes to the analyst, who starts the interview again.
         this.say("Why? The analyst starts the interview again with your reason. Enter on its own gives no reason.");

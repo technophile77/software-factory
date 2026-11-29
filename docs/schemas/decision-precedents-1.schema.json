@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "decision-precedents/1.0"
+    },
+    "precedents": {
+      "maxItems": 2000,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^P-\\d{4,}$"
+          },
+          "item": {
+            "type": "string",
+            "pattern": "^[DTHSMN]-\\d{4,}$"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "orchestrator_option": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "owner_option_or_answer": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "command": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "subcommand": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "program",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "at": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "source",
+          "question",
+          "orchestrator_option",
+          "owner_option_or_answer",
+          "at"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "precedents"
+  ],
+  "additionalProperties": false
+}

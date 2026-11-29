@@ -1,5 +1,5 @@
 import type { Inbox } from "../inbox/store";
-import type { Effect, Part } from "../inbox/model";
+import type { Category, Effect, Part } from "../inbox/model";
 import { actionLabel } from "../inbox/render";
 
 export interface SecurityAlert {
@@ -46,6 +46,8 @@ export async function fileSecurityItem(inbox: Inbox, type: string, a: SecurityAl
 
 export interface DecisionItem {
   title: string;
+  /** F-027: Security unless named; a Product item can be delegated (proposal 0035). */
+  category?: Category;
   feature?: string;
   /** Engine words, and reviewer text as outside parts (F-011 SR-10). */
   context: Part[];
@@ -62,7 +64,7 @@ export interface DecisionItem {
 export async function fileDecisionItem(inbox: Inbox, d: DecisionItem): Promise<string> {
   const options = d.options.map((o) => ({ id: o.id, label: o.label.replace(/\s+/g, " ").trim() }));
   return inbox.file({
-    kind: "decision", title: d.title, category: "Security", priority: "high", blocking: true, created_by: "engine",
+    kind: "decision", title: d.title, category: d.category ?? "Security", priority: "high", blocking: true, created_by: "engine",
     ...(d.feature ? { feature: d.feature } : {}),
     options,
     recommendation: d.recommendation,

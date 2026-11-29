@@ -5,6 +5,7 @@ import type { DockerCli } from "../docker/cli";
 import type { Logger } from "../log";
 import { OutsideWorktree, allowedBy, readableBy, worktreeRelative } from "../policy/glob";
 import { askMatch, projectAsk } from "../policy/ask";
+import { type Held, classifyHeld } from "../delegation/held";
 import type { RolePolicy } from "../policy/role-policy";
 import { type EntryKind, toolLine } from "./live-transcript";
 import type { AgentSdk, CanUseTool, FactoryTool, PreToolUseHook, SdkMessage, SessionOptions, SpawnOptions, SpawnedProcess, UserTurn } from "./sdk";
@@ -122,8 +123,12 @@ export const FULL_SHELL_ROLES: readonly string[] = ["software-developer", "test-
  * approved spec and contracts, outside the worktree).
  */
 export interface HostGate {
-  /** Holds the command until the owner answers; true runs it once. An aborted signal is a denial. */
-  ask(command: string, matched: string, signal?: AbortSignal): Promise<boolean>;
+  /**
+   * Holds the command until it is answered; true runs it once. An aborted
+   * signal is a denial. F-027 FR-13: `held` says which list it fell in; the
+   * denied list never reaches here.
+   */
+  ask(command: string, matched: string, signal?: AbortSignal, held?: Held): Promise<boolean>;
   askExtra: string[];
   readOnlyRoot?: string;
   /** F-015 FR-25: the repo's test command; with `run_tests` in the session, a command that runs tests is refused. */
@@ -265,8 +270,14 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
         if (SHELL_SYNTAX.test(cmd)) return deny("one program per call, without shell syntax");
         if (!policy.commands.includes(program)) return deny(`${program.slice(0, 40)} is not on the role's command list`);
       }
+      // F-027 FR-13 (b): the denied list is refused for every role, with no item and no model session (H-0305).
+      const held = classifyHeld(cmd, host?.askExtra ?? []);
+      if (held?.list === "denied") {
+        log.warn(`${policy.role}: ${name} command refused (denied list, ${held.matched}): ${JSON.stringify(cmd).slice(0, 300)}`);
+        return deny(`${held.matched} is never run for an agent: the engine pushes the feature branch itself, and nothing is published or deployed without the owner's review (F-027 FR-13); treat this step as not done`);
+      }
       if (host) {
-        const matched = askMatch(cmd, host.askExtra);
+        const matched = held?.matched ?? askMatch(cmd, host.askExtra);
         if (matched) {
           const prior = answered.get(cmd);
           answered.delete(cmd);
@@ -274,7 +285,7 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
           if (prior && Date.now() - prior.at < 60_000) ok = prior.ok;
           else {
             log.warn(`${policy.role}: ${name} command held for the owner (ask rule, ${matched}): ${JSON.stringify(cmd).slice(0, 300)}`);
-            ok = await host.ask(cmd, matched, o?.signal).catch(() => false);
+            ok = await host.ask(cmd, matched, o?.signal, held ?? undefined).catch(() => false);
             log.info(`${policy.role}: the held command was ${ok ? "approved and runs once" : "denied"}`);
             answered.set(cmd, { ok, at: Date.now() });
           }

@@ -56,6 +56,8 @@ export interface InboxOptions {
     reworkWords(r: InboxRecord, action: ActionId): string;
     canRevert(r: InboxRecord): boolean;
   };
+  /** F-027 FR-4: called once an item is committed, so the engine can see whether the orchestrator decides it. */
+  onFiled?: (id: string, item: ItemInput) => void;
 }
 
 /** F-021 section 2 step 1: the fixed line an issue gets when its item has private detail. */
@@ -204,7 +206,10 @@ export class Inbox {
     // The next id comes from the committed tree, so two items filed at once would both take it (D-0001 twice in the live trial).
     const run = this.filing.then(() => this.fileNow(item, id, migratedFrom, notes));
     this.filing = run.catch(() => undefined);
-    return run;
+    return run.then((filed) => {
+      if (!migratedFrom) this.o.onFiled?.(filed, item);
+      return filed;
+    });
   }
 
   private filing: Promise<unknown> = Promise.resolve();
@@ -242,6 +247,17 @@ export class Inbox {
     return id;
   }
 
+  /** F-027 FR-5: an item a security flag kept for the owner is filed in the Security category; the record and its labels follow. */
+  recategorize(id: string, category: NonNullable<InboxRecord["category"]>): Promise<void> {
+    return this.exclusive(async () => {
+      const r = await this.read(id);
+      if (!r || r.category === category) return;
+      r.category = category;
+      await this.write(r, `category ${category}`);
+      if (this.c && r.issue !== undefined) await this.api.updateIssue(this.repo, r.issue, { labels: renderLabels(r) }).catch(() => undefined);
+    });
+  }
+
   /** F-011 FR-8: a changed item gets a new revision; its old action comments are marked stale at the next poll. */
   revise(id: string, item: ItemInput): Promise<number> {
     return this.exclusive(() => this.reviseNow(id, item));
@@ -255,6 +271,8 @@ export class Inbox {
     await this.keepPrivate(id, rev, item);
     const body = renderBody(id, rev, this.withPrivateLine(id, item));
     r.title = item.title;
+    // F-027 FR-5: an item a security flag kept for the owner moves to the Security category.
+    if (item.category) r.category = item.category;
     if (item.options) r.options = item.options;
     if (item.recommendation) r.recommendation = item.recommendation;
     if (item.steps) r.steps = item.steps;

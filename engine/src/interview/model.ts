@@ -150,7 +150,7 @@ export interface StReviewState {
  * spec next passes the interview checks.
  */
 export interface Return {
-  why: "st_review_choice" | "st_review_reask" | "st_review_risk_accepted" | "st_review_unresolved" | "readiness_failed" | "signoff_changes" | "signoff_rejected" | "owner_note";
+  why: "st_review_choice" | "st_review_reask" | "st_review_risk_accepted" | "st_review_unresolved" | "readiness_failed" | "signoff_changes" | "signoff_rejected" | "owner_note" | "review_overruled";
   item?: string;
   finding?: number;
   option?: string;
@@ -182,6 +182,10 @@ export interface BuildEvent {
 export interface BuildRecord {
   actions: string[];
   events: BuildEvent[];
+  /** F-027 FR-9: the rework cycle after a merged PR was overruled; 0 for the first build. */
+  cycle?: number;
+  /** F-027 FR-9: the overrule a rework cycle carries out, for the developer's first run. */
+  rework?: { item: string; answer: string; note?: string };
 }
 
 /** Everything the engine knows about one feature's interview, rebuilt from its transcript. */
@@ -343,6 +347,18 @@ export class InterviewState {
         this.build.events.push({ ...data, at: e.at } as BuildEvent);
         break;
       }
+      case "build_rework":
+        // F-027 FR-9: the build starts again; a spec rework also needs the owner's sign-off again.
+        this.build.actions.length = 0;
+        this.build.events.length = 0;
+        this.build.cycle = Number(e.cycle ?? this.build.cycle ?? 0);
+        if (e.rework) this.build.rework = e.rework as BuildRecord["rework"];
+        else delete this.build.rework;
+        if (e.respec) {
+          this.readiness.signedOff = null;
+          this.readiness.signoff = null;
+        }
+        break;
       case "st_review_run":
         this.stReview.runs++;
         break;

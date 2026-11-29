@@ -20,6 +20,13 @@ export const CHANGE_CONTROLLED_DENIES = [
   ".git", ".git/**", ".gitmodules", ".vscode/**", ".devcontainer/**",
 ];
 
+/**
+ * Role policy v2.15 (F-027 SR-6): only engine code writes the precedent
+ * file, the delegation pause state and the delegation policy table. Added
+ * to every role by the engine, so no project's policy can leave them out.
+ */
+export const ENGINE_WRITE_DENIES = [".factory/precedents.json", "**/delegation-pause.json", "engine/src/policy/decision-delegation.json"];
+
 /** Role policy v2.6 (H-0107): the source documents the engine stores for F-009 are never an agent's to change. */
 export const SOURCE_DOCUMENT_DENIES = ["docs/features/*-source.md", "docs/features/*-source.txt"];
 
@@ -149,6 +156,7 @@ export function effectiveRole(manifestDoc: unknown, role: string, repoName?: str
   const base = parseRole(role, roles[role], `policy.roles.${role}`);
   checkRole(base, `policy.roles.${role}`);
   checkMcpNames(manifestDoc, base, `policy.roles.${role}`);
+  base.write = { ...base.write, deny: [...base.write.deny, ...ENGINE_WRITE_DENIES] };
   if (repoName === undefined) return base;
   const repos = Array.isArray(manifestDoc.repos) ? manifestDoc.repos : [];
   const repo = repos.find((r) => isObj(r) && r.name === repoName) as Record<string, unknown> | undefined;
