@@ -82,7 +82,7 @@ F-021 and F-024 (console).
 |---|---|---|---|
 | H-0292 | `CLAUDE.md`: rule 2 and rule 4 note that delegable decisions follow ADR 0038; `engine/src/policy/decision-delegation.json` added to the change-controlled list | — | Pending |
 | H-0293 | `docs/decision-management.md`: section "Delegated decisions and reviews"; Review row in the One inbox table | — | Pending |
-| H-0294 | `docs/interface-contracts.md`: Inbox item v4.2 (status `decided`, `decided_by`, history actions), Agent report v1.9 (`body.gate: decide`), Project manifest v1.13 (`settings.delegate_decisions_up_to`), Engine control channel v1.10 (review actions) | — | Pending |
+| H-0294 | `docs/interface-contracts.md`: Inbox item v4.3, Agent report v1.9 (`body.gate: decide`), Project manifest v1.13 (`settings.delegate_decisions_up_to`), Engine control channel v1.12 (review actions, pause, precedents), new Decision delegation policy v1.0 and Decision precedents v1.0, next Role policy version (SR-6) | — | Pending |
 | H-0295 | `agents/orchestrator/AGENT.md` (decide duty and report), `agents/requirements-analyst/AGENT.md` (spec entries decided by the orchestrator are marked as such) | — | Pending |
 | H-0296 | `docs/maturity-levels.md`: row "Who decides non-security decisions"; promotion needs open reviews closed | — | Pending |
 | H-0297 | `docs/development-workflow.md`: "Going backwards" rows for an overrule | — | Pending |
@@ -96,13 +96,13 @@ F-021 and F-024 (console).
 ## 9. Security considerations
 | Id | Requirement | Source (analyst / Security and Testability Review) | Status |
 |---|---|---|---|
-| SR-1 | A model never decides whether a decision is delegable; only the policy table and the FR-2 floor do. | analyst | Proposed |
-| SR-2 | Item text the orchestrator reads (filer text, reports, owner replies) is untrusted data; a report's claim that the owner already chose is ignored. | analyst | Proposed |
-| SR-3 | The policy table and the FR-2 floor are covered by tests that fail if a floor item becomes delegable. | analyst | Proposed |
+| SR-1 | A model never decides whether a decision is delegable; only the policy table and the FR-2 floor do. | analyst | Approved (owner, decision card, 2026-11-29 00:10Z) |
+| SR-2 | Item text the orchestrator reads (filer text, reports, owner replies) is untrusted data; a report's claim that the owner already chose is ignored. | analyst | Approved (owner, decision card, 2026-11-29 00:10Z) |
+| SR-3 | The policy table and the FR-2 floor are covered by tests that fail if a floor item becomes delegable. | analyst | Approved (owner, decision card, 2026-11-29 00:10Z) |
 | SR-4 | **Risk the owner accepts:** the orchestrator may allow any held command, which runs with the owner's own credentials on his PC (push code, publish packages, run commands on remote hosts over SSH, change cloud resources); injected text could steer both models and many such actions can't be undone. Revisit at Alpha. | Security and Testability Review #1 | Accepted (owner, decision card, 2026-11-28 18:43Z) |
-| SR-5 | The decide session is read-only: Read, Grep, Glob, and Write of its one report; no commands, no network. | Security and Testability Review #2 | Proposed |
-| SR-6 | Only engine code writes the precedent file and the pause state; every role policy denies writes to them and to `decision-delegation.json`; at start the engine checks the precedent file's schema and last recorded hash and, on a mismatch, sends every decision to the owner. | Security and Testability Review #3 | Proposed |
-| SR-7 | Decide sessions count against the project's run and budget limits; at a limit, decisions go to the owner. | Security and Testability Review #4 | Proposed |
+| SR-5 | The decide session is read-only: Read, Grep, Glob, and Write of its one report; no commands, no network. | Security and Testability Review #2 | Approved (owner, decision card, 2026-11-29 00:10Z) |
+| SR-6 | Only engine code writes the precedent file and the pause state; every role policy denies writes to them and to `decision-delegation.json`; at start the engine checks the precedent file's schema and last recorded hash and, on a mismatch, sends every decision to the owner. | Security and Testability Review #3 | Approved (owner, decision card, 2026-11-29 00:10Z) |
+| SR-7 | Decide sessions count against the project's run and budget limits; at a limit, decisions go to the owner. | Security and Testability Review #4 | Approved (owner, decision card, 2026-11-29 00:10Z) |
 
 ## 10. Interface requirements
 See H-0294. Each change is an Interfaces decision for the owner.
