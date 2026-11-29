@@ -73,12 +73,12 @@ Two Security items move to the orchestrator (owner, 2026-11-28 18:42Z):
   Residual risk: if the breach came from injected text in the feature's
   inputs, the restart runs the agent on the same input once more. The
   breaching writes are never committed, so the cost is one more run.
-- **Held commands: not delegated (owner, 2026-11-29, amending his
-  2026-11-28 18:43Z choice).** They run with the owner's credentials, so
-  they stay his. `git push`, `npm publish`, `twine upload` and
-  `cargo publish` are denied to agents outright: the engine already pushes
-  to the repo being worked on, and nothing is published without his
-  review.
+- **Held commands (owner, 2026-11-28 18:43Z, narrowed 2026-11-29).** The
+  orchestrator may allow held commands, except `gh`, `ssh`, `terraform` and
+  `aws`, which stay the owner's. `git push` and `npm publish` are denied to
+  agents outright: the engine already pushes to the repo being worked on,
+  and nothing is published without his review. The risk of the others
+  (several still use his credentials) is accepted by the owner.
 
 What the table marks delegable (recommended starting set):
 
@@ -212,9 +212,9 @@ Asked on decision cards, one at a time:
 1. **Scope. Decided (owner, 2026-11-28 18:39Z):** the starting set in
    section 1, with the requirements interview, its assumptions and the spec
    sign-off staying entirely the owner's.
-1b. **Held commands. Decided (owner, 2026-11-29 03:12Z, amending
-   2026-11-28):** none go to the orchestrator; push and publish are denied
-   to agents.
+1b. **Held commands. Decided (owner, 2026-11-28, narrowed 2026-11-29):**
+   the orchestrator allows them except `gh`, `ssh`, `terraform`, `aws`
+   (owner's); `git push` and `npm publish` denied to agents.
 2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
    the per-project setting of section 4, default `none`.
 3. **Overrule after merge. Decided (owner, 2026-11-28 18:44Z, decision

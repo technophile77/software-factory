@@ -22,8 +22,8 @@ blocking, while security decisions stay his.
 The owner's rule that agents never answer for him is relaxed for delegable
 decisions: the orchestrator answers as itself, recorded as such, never as the
 owner's approval. Spec sections 2.2, 3, 4.1 and 7.1 are amended to match for
-decisions filed after spec sign-off. Held commands, which use the owner's own
-credentials, stay his.
+decisions filed after spec sign-off. Held commands use the owner's own credentials;
+letting the orchestrator allow those outside his list is a risk he accepted.
 Overrules can cost rework, including a rework PR after merge.
 
 ## Decision
@@ -37,11 +37,11 @@ Overrules can cost rework, including a rework PR after merge.
   next, cancelled dependency) and Product, Architecture, Interfaces or
   Assumptions decisions filed after sign-off.
 - Restarting after a rules breach (one per feature; a second breach goes to
-  the owner) moves to the orchestrator. Held commands stay the owner's,
-  because they run with his credentials, and agents may not run `git push`,
-  `npm publish`, `twine upload` or `cargo publish` at all (owner,
-  2026-11-29 02:25Z and 03:12Z, amending his 2026-11-28 choice before this
-  ADR merged).
+  the owner) moves to the orchestrator, and so do held commands, except `gh`, `ssh`,
+  `terraform` and `aws`, which stay the owner's; agents may not run
+  `git push` or `npm publish` at all (owner, 2026-11-29 02:25Z and 03:12Z,
+  narrowing his 2026-11-28 choice before this ADR merged). The risk of the
+  orchestrator allowing the other held commands is accepted by the owner.
 - The orchestrator reports its choice, reasons and fact flags as JSON; code
   applies it only when the report passes, and sends flagged items to the
   owner.
