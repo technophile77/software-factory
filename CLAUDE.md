@@ -15,12 +15,16 @@ owner approves a change.
 2. **The owner decides.** Requirements, architecture, interface contracts,
    assumptions, security policy, and factory configuration never change
    silently. Prepare the options and a recommendation, then ask.
+   Decisions filed after a spec's sign-off that `decision-delegation.json`
+   marks delegable are made by the orchestrator and reviewed by the owner
+   afterwards (ADR 0038); everything else stays as above.
 3. **Change-controlled files need explicit approval for every edit**, including
    typo fixes. See `docs/decision-management.md` § Configuration hygiene.
    Change-controlled files are: this file, everything under `agents/`,
    `skills/`, `plugins/`, `.claude-plugin/`, `workflows/`, `.github/workflows/`,
    `scripts/`, `engine/src/ci/catalog.json` (the pins, flags and risk text
-   of the CI jobs the engine proposes), `docs/` (except files under `docs/features/` that an
+   of the CI jobs the engine proposes), `engine/src/policy/decision-delegation.json`
+   (which decisions the orchestrator may make, ADR 0038), `docs/` (except files under `docs/features/` that an
    in-progress feature owns), and any factory configuration.
 4. **Do not assume open design items.** `docs/open-decisions.md` lists what is
    still undecided. If work depends on one, raise it; do not pick an answer.
