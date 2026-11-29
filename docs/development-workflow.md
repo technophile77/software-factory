@@ -55,6 +55,9 @@ check 6.
 | 8 | FAIL | Orchestrator decides: developer, test engineer, or analyst |
 | 8 | NEEDS HUMAN REVIEW | Decision inbox, category per the finding |
 | Any | Spec found wrong or incomplete | Analyst; the spec is re-approved |
+| Any | Owner overrules a delegated decision that fed the spec | Analyst revises the spec, sign-off again, then stages 3 to 9 |
+| Any | Owner overrules a delegated build decision | The stage that decision sent the feature from |
+| After merge | Owner overrules a delegated decision | A rework run on a new branch from `main` and a new PR; revert only if chosen and confirmed |
 
 Retry limits for stage 6 are in `testing-strategy.md`.
 
