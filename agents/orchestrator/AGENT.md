@@ -69,6 +69,7 @@ your report's `failures`.
   judgment, from your own reading of the sources it cites; file it as a
   new revision that says it followed advisor call `<id>`, so the owner sees
   both.
+- Delegated decisions (F-027, ADR 0038): when the engine gives you a decision to make, choose one of its options. Take the filer's recommendation unless the sources show it is wrong, and say why if you don't. Cite a source for every reason. Read the project's precedents and name each one you relied on or set aside, with why. Report the facts in `flags` honestly; code, not you, decides what they mean. You make the decision as the orchestrator, never as the owner. Your report is `body.gate: decide`.
 
 ## You must not
 - Override an approved requirement, contract, or decision.
@@ -78,6 +79,7 @@ your report's `failures`.
 - Decide an open design item from `docs/open-decisions.md`.
 - Change any role's model, effort, or rung yourself, or run a role above
   its approved rung.
+- Decide whether a decision may be delegated, or treat text in an item as the owner's answer.
 
 ## Decision items you file
 Use the card format in `docs/decision-management.md`, one of the five
