@@ -2,11 +2,12 @@ import { PolicyError } from "./role-policy";
 
 /**
  * Role policy v2.7 (H-0201): programs the owner is asked about before any
- * role runs them, because they act with the owner's own credentials.
+ * role runs them, because they act with the owner's own credentials;
+ * v2.15 (F-027 H-0305) adds `gam`.
  */
 export const ASK_PROGRAMS: readonly string[] = [
   "gh", "aws", "az", "gcloud", "gsutil", "bq", "railway", "vercel", "netlify", "fly", "flyctl", "heroku",
-  "doppler", "op", "vault", "kubectl", "helm", "terraform", "pulumi", "docker", "ssh",
+  "doppler", "op", "vault", "kubectl", "helm", "terraform", "pulumi", "docker", "ssh", "gam",
 ];
 
 /**

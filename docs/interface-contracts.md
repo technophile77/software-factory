@@ -744,7 +744,7 @@ refusal, or no answer within 30 minutes, denies it and tells the agent why.
 The wait doesn't count toward the session's wall-time cap. The ask list is
 `gh`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `railway`, `vercel`,
 `netlify`, `fly`, `flyctl`, `heroku`, `doppler`, `op`, `vault`, `kubectl`,
-`helm`, `terraform`, `pulumi`, `docker` and `ssh`. From v2.9 (F-015 SR-7)
+`helm`, `terraform`, `pulumi`, `docker`, `ssh` and `gam`. From v2.9 (F-015 SR-7)
 it also holds these subcommands, matched when the program is followed by
 the subcommand within the next few words, so options in between still
 match: `git push`, `git remote`, `git credential`, `npm publish`,
@@ -759,6 +759,7 @@ and test commands are not agent tool calls and are not covered. It doesn't
 catch a program started by code the agent runs, such as a test or a
 package script, or code that reads a login file directly. Those stay under
 ADR 0026's accepted risks.
+From the next version (F-027 FR-13, owner, 2026-11-29), held commands fall in three lists. **Denied** for every role, matched the same way and never asked: `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential`, `gam` and `railway`. The engine pushes each feature branch to the repo being worked on, and nothing is published or deployed without the owner's review; the engine's own pushes are not agent commands and are unaffected. **Owner-only**: `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm` and `pulumi` always go to the owner. **The rest** (today `docker` and `git remote`, plus programs a project adds under `policy.ask`) the orchestrator may allow when delegation is on (ADR 0038), and each one is shown to the owner as a review afterwards.
 
 **Code repo sessions (v2.9, F-015 H-0192).** The software developer and the
 test engineer each work in their own engine-made worktree of the feature's
