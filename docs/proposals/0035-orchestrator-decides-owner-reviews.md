@@ -73,12 +73,7 @@ Two Security items move to the orchestrator (owner, 2026-11-28 18:42Z):
   Residual risk: if the breach came from injected text in the feature's
   inputs, the restart runs the agent on the same input once more. The
   breaching writes are never committed, so the cost is one more run.
-- **Held commands (owner, 2026-11-28 18:43Z, narrowed 2026-11-29).** The
-  orchestrator may allow held commands, except `gh`, `ssh`, `terraform` and
-  `aws`, which stay the owner's. `git push`, `npm publish`, `twine upload` and `cargo publish` are denied
-  to agents outright: the engine already pushes to the repo being worked on,
-  and nothing is published without his review. The risk of the others
-  (several still use his credentials) is accepted by the owner.
+- **Held commands (owner, 2026-11-28 18:43Z, narrowed 2026-11-29).** `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi` and `railway` stay the owner's. `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential` and `gam` are refused to agents outright. The orchestrator may allow the rest (today `docker` and `git remote`); code refuses any it reports as using the owner's credentials. The risk of the rest is accepted by the owner.
 
 What the table marks delegable (recommended starting set):
 
@@ -212,9 +207,7 @@ Asked on decision cards, one at a time:
 1. **Scope. Decided (owner, 2026-11-28 18:39Z):** the starting set in
    section 1, with the requirements interview, its assumptions and the spec
    sign-off staying entirely the owner's.
-1b. **Held commands. Decided (owner, 2026-11-28, narrowed 2026-11-29):**
-   the orchestrator allows them except `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi` and `railway`
-   (owner's); `git push`, `npm publish`, `twine upload`, `cargo publish` denied to agents.
+1b. **Held commands. Decided (owner, 2026-11-28, lists set 2026-11-29 03:32Z):** see section 1.
 2. **Tie to maturity. Decided (owner, 2026-11-28 18:42Z, decision card):**
    the per-project setting of section 4, default `none`.
 3. **Overrule after merge. Decided (owner, 2026-11-28 18:44Z, decision
