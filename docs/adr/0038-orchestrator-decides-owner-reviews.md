@@ -37,7 +37,7 @@ Overrules can cost rework, including a rework PR after merge.
   next, cancelled dependency) and Product, Architecture, Interfaces or
   Assumptions decisions filed after sign-off.
 - Restarting after a rules breach (one per feature; a second breach goes to
-  the owner) moves to the orchestrator. Held commands: `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi` and `railway` stay the owner's; `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential` and `gam` are refused to agents outright; the orchestrator may allow the rest (today `docker` and `git remote`), and code refuses any it reports as using the owner's credentials (owner, 2026-11-29, narrowing his 2026-11-28 choice before this ADR merged). The risk of the rest is accepted by the owner.
+  the owner) moves to the orchestrator. Held commands: `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi` and `railway` stay the owner's; `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential` and `gam` are refused to agents outright; the orchestrator may allow the rest (today `docker` and `git remote`), each reviewed by the owner afterwards (owner, 2026-11-29, narrowing his 2026-11-28 choice before this ADR merged). The risk of the rest is accepted by the owner.
 - The orchestrator reports its choice, reasons and fact flags as JSON; code
   applies it only when the report passes, and sends flagged items to the
   owner.

@@ -73,7 +73,7 @@ Two Security items move to the orchestrator (owner, 2026-11-28 18:42Z):
   Residual risk: if the breach came from injected text in the feature's
   inputs, the restart runs the agent on the same input once more. The
   breaching writes are never committed, so the cost is one more run.
-- **Held commands (owner, 2026-11-28 18:43Z, narrowed 2026-11-29).** `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi` and `railway` stay the owner's. `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential` and `gam` are refused to agents outright. The orchestrator may allow the rest (today `docker` and `git remote`); code refuses any it reports as using the owner's credentials. The risk of the rest is accepted by the owner.
+- **Held commands (owner, 2026-11-28 18:43Z, narrowed 2026-11-29).** `gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi` and `railway` stay the owner's. `git push`, `npm publish`, `twine upload`, `cargo publish`, `vercel`, `netlify`, `fly`/`flyctl`, `heroku`, `doppler`, `op`, `vault`, `npm login`, `git credential` and `gam` are refused to agents outright. The orchestrator may allow the rest (today `docker` and `git remote`); each comes to the owner as a review afterwards. The risk of the rest is accepted by the owner.
 
 What the table marks delegable (recommended starting set):
 
