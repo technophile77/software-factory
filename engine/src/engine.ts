@@ -399,6 +399,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   const asks = new Map<string, (ok: boolean, withdrawn?: string) => void>();
   // Item ids are numbered per project, so two projects can each have an S-0001 waiting.
   const askKey = (p: Project, id: string) => `${p.real}\0${id}`;
+  /** Resolves when startEngine returns; work started from startup's own items waits for it. */
+  let markStarted!: () => void;
+  const started = new Promise<void>((r) => (markStarted = r));
   /** Items an orchestrator session is deciding now, so one item never gets two. */
   const deciding = new Set<string>();
   /** Features whose build an overrule is stopping: their stop files nothing for the owner. Declared before startup, whose first alert reads it. */
@@ -3482,7 +3485,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const key = askKey(p, id);
     if (deciding.has(key)) return;
     deciding.add(key);
-    void delegate(p, id, ask)
+    // Startup can file an item before the rest of the engine is declared; delegation waits until it is.
+    void started
+      .then(() => delegate(p, id, ask))
       .catch((e) => log.warn(`${id}: the orchestrator didn't decide it, so it waits for the owner (${engineWords(e)}).`))
       .finally(() => deciding.delete(key));
   }
@@ -6193,5 +6198,6 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   if (reviewLinks) pollers.push(watchLinks());
   for (const p of projects) if (p.waitKey) p.waitWas = await p.waitKey().catch(() => null);
   if (o.projectPollMs !== 0) watcher = watchProjects();
+  markStarted();
   return handle;
 }
