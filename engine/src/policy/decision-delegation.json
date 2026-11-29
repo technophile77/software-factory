@@ -1,0 +1,36 @@
+{
+  "schema": "decision-delegation/1.0",
+  "version": 1,
+  "sources": [
+    { "match": { "kind": "decision", "effect_type": "builddecision" }, "who": "delegable", "rework": "build" },
+    { "match": { "kind": "decision", "effect_type": "whatnext" }, "who": "delegable", "rework": "build" },
+    { "match": { "kind": "decision", "effect_type": "depcancelled" }, "who": "delegable", "rework": "build" },
+    { "match": { "kind": "decision", "effect_type": "breach" }, "who": "delegable", "rework": "build" },
+    { "match": { "kind": "decision", "effect_type": "ask" }, "who": "delegable", "rework": "command" },
+    { "match": { "kind": "decision", "category": "Product" }, "who": "delegable", "rework": "spec" },
+    { "match": { "kind": "decision", "category": "Architecture" }, "who": "delegable", "rework": "spec" },
+    { "match": { "kind": "decision", "category": "Interfaces" }, "who": "delegable", "rework": "spec" },
+    { "match": { "kind": "decision", "category": "Assumptions" }, "who": "delegable", "rework": "spec" },
+    { "match": { "kind": "decision", "category": "Security" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "decision", "effect_type": "buildstop" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "decision", "effect_type": "automergehold" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "decision", "effect_type": "mcpapprove" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "decision", "effect_type": "st_review_risk" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "decision", "effect_type": "st_review_choice" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "decision", "effect_type": "pins" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "testing" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "hygiene" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "spec" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "maturity" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "notice" }, "who": "owner", "rework": "none" }
+  ],
+  "flags": {
+    "credentials": "owner",
+    "auth_or_permissions": "owner",
+    "network_access": "owner",
+    "new_dependency": "owner",
+    "personal_data": "owner",
+    "outside_action": "owner",
+    "irreversible": "owner"
+  }
+}

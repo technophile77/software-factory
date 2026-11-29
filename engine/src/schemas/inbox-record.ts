@@ -16,10 +16,13 @@ const at = z.string().max(40);
 const kind = z.enum(["decision", "testing", "hygiene", "spec", "maturity", "notice"]);
 const category = z.enum(["Product", "Architecture", "Interfaces", "Assumptions", "Security"]);
 const priority = z.enum(["critical", "high", "medium", "low"]);
-const status = z.enum(["open", "approved", "chosen", "rejected", "changes_requested", "research_requested", "deferred", "dismissed", "closed"]);
+/** v4.3 (F-027 H-0294): `decided`, a Review of a decision the orchestrator made and the engine applied. */
+const status = z.enum(["open", "approved", "chosen", "rejected", "changes_requested", "research_requested", "deferred", "dismissed", "closed", "decided"]);
 const historyAction = z.enum([
   "filed", "revised", "confirm_requested", "closed", "migrated", "reopened", "effect_done",
   "chosen", "approved", "rejected", "changes_requested", "research_requested", "deferred", "restored", "dismissed", "step_chosen",
+  // v4.3 (F-027 FR-11).
+  "delegated", "decided", "review_agreed", "overruled", "rework_started",
 ]);
 const source = z.enum(["reaction", "command"]);
 /** F-021 (H-0246): owner answers may also come from the console, proven by a file in the engine folder. */
@@ -55,6 +58,15 @@ const history = z.strictObject({
   effect: text(100).optional(),
   stage: text(100).optional(),
   from: text(500).optional(),
+  /** v4.3 `delegated`: the policy table's version and the row that matched (F-027 FR-11). */
+  policy_version: z.number().int().min(1).optional(),
+  rule: z.number().int().min(-1).optional(),
+  /** v4.3 `decided`: the sha256 of the orchestrator's stored report. */
+  report_sha256: sha.optional(),
+  /** v4.3 `overruled`: the owner's option, or "answer" for the owner's own answer; `from` holds the orchestrator's. */
+  to: text(500).optional(),
+  /** v4.3 `overruled` and `rework_started`: what the overrule redoes. */
+  rework: text(500).optional(),
 });
 
 const revision = z.strictObject({
@@ -80,6 +92,8 @@ export const inboxRecord = z.strictObject({
   effective_priority: priority,
   blocking: z.boolean(),
   status,
+  /** v4.3 (F-027 FR-6): set on a Review; the decision is never recorded as the owner's. */
+  decided_by: z.literal("orchestrator").optional(),
   repo: text(200),
   feature: text(40).optional(),
   created_by: text(100),

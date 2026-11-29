@@ -42,9 +42,11 @@ export function renderTitle(id: string, item: Pick<ItemInput, "kind" | "category
   return (head + title).length <= MAX_TITLE_CHARS ? head + title : `${head}${title.slice(0, MAX_TITLE_CHARS - head.length - 1)}…`;
 }
 
-export function renderLabels(item: Pick<InboxRecord, "kind" | "category" | "effective_priority" | "blocking">): string[] {
+export function renderLabels(item: Pick<InboxRecord, "kind" | "category" | "effective_priority" | "blocking"> & { status?: string }): string[] {
   return [
     "factory-inbox",
+    // F-027 FR-8: a Review keeps its kind and category labels, and gains this one.
+    ...(item.status === "decided" ? ["factory-review"] : []),
     `kind:${item.kind}`,
     ...(item.kind === "decision" && item.category ? [`category:${item.category.toLowerCase()}`] : []),
     `priority:${item.effective_priority}`,
@@ -82,6 +84,19 @@ export function actionLabel(item: Pick<ItemInput, "options" | "steps">, action: 
     case "defer": return "Defer";
     case "restore": return "Restore priority";
     case "dismiss": return "Dismiss";
+    // F-027 FR-8: a Review's actions.
+    case "agree": return "Agree";
+    case "overrule": {
+      if (arg === undefined) return "Overrule with your own answer";
+      const o = item.options?.find((x) => x.id === arg);
+      return `Overrule: Option ${arg}: ${plain(o?.label ?? "")}`;
+    }
+    case "revert": {
+      const o = item.options?.find((x) => x.id === arg);
+      return `Overrule with Option ${arg} and revert the merged pull request: ${plain(o?.label ?? "")}`;
+    }
+    case "detail": return "Ask for more detail";
+    case "later": return "Later";
     default: throw new Error(`unknown action ${action}`);
   }
 }
@@ -111,7 +126,9 @@ export const engineText = {
 };
 
 export type RefuseReason =
-  | "changed since" | "two actions chosen" | "confirm expired" | "comment edited" | "not a command" | "not the owner";
+  | "changed since" | "two actions chosen" | "confirm expired" | "comment edited" | "not a command" | "not the owner"
+  // F-027 FR-10: a promotion approved while the project has open reviews.
+  | "reviews open";
 
 /** What the owner chose, in words for `Recorded:` and the confirm comment. */
 export function actionWords(item: Pick<ItemInput, "options" | "steps">, action: ActionId): string {
