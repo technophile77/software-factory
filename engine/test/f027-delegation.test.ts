@@ -361,8 +361,8 @@ describe("F-027 reviews in the inbox (FR-6, FR-8, FR-10, FR-11)", () => {
   });
 
   it("AC-8: with private detail, the issue shows no reasons or detail; the console shows both", async () => {
-    const id = await inbox.file(item({ private: [{ name: "Command", text: "docker push registry.local/secret-app" }] }));
-    await decide(id, [{ name: "Command", text: "docker push registry.local/secret-app" }]);
+    const id = await inbox.file(item({ private: [{ name: "Command", text: "docker push registry.example.com/secret-app" }] }));
+    await decide(id, [{ name: "Command", text: "docker push registry.example.com/secret-app" }]);
     await inbox.poll();
     await inbox.poll();
     const issue = (await inbox.read(id))!.issue!;
