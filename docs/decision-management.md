@@ -87,8 +87,15 @@ approved its content through the items above (ADR 0030).
 | Spec sign-off | Approve, Reject, Request changes, Defer | On Approve (Reject restarts the requirements interview, F-028) |
 | Maturity | Approve, Reject, Defer | On Approve |
 | Notice | Dismiss | No |
+| Review | Agree, Overrule, Ask for more detail, Later | On Overrule |
 
 A PR merge is confirmed by GitHub's own merge dialog (F-011 A-3).
+
+## Delegated decisions and reviews (F-027, ADR 0038)
+
+When a project's `settings.delegate_decisions_up_to` covers a repo's level and delegation isn't paused, a decision that `engine/src/policy/decision-delegation.json` marks delegable is made by the orchestrator, applied at once, and filed as a **Review**: a Decision item with status `decided`, labelled `factory-review`, showing the chosen option, the filer's recommendation and the orchestrator's reasons. Security items, credentials, the owner-only and denied held commands (F-027 FR-13), releases and tags, accepting a risk, MCP approvals, CI jobs, hygiene, spec sign-off, maturity promotions and the auto-merge hold never are; breach restarts (one per feature) and other held commands are (owner, 2026-11-28, narrowed 2026-11-29). The requirements interview and its assumptions stay the owner's.
+
+Owner actions on a review: Agree, Overrule (pick another option; the console shows the rework and asks for confirmation), Ask for more detail, Later. Reviews never block; a project's reviews must be closed before a promotion is approved. Every overrule is a precedent the orchestrator must read and cite; an overruled held command is then denied by code.
 
 ## Item lifecycle
 
