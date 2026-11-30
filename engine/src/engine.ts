@@ -3078,6 +3078,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     // F-027 FR-8, FR-9: the owner's answer on a Review. Agreeing changes nothing; an overrule redoes what code says.
     if (r.decided_by === "orchestrator" && e.by === "owner" && e.action !== "chosen") {
+      // F-027 FR-19 (a): the repeats folded into this review close with it.
+      if (e.action === "review_agreed" || e.action === "overruled") await p.inbox!.closeFolded(r.id).catch((err) => log.warn(`${r.id}: its folded repeats weren't closed (${(err as Error).message}).`));
       if (e.action === "review_agreed") return done("review_agreed");
       if (e.action === "research_requested") return moreDetail(p, r, done);
       if (e.action === "overruled") {

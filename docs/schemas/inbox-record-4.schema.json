@@ -76,6 +76,10 @@
       "type": "string",
       "const": "orchestrator"
     },
+    "folded_into": {
+      "type": "string",
+      "pattern": "^[DTHSMNE]-\\d{4,}$"
+    },
     "repo": {
       "type": "string",
       "maxLength": 200
@@ -319,12 +323,17 @@
               "decided",
               "review_agreed",
               "overruled",
-              "rework_started"
+              "rework_started",
+              "folded"
             ]
           },
           "option": {
             "type": "string",
             "maxLength": 3
+          },
+          "into": {
+            "type": "string",
+            "pattern": "^[DTHSMNE]-\\d{4,}$"
           },
           "step": {
             "type": "integer",
