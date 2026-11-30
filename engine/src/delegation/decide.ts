@@ -83,6 +83,8 @@ export interface DecideFolder {
   /** Files the item names, read from factory/state, by their path there. */
   sources: Array<{ ref: string; content: string }>;
   spec: { name: string; text: string } | null;
+  /** The files each build role may write in the feature's repo, so work goes to a role that can do it. */
+  roles?: Record<string, { allow: string[]; deny: string[] }>;
 }
 
 /** Writes the session's read-only folder; returns the files it wrote, relative to `root`. */
@@ -101,6 +103,7 @@ export function writeDecideFolder(root: string, d: DecideFolder): string[] {
   put("earlier-decisions.json", JSON.stringify(d.earlier, null, 2) + "\n");
   d.sources.forEach((s, i) => put(`sources/${i + 1}-${path.basename(s.ref).replace(/[^\w.-]/g, "_")}`, s.content));
   if (d.spec) put(path.basename(d.spec.name), d.spec.text);
+  if (d.roles) put("roles.json", JSON.stringify(d.roles, null, 2) + "\n");
   return out;
 }
 
@@ -113,11 +116,14 @@ export function decideTurn(o: { id: string; feature: string; commit: string; roo
     o.held
       ? "This is a held command an agent asked to run. Allow it (option A) only when the feature needs it and it acts only within the feature's work; otherwise deny it (option B). Report the flags truthfully; the owner sees them."
       : "Choose what the spec, the project's decisions and the evidence support. Report each flag truthfully: a flag that is true sends the item to the owner instead, which is the right outcome when it applies.",
+    !o.held && o.files.includes("roles.json")
+      ? "roles.json lists the files the developer and the test engineer may write (glob patterns; deny wins). Send work only to a role that may write the files it needs: tests and test-only setup are the test engineer's, product code the developer's. No agent edits .github/: a new or changed CI job comes only from the test engineer's ci_jobs request, which the owner approves (F-026), so CI-job work goes to the test engineer. If neither role may write what the work needs, say so in your reasons rather than sending it to a role that can't do it."
+      : "",
     o.precedents.length
       ? `precedents.json holds ${o.precedents.length} precedent(s) of the same kind of decision, each an owner's overrule. For every one, say in body.precedents whether you relied on it or why it doesn't apply (${o.precedents.map((p) => p.id).join(", ")}); a report that leaves one out is refused (FR-16).`
       : "precedents.json has no precedent of this kind; return an empty body.precedents.",
     `Return your report as your structured result with role "orchestrator", feature "${o.feature}", stage "decide", commit "${o.commit}" and body.gate "decide". Each reason cites its source: a file in the folder, a spec section or a precedent id.`,
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }
 
 const flagWords = (flags: readonly Flag[]) => flags.map((f) => f.replace(/_/g, " ")).join(", ");

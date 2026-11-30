@@ -205,6 +205,19 @@ describe("F-027 the decide report (FR-4, FR-5, FR-16)", () => {
     expect(decideTurn({ id: "D-0009", feature: "F-001", commit: SHA, root, files, options: ["A", "B"], precedents: matching, held: false })).toMatch(/P-0001/);
   });
 
+  it("hands the session each build role's write rules, so work goes to a role that can do it", () => {
+    const root = tmpdir();
+    const roles = { "software-developer": { allow: ["*.py"], deny: ["tests/**", "pytest.ini"] }, "test-engineer": { allow: ["tests/**"], deny: [".github/**"] } };
+    const files = writeDecideFolder(path.join(root, "d"), { item: { id: "D-0048" } as never, body: "x", private: [], precedents: [], earlier: [], sources: [], spec: null, roles });
+    expect(files).toContain("roles.json");
+    expect(JSON.parse(fs.readFileSync(path.join(root, "d", "roles.json"), "utf8"))).toEqual(roles);
+    const turn = decideTurn({ id: "D-0048", feature: "F-005", commit: SHA, root, files, options: ["A", "B", "C", "D"], precedents: [], held: false });
+    expect(turn).toMatch(/roles\.json lists the files/);
+    expect(turn).toMatch(/CI-job work goes to the test engineer/);
+    // A held command is about the command, not who works next.
+    expect(decideTurn({ id: "D-0049", feature: "F-005", commit: SHA, root, files, options: ["A", "B"], precedents: [], held: true })).not.toMatch(/roles\.json lists/);
+  });
+
   it("SR-5: the folder digest changes when the session writes anything", () => {
     const root = path.join(tmpdir(), "d");
     writeDecideFolder(root, { item: { id: "D-0009" } as never, body: "x", private: [], precedents: [], earlier: [], sources: [{ ref: "runs/F-001/x.json", content: "{}" }], spec: { name: "docs/features/F-001.md", text: "spec" } });
