@@ -458,6 +458,9 @@ describe("F-027 reviews in the inbox (FR-6, FR-8, FR-10, FR-11)", () => {
     const done = await inbox.consoleConfirm({ id, rev, code: (c as { confirm: { code: string } }).confirm.code, session: 1, signedIn: false });
     expect("recorded" in done && done.recorded.entry).toMatchObject({ action: "overruled", from: "C", to: "B" });
     expect(stepOfChoice("B")).toBe(2);
+    // F-015 FR-35: with the spec step there are five; a decision holds four, so stopping stays the owner's own answer.
+    expect(itemChoices({ steps: [...steps.slice(0, 3), "Send the spec back to the requirements analyst", "Stop the feature"] }).map((x) => x.label))
+      .toEqual([...steps.slice(0, 3), "Send the spec back to the requirements analyst"]);
     expect(stepOfChoice(undefined)).toBeUndefined();
   });
 
