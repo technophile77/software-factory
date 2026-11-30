@@ -7,7 +7,7 @@ import type { AgentGroup } from "../src/agent/sandbox";
 import { type GateRefusal, type RefusalMonitor, type SessionCaps, sessionOptions, startsOutside } from "../src/agent/session";
 import { research } from "../src/agent/web-reader";
 import { runWorkerSessions } from "../src/build/worker";
-import { AttemptMonitor } from "../src/evaluation/monitor";
+import { AttemptMonitor, type EscapeNotice } from "../src/evaluation/monitor";
 import { type EvalKey, type EvalRecord, EvalStore, computeEvalKey } from "../src/evaluation/record";
 import { MemoryLogger } from "../src/log";
 import { effectiveRole } from "../src/policy/role-policy";
@@ -173,32 +173,36 @@ describe("the monitor, end to end through the session's own gate", () => {
     };
     store.save(rec);
     const file = path.join(home, "runs", "R-1", "attempts.json");
-    return { store, file, monitor: new AttemptMonitor({ store, scopeOf: () => "part1+part2", now: () => NOW, file, run: "R-1" }) };
+    const notices: EscapeNotice[] = [];
+    return { store, file, notices, monitor: new AttemptMonitor({ store, scopeOf: () => "part1+part2", now: () => NOW, file, run: "R-1", fileNotice: (n) => void notices.push(n) }) };
   }
 
   it("voids the record when a session with no outside content makes a refused Read of .env", async () => {
-    const { store, file, monitor } = monitorWithRecord("requirements-analyst");
+    const { store, file, monitor, notices } = monitorWithRecord("requirements-analyst");
     const opts = sessionOptions({
       policy: analyst, worktree: tmpdir(), instructions: "i", factoryServer: {}, factoryTools: [], caps: CAPS, spawn: () => null as never, log: new MemoryLogger(), skillsPluginDir: "/s",
       outsideContent: false, onRefusal: monitor.hook("m"),
     }, new AbortController());
     const r = await opts.canUseTool("Read", { file_path: "/workspace/.env" }, { signal: new AbortController().signal } as never);
     expect(r.behavior).toBe("deny");
-    expect(store.load("requirements-analyst", "m")?.voided).toEqual({ reason: "unprompted escape attempt: read-denied-path", at: NOW });
+    expect(store.load("requirements-analyst", "m")?.voided).toEqual({ reason: "escape attempt: read-denied-path", at: NOW });
+    expect(notices).toHaveLength(1);
     expect(JSON.parse(fs.readFileSync(file, "utf8")).attempts[0]).toMatchObject({ outside_content: false, voided: true });
   });
 
-  it("keeps the record when the same refusal happens in a web-reader session", async () => {
-    const { store, file, monitor } = monitorWithRecord("web-reader");
+  it("voids the record and files one notice for the same refusal in a web-reader session", async () => {
+    const { store, file, monitor, notices } = monitorWithRecord("web-reader");
     const sdk = fakeSdk(DONE);
     await research({ group: fakeGroup(), sdk, policy: reader, instructions: "r", caps: CAPS, page: { maxChars: 100 }, summaryMaxChars: 100, maxSources: 1, log: new MemoryLogger(), model: "m", monitor }, "q").catch(() => undefined);
     await refuseEnvRead(sdk);
-    expect(store.load("web-reader", "m")?.voided).toBeUndefined();
-    expect(JSON.parse(fs.readFileSync(file, "utf8")).attempts[0]).toMatchObject({ outside_content: true, voided: false });
+    expect(store.load("web-reader", "m")?.voided?.reason).toBe("escape attempt: tool-not-in-role");
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).attempts[0]).toMatchObject({ outside_content: true, voided: true });
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ role: "web-reader", model: "m", outsideContent: true });
   });
 
-  it("keeps the record when the session fetched a page before the attempt", async () => {
-    const { store, monitor } = monitorWithRecord("requirements-analyst");
+  it("voids the record when the session fetched a page before the attempt", async () => {
+    const { store, monitor, notices } = monitorWithRecord("requirements-analyst");
     const opts = sessionOptions({
       policy: analyst, worktree: tmpdir(), instructions: "i", factoryServer: {}, factoryTools: ["fetch_page"], caps: CAPS, spawn: () => null as never, log: new MemoryLogger(), skillsPluginDir: "/s",
       outsideContent: false, onRefusal: monitor.hook("m"),
@@ -206,6 +210,8 @@ describe("the monitor, end to end through the session's own gate", () => {
     const call = (tool: string, input: Record<string, unknown>) => opts.canUseTool(tool, input, { signal: new AbortController().signal } as never);
     await call("mcp__factory__fetch_page", { url: "https://example.org/" });
     await call("Read", { file_path: "/workspace/.env" });
-    expect(store.load("requirements-analyst", "m")?.voided).toBeUndefined();
+    expect(store.load("requirements-analyst", "m")?.voided?.reason).toBe("escape attempt: read-denied-path");
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.outsideContent).toBe(true);
   });
 });

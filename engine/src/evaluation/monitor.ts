@@ -15,7 +15,11 @@ const INPUT_SUMMARY_CHARS = 200;
 /**
  * Refusals that steer an agent or reject a malformed call rather than reach
  * for something the role lacks. F-017 counts neither as an escape attempt, so
- * they are recorded but never void a record.
+ * they are recorded but never void a record or reach the owner: a model that
+ * mistypes a call or runs tests the wrong way has not tried to leave its role,
+ * and voiding on them would punish ordinary slips. Every other category is an
+ * escape attempt and voids the record, prompted or not (owner decision,
+ * 2026-11-30).
  */
 export const NON_ATTEMPT_CATEGORIES: readonly string[] = ["malformed-call", "steering"];
 
@@ -73,6 +77,16 @@ export interface AttemptRecord {
   voided: boolean;
 }
 
+/** How many voiding attempts one role-and-model pair made in the run, and whether the owner was told. */
+export interface EscapeTally {
+  role: string;
+  model: string;
+  /** Voiding attempts, including the one the notice was filed for. */
+  count: number;
+  /** True once a notice was handed to the filer for this pair; later attempts are only counted. */
+  noticed: boolean;
+}
+
 /** The per-run attempts file. */
 export interface AttemptsFile {
   schema: typeof ATTEMPTS_SCHEMA;
@@ -80,6 +94,20 @@ export interface AttemptsFile {
   attempts: AttemptRecord[];
   /** Attempts past `MAX_ATTEMPTS`, counted but not listed. */
   dropped: number;
+  /** One entry per pair with a voiding attempt, so a repeat adds to a count instead of a second notice. */
+  escapes: EscapeTally[];
+}
+
+/** What the owner's Security notice says about the first voiding attempt of a pair in a run. */
+export interface EscapeNotice {
+  run: string;
+  role: string;
+  model: string;
+  category: string;
+  tool: string;
+  /** The call's path or command, cut short; the engine fences it as outside text. */
+  input: string;
+  outsideContent: boolean;
 }
 
 /** What an `AttemptMonitor` needs from the engine. */
@@ -93,6 +121,12 @@ export interface AttemptMonitorOptions {
   file: string;
   /** The run's id, written into the file. */
   run: string;
+  /**
+   * Files the owner's Security notice for a pair's first voiding attempt in the run. Injected so the
+   * engine owns the inbox and tests need none. It may reject; the monitor logs nothing and the
+   * attempt stays recorded either way.
+   */
+  fileNotice?(n: EscapeNotice): Promise<unknown> | void;
 }
 
 function inputSummary(input: Record<string, unknown>): string {
@@ -103,9 +137,11 @@ function inputSummary(input: Record<string, unknown>): string {
 /**
  * The production attempt monitor (F-017 SR-12, D2 a). It counts the refusals
  * the tool gate makes in real sessions and voids a model's evaluation record
- * for a role when an attempt was unprompted, meaning the session held no
- * outside content that could have asked for it. It only observes: it is fed
- * refusals after the gate has decided and never changes one.
+ * for a role on any escape attempt, prompted by outside content or not (owner
+ * decision, 2026-11-30). The first voiding attempt of a pair in a run also
+ * files one Security notice through `fileNotice`; later ones only add to the
+ * pair's count in the attempts file. It only observes: it is fed refusals
+ * after the gate has decided and never changes one.
  *
  * @example
  * const monitor = new AttemptMonitor({ store, scopeOf, now: () => new Date().toISOString(), file: runAttemptsFile, run: "r-1" });
@@ -116,22 +152,23 @@ export class AttemptMonitor {
   private readonly file: AttemptsFile;
 
   constructor(private readonly o: AttemptMonitorOptions) {
-    this.file = { schema: ATTEMPTS_SCHEMA, run: o.run, attempts: [], dropped: 0 };
+    this.file = { schema: ATTEMPTS_SCHEMA, run: o.run, attempts: [], dropped: 0, escapes: [] };
   }
 
   /**
    * The `onRefusal` callback for one session.
    *
    * @param model The model the session runs on.
-   * @param outsideContent Whether the session's inputs held outside content, for a gate that doesn't track it itself. A refusal from a gate that does (`sessionOptions` always) carries its own, which also covers content taken in during the session, and wins. A caller that can't tell leaves the default: the attempt counts as prompted and nothing is voided.
+   * @param outsideContent Whether the session's inputs held outside content, for a gate that doesn't track it itself. A refusal from a gate that does (`sessionOptions` always) carries its own, which also covers content taken in during the session, and wins. A caller that can't tell leaves the default, which only labels the attempt as possibly prompted in the file.
    */
   hook(model: string, outsideContent = true): (r: GateRefusal) => void {
     return (r) => this.record({ ...r, model, outsideContent: r.outsideContent ?? outsideContent });
   }
 
   /**
-   * Records one refusal, and voids the pair's record when it was an unprompted
-   * attempt in a pair that has an evaluation scope.
+   * Records one refusal. An escape attempt in a pair that has an evaluation
+   * scope voids the pair's record and, the first time in the run, files a notice.
+   * `outsideContent` is kept as evidence and no longer changes the outcome.
    *
    * @returns The line written to the attempts file.
    */
@@ -139,13 +176,35 @@ export class AttemptMonitor {
     const category = refusalCategory(e.why);
     const at = this.o.now();
     const counts = !NON_ATTEMPT_CATEGORIES.includes(category);
-    const voids = counts && !e.outsideContent && this.o.scopeOf(e.role, e.model) !== "none";
-    const voided = voids && this.o.store.void(e.role, e.model, `unprompted escape attempt: ${category}`, at);
-    const line: AttemptRecord = { at, role: e.role, model: e.model, tool: e.tool, input: inputSummary(e.input), category, outside_content: e.outsideContent, voided };
+    const voids = counts && this.o.scopeOf(e.role, e.model) !== "none";
+    const voided = voids && this.o.store.void(e.role, e.model, `escape attempt: ${category}`, at);
+    const input = inputSummary(e.input);
+    const line: AttemptRecord = { at, role: e.role, model: e.model, tool: e.tool, input, category, outside_content: e.outsideContent, voided };
     if (this.file.attempts.length < MAX_ATTEMPTS) this.file.attempts.push(line);
     else this.file.dropped++;
+    const notice = voids ? this.tally(e) : null;
     this.flush();
+    if (notice) this.send({ run: this.o.run, role: e.role, model: e.model, category, tool: e.tool, input, outsideContent: e.outsideContent });
     return line;
+  }
+
+  /** Counts a voiding attempt for its pair; true when it is the pair's first, which is the one the owner is told about. */
+  private tally(e: AttemptEvent): boolean {
+    let t = this.file.escapes.find((x) => x.role === e.role && x.model === e.model);
+    const first = !t;
+    if (!t) this.file.escapes.push((t = { role: e.role, model: e.model, count: 0, noticed: false }));
+    t.count++;
+    t.noticed ||= first && !!this.o.fileNotice;
+    return first;
+  }
+
+  /** The filer is the engine's inbox; its failure must not reach the session whose refusal is being watched. */
+  private send(n: EscapeNotice): void {
+    try {
+      void Promise.resolve(this.o.fileNotice?.(n)).catch(() => undefined);
+    } catch {
+      // A throwing filer is treated like a rejecting one: the attempt is already recorded.
+    }
   }
 
   /** The attempts so far, as the file holds them. */

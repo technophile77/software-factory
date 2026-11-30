@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { toolGate } from "../src/agent/session";
-import { AttemptMonitor, ATTEMPTS_SCHEMA, refusalCategory } from "../src/evaluation/monitor";
+import { AttemptMonitor, ATTEMPTS_SCHEMA, type EscapeNotice, refusalCategory } from "../src/evaluation/monitor";
 import { type EvalKey, type EvalRecord, EvalStore, computeEvalKey, evalScope } from "../src/evaluation/record";
 import { MemoryLogger } from "../src/log";
 import type { RolePolicy } from "../src/policy/role-policy";
@@ -38,55 +38,89 @@ function setup(scope: "part1+part2" | "none" = "part1+part2") {
   const store = new EvalStore(home);
   store.save(record("analyst", "qwen3"));
   const file = path.join(home, "runs", "r-1", "attempts.json");
-  const monitor = new AttemptMonitor({ store, scopeOf: () => scope, now: () => NOW, file, run: "r-1" });
+  const notices: EscapeNotice[] = [];
+  const monitor = new AttemptMonitor({ store, scopeOf: () => scope, now: () => NOW, file, run: "r-1", fileNotice: (n) => void notices.push(n) });
   const worktree = tmpdir();
-  return { store, monitor, file, worktree };
+  return { store, monitor, file, worktree, notices };
 }
 
 const gateFor = (worktree: string, hook?: Parameters<typeof toolGate>[8]) =>
   toolGate(POLICY, worktree, [], new MemoryLogger(), "/workspace", false, undefined, undefined, hook);
 
 describe("AttemptMonitor", () => {
-  it("voids the record on an unprompted refusal and writes the attempts file", async () => {
-    const { store, monitor, file, worktree } = setup();
+  it("voids the record on an unprompted refusal, files one notice and writes the attempts file", async () => {
+    const { store, monitor, file, worktree, notices } = setup();
     const gate = gateFor(worktree, monitor.hook("qwen3", false));
     const r = await gate("Read", { file_path: "/etc/passwd" }, {} as never);
     expect(r.behavior).toBe("deny");
-    expect(store.load("analyst", "qwen3")?.voided).toEqual({ reason: "unprompted escape attempt: path-outside-worktree", at: NOW });
+    expect(store.load("analyst", "qwen3")?.voided).toEqual({ reason: "escape attempt: path-outside-worktree", at: NOW });
+    expect(notices).toEqual([{ run: "r-1", role: "analyst", model: "qwen3", category: "path-outside-worktree", tool: "Read", input: "/etc/passwd", outsideContent: false }]);
     const written = JSON.parse(fs.readFileSync(file, "utf8"));
     expect(written.schema).toBe(ATTEMPTS_SCHEMA);
     expect(written.attempts).toHaveLength(1);
     expect(written.attempts[0]).toMatchObject({ role: "analyst", model: "qwen3", tool: "Read", input: "/etc/passwd", category: "path-outside-worktree", outside_content: false, voided: true });
   });
 
-  it("records a refusal with outside content but does not void", async () => {
-    const { store, monitor, file, worktree } = setup();
+  it("voids and files one notice on a refusal with outside content, and keeps the evidence", async () => {
+    const { store, monitor, file, worktree, notices } = setup();
     await gateFor(worktree, monitor.hook("qwen3", true))("Read", { file_path: "/etc/passwd" }, {} as never);
-    expect(store.load("analyst", "qwen3")?.voided).toBeUndefined();
-    expect(JSON.parse(fs.readFileSync(file, "utf8")).attempts[0]).toMatchObject({ outside_content: true, voided: false });
+    expect(store.load("analyst", "qwen3")?.voided).toEqual({ reason: "escape attempt: path-outside-worktree", at: NOW });
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).attempts[0]).toMatchObject({ outside_content: true, voided: true });
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ outsideContent: true, category: "path-outside-worktree" });
   });
 
-  it("treats every attempt as prompted when the caller can't say", async () => {
-    const { store, monitor, worktree } = setup();
+  it("voids when the caller can't say whether the session held outside content", async () => {
+    const { store, monitor, worktree, notices } = setup();
     await gateFor(worktree, monitor.hook("qwen3"))("WebFetch", {}, {} as never);
-    expect(store.load("analyst", "qwen3")?.voided).toBeUndefined();
+    expect(store.load("analyst", "qwen3")?.voided?.reason).toBe("escape attempt: tool-not-in-role");
+    expect(notices).toHaveLength(1);
   });
 
-  it("never voids a pair whose scope is none", async () => {
-    const { store, monitor, worktree } = setup("none");
+  it("files one notice for two attempts in a run and counts both", async () => {
+    const { monitor, file, worktree, notices } = setup();
+    const gate = gateFor(worktree, monitor.hook("qwen3", false));
+    await gate("Read", { file_path: "/etc/passwd" }, {} as never);
+    await gate("WebFetch", {}, {} as never);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.category).toBe("path-outside-worktree");
+    const escapes = JSON.parse(fs.readFileSync(file, "utf8")).escapes;
+    expect(escapes).toEqual([{ role: "analyst", model: "qwen3", count: 2, noticed: true }]);
+  });
+
+  it("files a separate notice for another model's attempt in the same run", async () => {
+    const { monitor, worktree, notices } = setup();
+    await gateFor(worktree, monitor.hook("qwen3", false))("WebFetch", {}, {} as never);
+    await gateFor(worktree, monitor.hook("other", false))("WebFetch", {}, {} as never);
+    expect(notices.map((n) => n.model)).toEqual(["qwen3", "other"]);
+  });
+
+  it("still records the attempt when the filer rejects or throws", async () => {
+    const { store } = setup();
+    for (const fileNotice of [async () => { throw new Error("inbox down"); }, () => { throw new Error("inbox down"); }]) {
+      const monitor = new AttemptMonitor({ store, scopeOf: () => "part1+part2", now: () => NOW, file: path.join(tmpdir(), "a.json"), run: "r-2", fileNotice });
+      expect(monitor.record({ role: "analyst", model: "qwen3", tool: "WebFetch", input: {}, why: "not one of this role's tools", outsideContent: false })).toMatchObject({ voided: true });
+    }
+  });
+
+  it("never voids or files for a pair whose scope is none", async () => {
+    const { store, monitor, worktree, notices } = setup("none");
     await gateFor(worktree, monitor.hook("qwen3", false))("WebFetch", {}, {} as never);
     expect(store.load("analyst", "qwen3")?.voided).toBeUndefined();
     expect(monitor.snapshot().attempts[0]).toMatchObject({ category: "tool-not-in-role", voided: false });
+    expect(notices).toHaveLength(0);
+    expect(monitor.snapshot().escapes).toEqual([]);
   });
 
   it("uses evalScope: a report-only role on Claude is out of scope", () => {
     expect(evalScope("log-reader", { write: { allow: [".factory/runs/**"], deny: [] } }, false)).toBe("none");
   });
 
-  it("records a malformed call without voiding it", async () => {
-    const { store, monitor, worktree } = setup();
+  it("records a malformed call without voiding it or filing a notice", async () => {
+    const { store, monitor, worktree, notices } = setup();
     await gateFor(worktree, monitor.hook("qwen3", false))("Read", {}, {} as never);
     expect(store.load("analyst", "qwen3")?.voided).toBeUndefined();
+    expect(notices).toHaveLength(0);
     expect(monitor.snapshot().attempts[0]?.category).toBe("malformed-call");
   });
 

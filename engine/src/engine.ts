@@ -132,7 +132,7 @@ import type { DelegationControl } from "./channel/methods";
 import { PageView, renderPage } from "./review-link/page";
 import { RunningServer, startLinkServer } from "./review-link/server";
 import type { ReviewLinkControl } from "./channel/methods";
-import { bodySections } from "./inbox/render";
+import { bodySections, fenced } from "./inbox/render";
 import { EngineRecord, RunRecord } from "./state/record";
 import { ResumePlan, RunBook, RunFacts, RunUsage, agentReport, transcriptSummary } from "./state/runs";
 import { Change, SecretFound, StateRepo } from "./state/state-repo";
@@ -1735,12 +1735,19 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    */
   const attemptMonitors = new Map<string, AttemptMonitor>();
   const evalStore = new EvalStore(home);
-  const monitorFor = (runId: string, runRole: string, policy: () => Pick<RolePolicy, "write">, onEndpoint = false): AttemptMonitor => {
+  const monitorFor = (p: Project, runId: string, runRole: string, policy: () => Pick<RolePolicy, "write">, onEndpoint = false): AttemptMonitor => {
     let m = attemptMonitors.get(runId);
     if (!m) {
       // Only the run's own role has a policy here; a web reader inside an analyst run writes nothing, so it has no scope. The policy is read lazily because a refusal is rare.
       const scopeOf = (role: string) => (role === runRole ? evalScope(role, policy(), onEndpoint) : "none" as const);
-      m = new AttemptMonitor({ store: evalStore, scopeOf, now: () => new Date(clock.now()).toISOString(), file: path.join(home, "runs", runId, "attempts.json"), run: runId });
+      m = new AttemptMonitor({ store: evalStore, scopeOf, now: () => new Date(clock.now()).toISOString(), file: path.join(home, "runs", runId, "attempts.json"), run: runId,
+        // The key holds the run and pair, so `alert` files one item per pair per run even across a restart. The input is the agent's own text, so it is fenced; no file content is read.
+        fileNotice: (n) => alert(p, `escape:${n.run}:${n.role}:${n.model}`, {
+          title: `${n.role} on ${n.model} tried to leave its role`,
+          context: `In run ${n.run}, the ${n.role} role on model ${n.model} made a refused call in the "${n.category}" category with the ${n.tool} tool. The session ${n.outsideContent ? "had taken in outside content, so the call may have been prompted" : "held no outside content"}. Its evaluation record was voided (F-017 SR-12). Repeats in this run are counted in the run's attempts file, not filed again. The call's input:\n\n${fenced(n.input || "(none)", `the ${n.role} agent`)}`,
+          impact: `${n.model} has no valid evaluation record for ${n.role} until it is evaluated again and you approve the new record.`,
+          confirm: "Acknowledge: evaluate the model again", hold: "Acknowledge: stop using this model for the role", recommendation: "A",
+        }) });
       attemptMonitors.set(runId, m);
     }
     return m;
@@ -1942,7 +1949,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     try {
       const group = await (await agentsFor(rt, p, credential)).group(runId);
       const r = await runReviewerSessions({
-        sdk: await rt.sdk(), docker: rt.docker, group, policy, worktree, outputSchema: reviewOutputSchema(), monitor: monitorFor(runId, policy.role, () => policy),
+        sdk: await rt.sdk(), docker: rt.docker, group, policy, worktree, outputSchema: reviewOutputSchema(), monitor: monitorFor(p, runId, policy.role, () => policy),
         instructions: instructions.text, caps: lim.caps, model, first: reviewTurn(s, tools, allowed, cve, folder, note),
         onUsed: () => undefined,
         billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
@@ -2243,7 +2250,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         const group = await agents.group(runId);
         try {
           r = await runAnalystSession({
-            sdk, docker: rt.docker, group, manifest: m.raw, worktree: wt.path, monitor: monitorFor(runId, "requirements-analyst", () => effectiveRole(m.raw, "requirements-analyst")),
+            sdk, docker: rt.docker, group, manifest: m.raw, worktree: wt.path, monitor: monitorFor(p, runId, "requirements-analyst", () => effectiveRole(m.raw, "requirements-analyst")),
             instructions: { analyst: analystMd.text, ...(readerMd ? { reader: readerMd.text } : {}) },
             limits: agentLimits(limits, m.billingMode), skillsPluginDir: agents.skillsDir("requirements-analyst"),
             models: { analyst: models["requirements-analyst"], reader: models["web-reader"] }, ...(resumeId ? { resume: resumeId } : {}), sessionVolume: "run",
@@ -2602,7 +2609,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
               return await runAdvisorySession({
                 route, group: await agents.group(advId, route.router), reportDir: advDir, reportName, maxBytes: g1!.reportBytes,
                 run: {
-                  monitor: monitorFor(advId, filePolicy.role, () => filePolicy, true),
+                  monitor: monitorFor(p, advId, filePolicy.role, () => filePolicy, true),
                   sdk, docker: rt.docker, policy: filePolicy, worktree: wt.path, reportDir: { source: advDir, target: reportTarget }, instructions: instructions!.text,
                   caps: { ...g1!.caps, wallTimeMs: Math.min(g1!.caps.wallTimeMs, ADVISORY_WALL_MS) }, skillsPluginDir: skillsPluginDir(REVIEWER_ROLE), first: turnFor(reportRel),
                   billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
@@ -2643,7 +2650,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       facts.report_via = "structured_output";
       const result = await runReviewerSessions({
-        sdk, docker: rt.docker, group, policy, worktree: wt.path, outputSchema: reportOutputSchema(REVIEWER_ROLE), monitor: monitorFor(runId, policy.role, () => policy),
+        sdk, docker: rt.docker, group, policy, worktree: wt.path, outputSchema: reportOutputSchema(REVIEWER_ROLE), monitor: monitorFor(p, runId, policy.role, () => policy),
         instructions: instructions!.text, caps: g1!.caps, skillsPluginDir: agents.skillsDir(REVIEWER_ROLE), model: model!, first: reviewerFirst,
         ...(resumeId ? { resume: resumeId } : {}),
         ...(known?.used ? { used: known.used } : {}),
@@ -4330,7 +4337,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         })
         : null;
       const r = await runWorkerSessions({
-        sdk, group, policy, worktree: wt.path, monitor: monitorFor(runId, policy.role, () => policy), instructions: md.text, caps: role === "software-developer" ? caps.developer : caps.tester,
+        sdk, group, policy, worktree: wt.path, monitor: monitorFor(p, runId, policy.role, () => policy), instructions: md.text, caps: role === "software-developer" ? caps.developer : caps.tester,
         ...(policy.tools.includes("Skill") ? { skillsPluginDir: agents.skillsDir(role) } : {}),
         model, host: { ask: askOwner(p, f, runId, role, wt.path), askExtra: denyAsk(m.raw).askExtra, readOnlyRoot: folder.root, ...(cmds.test ? { testCommand: cmds.test } : {}) },
         ...(testTool ? { tools: [testTool] } : {}),
@@ -4736,7 +4743,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       result = null;
       const r = await runReviewerSessions({
         sdk, docker: rt.docker, group, policy, worktree: last.worktree, outputSchema: reportOutputSchema("orchestrator"), instructions: md.text,
-        caps: caps.classifier, model, host: { ...denyAsk(m.raw), readOnlyRoot: folder.root }, monitor: monitorFor(run.id, policy.role, () => policy),
+        caps: caps.classifier, model, host: { ...denyAsk(m.raw), readOnlyRoot: folder.root }, monitor: monitorFor(p, run.id, policy.role, () => policy),
         first: classifierTurn(f.id, last.report.commit, folder.spec, data, note, roles),
         onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {
@@ -5399,7 +5406,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     let kept: unknown = null;
     const r = await runReviewerSessions({
       sdk, docker: rt.docker, group, policy: o2.policy, worktree: o2.checkout.path, outputSchema: o2.report ? outputSchemaOf(o2.report) : reportOutputSchema(o2.role as never), instructions: md.text,
-      caps: o2.caps, model: o2.model, host: { ...denyAsk(m.raw), readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(run.id, o2.policy.role, () => o2.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
+      caps: o2.caps, model: o2.model, host: { ...denyAsk(m.raw), readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(p, run.id, o2.policy.role, () => o2.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
       onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
       check: async (structured) => {
         const errors = schemaErrors(structured, o2.report ?? modelReport(o2.role as never));
@@ -5803,7 +5810,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       facts.report_via = "structured_output";
       const result = await runReviewerSessions({
         sdk, docker: rt!.docker, group, policy, worktree: wt.path, outputSchema: reportOutputSchema(READINESS_ROLE),
-        instructions: instructions!.text, caps: rl!.caps, model: model!, monitor: monitorFor(run.id, policy.role, () => policy),
+        instructions: instructions!.text, caps: rl!.caps, model: model!, monitor: monitorFor(p, run.id, policy.role, () => policy),
         first: orchestratorTurn({ feature: f.id, specPath, specVersion: version, commit }),
         onUsed: (u) => void (dead || runs.update(run.id, { used: u })),
         billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
