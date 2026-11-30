@@ -108,6 +108,15 @@ describe("F-026 requests and templates (FR-1 to FR-3)", () => {
     expect(buildTurn("software-developer", facts)).not.toContain("`ci_jobs`");
     expect(CI_JOBS_HOW).toMatch(/can't write `.github\/`/);
   });
+
+  it("FR-13 to FR-15: the test engineer is told about services with the catalog's values, env, measure and a boolean schedule", () => {
+    expect(CI_JOBS_HOW).toContain("`services`");
+    expect(CI_JOBS_HOW).toContain("`mysql-8` starts mysql:8.4.11");
+    expect(CI_JOBS_HOW).toContain("FACTORY_MYSQL_HOST=127.0.0.1");
+    expect(CI_JOBS_HOW).toContain("`env`");
+    expect(CI_JOBS_HOW).toContain("`measure`");
+    expect(CI_JOBS_HOW).toMatch(/`schedule` \(true or false, never a string/);
+  });
 });
 
 describe("F-026 rendered workflows (FR-4, SR-1, SR-7, AC-4)", () => {
