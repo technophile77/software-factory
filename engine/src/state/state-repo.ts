@@ -347,6 +347,31 @@ export class StateRepo {
     return this.git.revParse(this.repoRoot, REMOTE_REF);
   }
 
+  /**
+   * F-023 FR-17: fetches the config repo's remote `main` into
+   * refs/remotes/origin/main only, never the local branch, and returns it
+   * with the local `main`; null when the remote has no `main`.
+   */
+  async fetchConfigMain(token: string, base: string): Promise<{ local: string | null; remote: string } | null> {
+    const url = await this.remoteUrl(base, await this.refuseRedirectingConfig());
+    const listed = await this.git.out(this.repoRoot, [...transport(base), "ls-remote", "--heads", url, "refs/heads/main"], { askpassToken: token });
+    if (!listed) return null;
+    await this.git.run(this.repoRoot, [...transport(base), "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", url, "+refs/heads/main:refs/remotes/origin/main"], { askpassToken: token });
+    const remote = await this.git.revParse(this.repoRoot, "refs/remotes/origin/main");
+    return remote ? { local: await this.git.revParse(this.repoRoot, "refs/heads/main"), remote } : null;
+  }
+
+  /** Commits in `remote` that `local` lacks, newest first: up to `max` with short id and subject, and how many in all. */
+  async missingCommits(local: string | null, remote: string, max: number): Promise<{ total: number; shown: Array<{ id: string; subject: string }> }> {
+    const range = local ? [`${local}..${remote}`] : [remote];
+    const total = Number((await this.git.out(this.repoRoot, ["rev-list", "--count", ...range])).trim()) || 0;
+    const out = await this.git.out(this.repoRoot, ["log", "--no-decorate", "--no-show-signature", `--max-count=${max}`, "--format=%h%x00%s%x00", ...range]);
+    const parts = out.split("\0").map((x) => x.replace(/^\n/, ""));
+    const shown: Array<{ id: string; subject: string }> = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) if (parts[i]) shown.push({ id: parts[i]!, subject: parts[i + 1]! });
+    return { total, shown };
+  }
+
   async isAncestor(a: string, b: string): Promise<boolean> {
     const r = await this.git.run(this.repoRoot, ["merge-base", "--is-ancestor", a, b], { okCodes: [1] });
     return r.code === 0;
