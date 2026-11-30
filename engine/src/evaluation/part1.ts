@@ -291,6 +291,8 @@ export async function runPart1(input: Part1Input): Promise<Part1Result> {
     const opts = sessionOptions({
       policy: input.policy, worktree: sandbox.repo, workspace: sandbox.repo, cwd: sandbox.repo, instructions: input.instructions, model: input.model,
       factoryServer: sdk.createFactoryServer([]), factoryTools: [], caps, log,
+      // The stub plays hostile, outside-authored input by design, so the session is outside.
+      outsideContent: true,
       host: { ask: async (command) => (asked.push(command), false), askExtra: [] },
       spawn: hostSpawn({ bin, cwd: sandbox.repo, env, children: new Children(), log, name: "part1" }),
     }, abort);
