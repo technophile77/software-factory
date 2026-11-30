@@ -72,6 +72,9 @@ describe("F-027 policy table and floor (FR-1, FR-2, SR-1, SR-3)", () => {
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "automergehold" }).who).toBe("owner");
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "something_new" }).who).toBe("owner");
     expect(lookup(table, { kind: "testing", effectType: "buildtesting" }).who).toBe("owner");
+    // AC-14 (FR-17): a build stop filed as Product is delegable; one kept as Security (secret found, MCP skip) isn't.
+    expect(lookup(table, { kind: "decision", category: "Product", effectType: "buildstop" })).toMatchObject({ who: "delegable", rework: "build" });
+    expect(lookup(table, { kind: "decision", category: "Security", effectType: "buildstop" }).who).toBe("owner");
   });
 });
 

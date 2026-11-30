@@ -3,7 +3,7 @@
 - **Id:** F-027
 - **Status:** Approved (v10, owner sign-off 2026-11-29 03:36Z, decision card)
 - **Requested by / date:** Owner, 2026-11-28
-- **Spec version:** 10
+- **Spec version:** 11
 
 ## 1. Objective and business purpose
 Let the factory keep working while the owner is away. The orchestrator makes
@@ -45,6 +45,7 @@ confirmation, then starts the rework.
 | FR-14 | **Pause (owner, 2026-11-28 23:44Z, interview card).** The console has a command and a key that pause delegation for a project at once, and resume it. While paused, every decision goes to the owner as if the setting were `none`; decisions already made stay as reviews. The pause survives an engine restart (kept in the engine folder as JSON), is shown in the console title line, and never changes the manifest. |
 | FR-15 | **Overruled commands become precedents (owner, 2026-11-28 23:46Z: "document that so that the orchestrator will do the same in future").** When the owner overrules a held command the orchestrator allowed, the engine records a precedent in the project's precedent file (FR-16): the command as the gate matched it (program and subcommand, folder paths stripped), the role, the owner's answer, his note if any, and the item id. From then on code denies a held command whose program and subcommand match a precedent, with no model session, and records it as a review naming the precedent; for any other held command the orchestrator is given the precedents and must cite any it relied on. A precedent is removed only by the owner (console command). |
 | FR-16 | **Every overrule is a precedent (owner, 2026-11-28 23:47Z, interview card).** Each overrule, of any delegated decision, adds a precedent to the project's precedent file: the decision source (kind and effect type, or category), the item's question, the orchestrator's option, the owner's option or answer, his note if any, and the item id. Every later orchestrator decision gets the project's precedents with its item and must say in its report which precedents it relied on or why one that looks similar does not apply. Exact held-command matches stay enforced by code (FR-15). |
+| FR-17 | **Build stops (owner, 2026-11-30 03:42Z: "Yes, delegate build stops").** A build stop (effect `buildstop`: an agent run that ended partial, blocked or failed, an invalid Code Review or judge report, or a pull request held for CI-only tests no CI job runs) is filed as a Product decision, not a Security one, and the delegation table marks `buildstop` delegable with rework `build`, so the orchestrator chooses who works next and the owner reviews it. Two stops stay Security and the owner's: one caused by the secrets scan finding a secret in the agent's change, and one that offers running without an MCP server (F-025 SR-12). Breaches (FR-12), merge conflicts in files no agent may change, and pull request refusals are unchanged. Found when mesbot F-005's test engineer reported partial over product bugs and D-0042 waited three days on the owner (the "who works next" call was the same as the delegated D-0043). |
 
 ## 4. Acceptance criteria
 | Id | Given / When / Then | Covers |
@@ -62,6 +63,7 @@ confirmation, then starts the rework.
 | AC-11 | Given the owner presses the pause key, then the next delegable decision goes to the owner, the title line shows the pause, and after an engine restart delegation is still paused until resumed. | FR-14 |
 | AC-12 | Given the owner overrules an allowed `docker push`, then a precedent is recorded and the next `docker push` is refused by code with a review naming the precedent and no model session. | FR-15 |
 | AC-13 | Given any overrule, then a precedent is recorded and the next decide session's input contains it; a report that omits a matching precedent fails its check and the item goes to the owner. | FR-16 |
+| AC-14 | Given a build stop from a partial report, then its item is a Product decision the orchestrator decides with a Review for the owner; given one from a secret found in the change or one offering to skip an MCP server, then it is a Security item for the owner. | FR-17 |
 
 ## 5. Constraints
 - Code, not a model, decides what is delegable and what an overrule redoes
@@ -203,3 +205,4 @@ Add at the end of S9.2:
 | 8 | 2026-11-29 | FR-13 held commands: owner-only list, denied list (incl. similar commands and `gam`), orchestrator decides the rest, each reviewed by the owner afterwards; H-0305, H-0306; SR-4 narrowed | Owner, 2026-11-29 02:25Z to 03:35Z (words and decision cards; `railway` refused 03:35Z) |
 | 9 | 2026-11-29 | Hygiene H-0292 to H-0297, H-0305, H-0306 approved, text in section 10; AC-9 to AC-13 for FR-12 to FR-16; readiness gate passed | Owner, 2026-11-29 03:35Z (decision card) |
 | 10 | 2026-11-29 | Spec signed off | Owner, 2026-11-29 03:36Z (decision card) |
+| 11 | 2026-11-30 | FR-17 and AC-14 added: build stops are Product decisions the orchestrator may make (rework build), except those caused by a secret found or offering to skip an MCP server; `decision-delegation.json` marks `buildstop` delegable. Found in mesbot F-005 (D-0042) | Owner (pending) |

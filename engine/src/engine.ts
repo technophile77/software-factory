@@ -3862,9 +3862,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   ];
 
   /** A failed build step waits on the owner: option A takes the step again (the blocked state's actor). */
-  async function buildStopped(p: Project, f: FeatureInterview, key: string, what: string, why: string, rerun: BuildAction, agentSaid?: string, mcpSkip?: string): Promise<void> {
+  async function buildStopped(p: Project, f: FeatureInterview, key: string, what: string, why: string, rerun: BuildAction, agentSaid?: string, mcpSkip?: string, secretFound = false): Promise<void> {
     await alert(p, `buildstop:${f.id}:${key}`, {
       title: `The ${what} for ${f.id} stopped`, feature: f.id,
+      // F-027 FR-17: who works next is a build call; a secret in the change or skipping an MCP server (F-025 SR-12) stays the owner's.
+      ...(secretFound || mcpSkip ? {} : { category: "Product" as const }),
       context: `The build of ${f.id} stopped at the ${what}: ${why}.${agentSaid ? ` What the ${what} said is in the console's private detail and in its report on factory/state.` : ""}`,
       ...(agentSaid ? { private: [{ name: `What the ${what} said`, text: agentSaid }] } : {}),
       impact: `${f.id} waits in the build until this is decided.`,
@@ -4264,7 +4266,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const spent = fix && !resolving ? { ms: r?.outcome.durationMs ?? 0, stage6: true } : {};
       if (failure) {
         await recordBuild(f, "failed", { run: runId, why: failure, ...spent });
-        await buildStopped(p, f, runId, w.what, failure, resolving ? "resolve" : fix ? (role === "software-developer" ? "to_developer" : "to_test_engineer") : w.rerun, said?.summary ? await scrubPrivate(said.summary.slice(0, 4000)) : undefined);
+        await buildStopped(p, f, runId, w.what, failure, resolving ? "resolve" : fix ? (role === "software-developer" ? "to_developer" : "to_test_engineer") : w.rerun, said?.summary ? await scrubPrivate(said.summary.slice(0, 4000)) : undefined, undefined, r === null);
         return false;
       }
       // The run report joins this map to the results (FR-6); a fix may change it.
@@ -4831,7 +4833,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         context: `${f.id}'s pull request can't be marked ready: ${hold.why} (F-026 FR-9, FR-11).`,
         impact: `${f.id} waits until the test engineer changes its CI job requests or tests.`,
         confirm: "Send it back to the test engineer, with my note", hold: "Keep the feature stopped", recommendation: "A",
-        effectData: { action: "to_test_engineer" },
+        effectData: { action: "to_test_engineer" }, category: "Product",
       });
       return "wait";
     }

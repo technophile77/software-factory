@@ -594,6 +594,8 @@ describe("F-015 FR-21: no answer leaves a build at a dead end", () => {
     const stop = () => items(w).find((i) => i.record.effect?.type === "buildstop");
     await pollUntil(w, "the stop item's issue", () => stop()?.record.issue !== undefined);
     expect(stop()!.record.options.map((o: { label: string }) => o.label)).toEqual(["Run the developer again", "Keep the feature stopped", "Send it to the developer", "Send it to the test engineer"]);
+    // F-027 FR-17: a partial report's stop is a Product decision, not a Security one.
+    expect(stop()!.record.category).toBe("Product");
 
     gh.say(stop()!.record.issue, "/changes Add the helper module src/csv.js.");
     const next = () => items(w).filter((i) => i.record.effect?.type === "whatnext");
@@ -629,7 +631,8 @@ describe("F-015 FR-21: no answer leaves a build at a dead end", () => {
     await until("the stop", () => e.feature("acme", feature)?.state.build.actions.includes("failed") ?? false, 30_000);
     const stop = () => items(w).find((i) => i.record.effect?.type === "buildstop");
     await pollUntil(w, "the stop item's issue", () => stop()?.record.issue !== undefined);
-    await act(w, gh, stop()!.record.issue, "choose:B");
+    // A Product item (F-027 FR-17) takes its answer without the Security confirm step.
+    await act(w, gh, stop()!.record.issue, "choose:B", false);
     await pollUntil(w, "the answer acted on", () => effects(w, stop()!.id).length > 0);
     await twoPolls(w);
     expect(items(w).filter((i) => i.record.effect?.type === "whatnext")).toHaveLength(0);
@@ -835,7 +838,7 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
     expect(item.record).toMatchObject({ status: "decided", decided_by: "orchestrator", blocking: false, category: "Product" });
     const actions = item.record.history.map((h: { action: string }) => h.action);
     expect(actions).toEqual(expect.arrayContaining(["delegated", "decided", "effect_done"]));
-    expect(item.record.history.find((h: { action: string }) => h.action === "delegated")).toMatchObject({ policy_version: 1 });
+    expect(item.record.history.find((h: { action: string }) => h.action === "delegated")).toMatchObject({ policy_version: 2 });
     const decided = item.record.history.find((h: { action: string }) => h.action === "decided");
     expect(decided).toMatchObject({ by: "engine", option: "C", report_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(item.record.history.some((h: { by: string }) => h.by === "owner")).toBe(false);
