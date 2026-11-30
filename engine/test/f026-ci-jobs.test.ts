@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import catalogDoc from "../src/ci/catalog.json";
 import * as path from "node:path";
 import YAML from "yaml";
 import { describe, expect, it } from "vitest";
@@ -54,7 +55,9 @@ describe("F-026 requests and templates (FR-1 to FR-3)", () => {
     const job = (YAML.parse(out.content) as { jobs: Record<string, { services: Record<string, { image: string; ports: string[]; options: string; env: Record<string, string> }>; env: Record<string, string> }> }).jobs["factory-integration"]!;
     expect(job.services.mysql8!.image).toMatch(/^mysql:8\.4\.\d+@sha256:[0-9a-f]{64}$/);
     expect(job.services.mysql8!.ports).toEqual(["3306:3306"]);
-    expect(job.services.mysql8!.options).toMatch(/^--health-cmd 'mysqladmin ping/);
+    expect(job.services.mysql8!.options).toMatch(/^--health-cmd "mysqladmin ping [^"]*" --health-interval/);
+    // Every service's health command fits inside the double quotes the runner honours.
+    for (const v of Object.values(catalogDoc.services)) if (typeof v === "object") expect((v as { health: string }).health).not.toContain('"');
     expect(job.env).toMatchObject({ FACTORY_MYSQL_HOST: "127.0.0.1", FACTORY_MYSQL_PORT: "3306", FACTORY_MYSQL_DATABASE: "factory_test", MESBOT_TEST_MYSQL_HOST: "127.0.0.1" });
     expect(parseRequest({ ...contract, params: { ...contract.params, services: ["postgres-16"] } })).toMatchObject({ ok: false });
     expect(parseRequest({ ...contract, params: { ...contract.params, services: ["mysql-8", "mysql-8"] } })).toMatchObject({ ok: false });
