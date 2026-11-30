@@ -625,7 +625,9 @@ for long-lived clients; a per-call client uses `interview.next` with `wait_s`.
   (H-0264; owner, 2026-11-19, decision card); v2.11 approved
   (F-015 FR-20; owner, 2026-11-20, decision card and in thread); v2.12
   approved (F-015 v26 FR-25, test runs go through `run_tests`; owner, 2026-11-21, decision card);
-  v2.13 approved (F-025 H-0271; owner, 2026-11-21, decision card); v2.15
+  v2.13 approved (F-025 H-0271; owner, 2026-11-21, decision card); v2.14
+  approved (shell file edits refused at once, PR #182; owner, 2026-11-27,
+  decision card, and in thread 2026-11-30); v2.15
   approved (F-027 H-0294 SR-6 and H-0305; owner, 2026-11-29 03:35Z, decision
   card; numbered v2.15 because the engine's shell-edit refusal already names v2.14)
 - Owner decision: follows ADR 0004; v2.0 and v2.1 by the owner, 2026-11-10
@@ -677,7 +679,12 @@ for long-lived clients; a per-call client uses `interview.next` with `wait_s`.
   when `mcp.allow` covers it and the tool's description hash matches the
   record; every other `mcp__` name except the engine's `factory` server is
   denied. An allowed tool the record marks `acts` runs without asking
-  (ADR 0036) and each call is logged.
+  (ADR 0036) and each call is logged. v2.14 is a tightening: for a role
+  whose `tools` include `Edit` or `Write`, the gate refuses at once, without
+  asking the owner, a `Bash` or `Monitor` command that changes files through
+  the shell (a heredoc, `sed -i`, `perl -i`), and its refusal names Edit and
+  Write. The ask rule used to hold such commands for the owner. No manifest
+  changes.
 
 **Location:** the `policy:` key of the project manifest (change-controlled),
 with optional per-repo overrides under `repos[].policy`. Effective policy
@@ -690,7 +697,9 @@ v2.5 the engine tool `fetch_page`, and from v2.11 `Monitor` and `TaskStop`,
 which watch and stop a command run in the background; `Monitor` runs a
 command, so the rules for `Bash` commands apply to it; from v2.12 the
 gate refuses a developer's or test engineer's `Bash` or `Monitor` command
-that runs tests, which go through `run_tests`, Build tools v1.0), `read`,
+that runs tests, which go through `run_tests`, Build tools v1.0, and from
+v2.14 any role's command that changes files through the shell when the role
+has `Edit` or `Write`), `read`,
 `write`, `commands` (programs `Bash` may run) and `network`. Every role must
 list at least one tool. Every role with a file tool (`Read`, `Grep`, `Glob`,
 `Edit`, `Write`, `Bash`, `Skill`) must list at least one read glob. Every role
