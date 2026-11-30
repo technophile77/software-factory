@@ -921,3 +921,66 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
     expect(spec.match(/Security and Testability Review #1; /g)).toHaveLength(1);
   }, 150_000);
 });
+
+describe("F-027: items filed before a change in who decides", () => {
+  it("FR-17, section 6: a build stop filed as Security before FR-17 goes to the orchestrator after a restart", async () => {
+    const { w, d, gh, id } = await signedOff((yaml) => yaml.replace("    url: https://github.com/example-org/acme-web\n", "    url: https://github.com/example-org/acme-web\n    maturity: rapid-prototype\n"));
+    const feature = id.value;
+    const blocked = async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      const turn = (await sc.next())!;
+      yield {
+        type: "result", subtype: "success", session_id: `dev-${n}`, num_turns: 2,
+        structured_output: { schema: "agent-report/1.0", role: "software-developer", feature, stage: "build_and_test_prep", commit: turnFact(turn, /commit "([0-9a-f]{40})"/), outcome: "blocked", summary: "Blocked.", body: { files_changed: [], spec_deviations: [], not_done: ["everything"], docs_updated: [] } },
+      } as SdkMessage;
+    };
+    const first = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {}, developer: blocked, tester: async function* () {} });
+    const one = await boot(w, onPc(d, first.sdk), { issues: () => gh });
+    await until("the stop", () => one.e.feature("acme", feature)?.state.build.actions.includes("failed") ?? false, 30_000);
+    const stop = () => items(w).find((i) => i.record.effect?.type === "buildstop")!;
+    await pollUntil(w, "the stop item's issue", () => stop()?.record.issue !== undefined);
+    await one.e.stop();
+
+    // As an engine before FR-17 filed it: in the Security category. Delegation is turned on afterwards.
+    const wt = path.join(w.config, ".factory");
+    const file = path.join(wt, "inbox", `${stop().id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), category: "Security" }, null, 2) + "\n");
+    // And a held command whose run ended with that engine.
+    const stopId = stop().id;
+    const askId = `D-${String(Number(stopId.slice(2)) + 1).padStart(4, "0")}`;
+    const rec = JSON.parse(fs.readFileSync(file, "utf8"));
+    delete rec.issue;
+    fs.writeFileSync(path.join(wt, "inbox", `${askId}.json`), JSON.stringify({
+      ...rec, id: askId, title: `${feature}: the developer asks to run gh`, category: "Security",
+      effect: { type: "ask", feature, run: "R-gone", held: "owner", role: "software-developer", program: "gh" },
+    }, null, 2) + "\n");
+    git(wt, "add", "-A");
+    git(wt, "commit", "-qm", "a stop filed before FR-17, and an ask");
+    expect(stop().record.category).toBe("Security");
+    const yaml = path.join(w.config, "factory-project.yaml");
+    fs.writeFileSync(yaml, fs.readFileSync(yaml, "utf8").replace(/(\n    mode: \w+\n)/, "$1  delegate_decisions_up_to: rapid-prototype\n"));
+    git(w.config, "commit", "-qam", "delegation on");
+
+    const decide = async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      const turn = (await sc.next())!;
+      yield {
+        type: "result", subtype: "success", session_id: `orchestrator-${n}`, num_turns: 2,
+        structured_output: {
+          schema: "agent-report/1.0", role: "orchestrator", feature, stage: "decide", commit: turnFact(turn, /commit "([0-9a-f]{40})"/), outcome: "complete", summary: "Keep it stopped.",
+          body: {
+            gate: "decide", choice: "B", reasons: [{ text: "The developer asked a question the spec answers; it waits.", source: "spec section 4" }],
+            agrees_with_recommendation: false, disagreement: "Running it again would block the same way.", precedents: [],
+            flags: { credentials: false, auth_or_permissions: false, network_access: false, new_dependency: false, personal_data: false, outside_action: false, irreversible: false },
+          },
+        },
+      } as SdkMessage;
+    };
+    const second = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {}, developer: blocked, tester: async function* () {}, orchestrator: decide });
+    await boot(w, onPc(d, second.sdk), { issues: () => gh });
+    await pollUntil(w, "the orchestrator's choice", () => stop().record.decided_by === "orchestrator", 30);
+    expect(stop().record).toMatchObject({ category: "Product", decided_by: "orchestrator" });
+    expect(second.count.orchestrator).toBe(1);
+    const ask = items(w).find((i) => i.id === askId)!;
+    expect(ask.record.status).not.toBe("open");
+    expect(ask.record.history.some((h: { by: string }) => h.by === "owner")).toBe(false);
+  }, 150_000);
+});

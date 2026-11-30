@@ -3,7 +3,7 @@
 - **Id:** F-027
 - **Status:** Approved (v10, owner sign-off 2026-11-29 03:36Z, decision card)
 - **Requested by / date:** Owner, 2026-11-28
-- **Spec version:** 13
+- **Spec version:** 14
 
 ## 1. Objective and business purpose
 Let the factory keep working while the owner is away. The orchestrator makes
@@ -78,6 +78,7 @@ confirmation, then starts the rework.
 - An overrule of a decision in a feature that was cancelled: recorded, no
   rework.
 - The engine restarts mid-decision: the decision restarts from the item.
+- An item filed before a change in who decides (owner, 2026-11-30: "whether the ask was before the change shouldn't matter"): when the engine starts, each open item the owner hasn't answered is routed under today's table and lists. A build stop filed as Security before FR-17 moves to Product unless it records a secret found or an MCP skip, and a held command whose run has ended is withdrawn, which denies it.
 
 ## 7. Dependencies
 F-011 (one inbox), F-015 (engine build, FR-18 pattern), F-018 (interview),
@@ -208,3 +209,4 @@ Add at the end of S9.2:
 | 11 | 2026-11-30 | FR-17 and AC-14 added: build stops are Product decisions the orchestrator may make (rework build), except those caused by a secret found or offering to skip an MCP server; `decision-delegation.json` marks `buildstop` delegable. Found in mesbot F-005 (D-0042) | Owner (approved as drafted on a card, 2026-11-30 03:54Z) |
 | 12 | 2026-11-30 | FR-13, AC-10 and the proposed contract text: the whole owner-only list (`gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi`) moves to the denied list, so an agent's use of them is refused at once with no item; only a command the engine can't split still goes to the owner | Owner (decision card "Refuse gh outright", and in words 2026-11-30 04:03Z and 04:07Z) |
 | 13 | 2026-11-30 | FR-13, AC-10 and the proposed contract text: a command the engine can't split into words is denied too, with a hint to use the file tools; no held command reaches the owner now | Owner (decision card "Refuse them too", 2026-11-30 04:38Z) |
+| 14 | 2026-11-30 | Section 6: open items filed before a change in who decides are routed under today's rules when the engine starts; older build stops move to Product, and held commands whose run ended are withdrawn | Owner, in words 2026-11-30 06:10Z |
