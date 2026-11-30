@@ -225,10 +225,10 @@ describe("background commands for build agents (FR-20, Role policy v2.11) and th
     const host: HostGate = { ask: async (c) => (asked.push(c), false), askExtra: [] };
     const gate = toolGate(policy("software-developer", ["Bash", "Monitor", "TaskStop"]), wt, [], new MemoryLogger(), wt, false, host);
     expect((await gate("Monitor", { description: "tests", timeout_ms: 60_000, command: "npm test" }, sig)).behavior).toBe("allow");
-    expect((await gate("Monitor", { description: "ssh", timeout_ms: 60_000, command: "ssh host uptime" }, sig)).behavior).toBe("deny");
+    expect((await gate("Monitor", { description: "docker", timeout_ms: 60_000, command: "docker build ." }, sig)).behavior).toBe("deny");
     // F-027 H-0305: git push is refused outright, without asking anyone.
     expect((await gate("Monitor", { description: "push", timeout_ms: 60_000, command: "git push origin x" }, sig)).behavior).toBe("deny");
-    expect(asked).toEqual(["ssh host uptime"]);
+    expect(asked).toEqual(["docker build ."]);
     expect((await gate("Monitor", { description: "ws", timeout_ms: 60_000, ws: { url: "wss://x" } }, sig)).behavior).toBe("deny");
     expect((await gate("TaskStop", { task_id: "b1" }, sig)).behavior).toBe("allow");
     const plain = toolGate(policy("software-developer", ["Bash"]), wt, [], new MemoryLogger(), wt, false, host);
