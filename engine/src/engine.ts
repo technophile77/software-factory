@@ -258,6 +258,8 @@ interface Project extends ProjectStatus {
   poller: Promise<void> | null;
   /** Taken down, or its lease lost: nothing more is pushed or filed for it. */
   gone: boolean;
+  /** F-023 FR-17: when a failed config fetch was last logged, so it's logged at most once an hour. */
+  configFetchWarnedAt?: number;
   /** F-023 FR-7 (g): when this factory last saw its own lease on the remote. */
   leaseCheckedAt: number;
   real: string | null;
@@ -870,6 +872,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     await connectInbox(p, configRepo || undefined);
     await loadFeatures(p);
     await checkRemote(p);
+    await checkConfigBehind(p);
   }
 
   /** OQ-3: a project held for a pins confirm keeps its inbox; the token is looked up under the pinned name, never the changed manifest's. */
@@ -974,6 +977,42 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * Code Review M1, owner decision 2026-11-14): only the engine records answers,
    * from GitHub. Other changes are adopted when they fast-forward.
    */
+  /**
+   * F-023 FR-17: the manifest is read from the local config repo's `main`, so
+   * a change pushed to GitHub only takes effect once someone pulls it. The
+   * engine never pulls (manifest changes are the owner's to apply); it fetches
+   * `origin/main` and files one Notice per remote commit the local `main` lacks.
+   */
+  async function checkConfigBehind(p: Project): Promise<void> {
+    if (!o.push || !p.token || !p.state_repo || !p.inbox || dead) return;
+    let r: Awaited<ReturnType<StateRepo["fetchConfigMain"]>>;
+    try {
+      r = await p.state_repo.fetchConfigMain(p.token, gitBase);
+    } catch (e) {
+      const at = clock.now();
+      if (p.configFetchWarnedAt === undefined || at - p.configFetchWarnedAt >= 3_600_000) {
+        p.configFetchWarnedAt = at;
+        log.warn(`${p.name}: the config repo's main couldn't be fetched from GitHub (${(e as Error).message}); whether it's behind isn't known.`);
+      }
+      return;
+    }
+    if (!r || r.remote === r.local) return;
+    if (r.local && (await p.state_repo.isAncestor(r.remote, r.local))) return;
+    const key = `configbehind:${r.remote}`;
+    if ((await p.inbox.records()).some((x) => x.key === key)) return;
+    const missing = await p.state_repo.missingCommits(r.local, r.remote, 10);
+    const diverged = r.local !== null && !(await p.state_repo.isAncestor(r.local, r.remote));
+    const list = missing.shown.map((c) => `${c.id} ${c.subject}`).join("\n") + (missing.total > missing.shown.length ? `\n…and ${missing.total - missing.shown.length} more` : "");
+    log.warn(`${p.name}: the config repo's main is ${diverged ? "diverged from" : "behind"} GitHub by ${missing.total} commit(s); the engine runs on the local manifest until it's pulled.`);
+    await p.inbox.file({
+      kind: "notice", key, title: `${p.name}: config repo is behind GitHub`, priority: "high", blocking: false, created_by: "engine",
+      sections: { Details: [
+        { engine: `The engine reads ${p.name}'s manifest (role write rules, commands, settings) from the config repo's local main${r.local ? ` at ${r.local.slice(0, 12)}` : ""}, and GitHub's main at ${r.remote.slice(0, 12)} has ${missing.total} commit(s) it lacks${diverged ? "; the local main also has commits GitHub doesn't, so it has diverged" : ""}. Until it's pulled, agents run under the local rules (F-023 FR-17). Fix: ${diverged ? "reconcile the two mains" : "run git pull --ff-only"} in the config repo, then restart the engine. The engine never pulls by itself.` },
+        { outside: list, author: "the config repo's commit subjects on GitHub" },
+      ] },
+    }).catch((e) => log.warn(`${p.name}: the config-behind notice wasn't filed (${(e as Error).message}).`));
+  }
+
   async function checkRemote(p: Project): Promise<void> {
     if (!o.push || !p.token || !p.state_repo || dead) return;
     let remote: string | null;
@@ -6168,6 +6207,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         if (p.state !== "running" || dead) continue;
         p.state_repo?.forgetHead();
         await checkRemote(p);
+        await checkConfigBehind(p);
         await checkLocal(p);
       }
     },
