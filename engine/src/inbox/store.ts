@@ -1087,7 +1087,7 @@ function noteOf(r: InboxRecord, action: ActionId, given: string | undefined): st
   const t = (given ?? "").trim();
   if (action === "changes" || action === "research" || action === "overrule") return t || null;
   if (action.startsWith("overrule:") || action.startsWith("revert:") || action === "detail") return t || undefined;
-  if (action.startsWith("choose:") || (action === "reject" && r.kind === "spec")) return t || undefined;
+  if (action.startsWith("choose:") || action.startsWith("step:") || (action === "reject" && r.kind === "spec")) return t || undefined;
   return undefined;
 }
 

@@ -10,6 +10,9 @@ import type { Item } from "../mcp/items";
 import { CONSOLE_KEY, REVIEW_URL_RE, type Operation } from "../mcp/operations";
 import { clean } from "../mcp/text";
 
+/** An action that sends work to a role: "Send it to the developer", "Send the failures to the test engineer", "Send the spec back to the requirements analyst". */
+const SENDS_TO = /\bsend (?:it|the failures|the spec back) to (the [a-z]+(?: [a-z]+)?)/i;
+
 type Obj = Record<string, unknown>;
 
 export type Runner = (op: Operation, req: Obj) => Promise<Obj>;
@@ -1155,9 +1158,9 @@ export class TerminalInterview {
         this.say("Why? The analyst starts the interview again with your reason. Enter on its own gives no reason.");
         const note = (await this.text()).trim();
         if (note) req.note = note;
-      } else if (c.key.startsWith("choose:") && /\bsend it to (the [a-z ]+)/i.test(actions.find((a) => a.action === c.key)?.label ?? "")) {
-        // F-015 FR-21: the role works from the owner's note when there is one.
-        const role = /\bsend it to (the [a-z]+(?: [a-z]+)?)/i.exec(actions.find((a) => a.action === c.key)!.label)![1]!.replace(/ to$/, "");
+      } else if ((c.key.startsWith("choose:") || c.key.startsWith("step:")) && SENDS_TO.test(actions.find((a) => a.action === c.key)?.label ?? "")) {
+        // F-015 FR-21: the role works from the owner's note when there is one; a Testing item's steps send work on too (FR-35).
+        const role = SENDS_TO.exec(actions.find((a) => a.action === c.key)!.label)![1]!.replace(/ to$/, "");
         this.say(`Add a note for ${role} (press Enter for none):`);
         const note = (await this.text()).trim();
         if (note) req.note = note;
