@@ -187,7 +187,11 @@ jobs:
           digest=$(sed -n 's/^export const LITELLM_PIN: LitellmPin | null = {.* digest: "\(sha256:[0-9a-f]\{64\}\)".*};$/\1/p' engine/src/docker/litellm-image.ts)
           test -n "$digest"
           docker pull "$repo@$digest"
-          docker tag "$repo@$digest" factory-router:ci
+          # Owner decision 2026-11-30: the factory runs a locally patched
+          # LiteLLM (security standard S4.6) because upstream isn't fixing
+          # these CVEs in a timely manner. The patched image is built from the
+          # same Dockerfile the engine builds, and that is what is scanned.
+          docker build --tag factory-router:ci - < engine/docker/litellm-patch.Dockerfile
           echo "pinned=true" >> "$GITHUB_OUTPUT"
       # Same rule as the agent image (a CVE with a fix fails the job), except
       # for an owner risk acceptance under S4.6: F-013 OQ-15 (owner,

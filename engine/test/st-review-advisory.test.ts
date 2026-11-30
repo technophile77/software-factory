@@ -13,6 +13,7 @@ import { parseStandards } from "../src/st-review/standards";
 import { SECRET_DENIES } from "../src/policy/role-policy";
 import { EngineRecord } from "../src/state/record";
 import { ownerOnly } from "./acceptance/support/platform";
+import { LITELLM_PIN } from "../src/docker/litellm-image";
 import { FakeDocker } from "./fakes";
 import { RpcClient, World, approvedSession, engineJson, git, makeWorld, manifestYaml, start } from "./helpers";
 import { policyDoc } from "./policy-fixture";
@@ -109,7 +110,7 @@ function world(endpoints = "[lan]"): World {
 async function boot(w: World, rt: AgentRuntime, probe: EndpointProbe = async () => ({ ok: true, toolChecked: true })) {
   const e = await start(w, {
     agents: rt,
-    endpoints: { lookup: async () => [{ address: PRIVATE, family: 4 }], probe, litellm: { pin: { version: "1.108.1", digest: `sha256:${"d".repeat(64)}`, publishedAt: "2020-01-01T00:00:00Z" }, verify: async () => undefined } },
+    endpoints: { lookup: async () => [{ address: PRIVATE, family: 4 }], probe, litellm: { pin: { version: "1.108.1", digest: LITELLM_PIN!.digest, publishedAt: "2020-01-01T00:00:00Z" }, verify: async () => undefined } },
   });
   engines.push(e);
   const c = await RpcClient.connect(engineJson(w).path);

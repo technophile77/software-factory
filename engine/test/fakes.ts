@@ -70,9 +70,29 @@ export class FakeDocker {
   /** How many `docker exec` calls fail before the router answers its health check. */
   execFailures = 0;
 
-  async run(args: string[], o: { env?: Record<string, string>; okCodes?: number[] } = {}) {
+  /** The `User` a `docker build` of the patched LiteLLM image gives it. */
+  patchedUser = "65534";
+  /** Makes `docker build` fail, as a broken apk repository would. */
+  buildFails = false;
+  /** Package names the patched image's `apk info -v` leaves out. */
+  apkMissing: string[] = [];
+  /** The Dockerfile text of each `docker build` fed on stdin, by tag. */
+  private built = new Map<string, string>();
+
+  async run(args: string[], o: { env?: Record<string, string>; okCodes?: number[]; input?: string | Buffer } = {}) {
     this.calls.push({ args, ...(o.env ? { env: o.env } : {}) });
     if (this.down) throw new DockerError("Cannot connect to the Docker daemon");
+    if (args[0] === "build") {
+      if (this.buildFails) throw new DockerError("docker build failed (1): apk: unable to select package");
+      const tag = args[args.indexOf("--tag") + 1]!;
+      const labels = Object.fromEntries(args.flatMap((a, i) => (args[i - 1] === "--label" ? [a.split(/=(.*)/s).slice(0, 2) as [string, string]] : [])));
+      this.images.set(tag, { Id: `sha256:${String(this.images.size + 1).padStart(64, "d")}`, Config: { User: this.patchedUser, Labels: labels } });
+      this.built.set(tag, String(o.input ?? ""));
+    }
+    if (args[0] === "run" && args.includes("--entrypoint")) {
+      const pins = [...(this.built.get(args[args.indexOf("--entrypoint") + 2]!) ?? "").matchAll(/"([^"=\s]+)=([^"\s]+)"/g)].filter((m) => !this.apkMissing.includes(m[1]!));
+      return { code: 0, signal: null, stdout: Buffer.from(["alpine-baselayout-3.7.0-r0", ...pins.map((m) => `${m[1]}-${m[2]}`)].join("\n")), stderr: "", timedOut: false };
+    }
     if (args[0] === "run") this.started.set(args[args.indexOf("--name") + 1]!, args);
     const labels = () => Object.fromEntries(args.flatMap((a, i) => (args[i - 1] === "--label" ? [a.split(/=(.*)/s).slice(0, 2) as [string, string]] : [])));
     if (args[0] === "volume" && args[1] === "create") this.volumes.set(args.at(-1)!, labels());

@@ -474,7 +474,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           pins: parseCosignPins(fs.readFileSync(path.join(o.agents!.dockerDir, "cosign-sha256.json"), "utf8")),
           keyFile: path.join(o.agents!.dockerDir, "litellm-cosign.pub"),
         });
-        litellm ??= litellmImageId(o.agents!.docker, { verify, now: () => clock.now(), ...(o.endpoints?.litellm?.pin !== undefined ? { pin: o.endpoints.litellm.pin } : {}) });
+        litellm ??= litellmImageId(o.agents!.docker, { verify, engineDockerDir: o.agents!.dockerDir, now: () => clock.now(), ...(o.endpoints?.litellm?.pin !== undefined ? { pin: o.endpoints.litellm.pin } : {}) });
         litellm.catch(() => (litellm = null));
         return litellm;
       },
