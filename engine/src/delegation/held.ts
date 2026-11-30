@@ -15,7 +15,7 @@ export const DENIED_PROGRAMS: readonly string[] = [
 export const DENIED_SUBCOMMANDS: readonly (readonly [string, string])[] = [
   ["git", "push"], ["npm", "publish"], ["twine", "upload"], ["cargo", "publish"], ["npm", "login"], ["git", "credential"],
 ];
-/** (a) Always the owner's, blocking as before. Empty since 2026-11-30; a command the engine can't split still lands here. */
+/** (a) Always the owner's, blocking as before. Empty since 2026-11-30, when the owner had every such command refused. */
 export const OWNER_ONLY_PROGRAMS: readonly string[] = [];
 
 export type HeldList = "denied" | "owner" | "orchestrator";
@@ -48,11 +48,11 @@ function subcommandAt(ns: string[], prog: string, sub: string): boolean {
  * Which list a held command falls in, or null when nothing in it is held.
  * Every match in the command counts, and the strictest list wins: a command
  * that runs `docker` and `git push` is denied. A command the engine can't
- * split stays with the owner, as before: it could hide anything on the lists.
+ * split is denied too (owner, 2026-11-30): it could hide anything on the lists.
  */
 export function classifyHeld(command: string, extra: readonly string[] = []): Held | null {
   const words = splitWords(command);
-  if (words === null) return { list: "owner", matched: UNSPLIT, program: UNSPLIT };
+  if (words === null) return { list: "denied", matched: UNSPLIT, program: UNSPLIT };
   const ns = names(words);
   for (const [prog, sub] of DENIED_SUBCOMMANDS) if (subcommandAt(ns, prog, sub)) return { list: "denied", matched: `${prog} ${sub}`, program: prog, subcommand: sub };
   for (const n of ns) if (DENIED_PROGRAMS.includes(n)) return { list: "denied", matched: n, program: n };

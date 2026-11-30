@@ -274,6 +274,7 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
       const held = classifyHeld(cmd, host?.askExtra ?? []);
       if (held?.list === "denied") {
         log.warn(`${policy.role}: ${name} command refused (denied list, ${held.matched}): ${JSON.stringify(cmd).slice(0, 300)}`);
+        if (held.matched === UNSPLIT) return deny(`${UNSPLIT} is never run for an agent (F-027 FR-13); treat this step as not done. ${EDIT_NOT_SHELL}`);
         return deny(`${held.matched} is never run for an agent: the engine pushes the feature branch, opens the pull request and checks CI itself, and nothing is published or deployed without the owner's review (F-027 FR-13); treat this step as not done`);
       }
       if (host) {
@@ -349,7 +350,7 @@ export interface SessionInput {
 
 /** SR-10's fixed options; nothing from the repo or the owner's settings can change them. */
 const UNSPLIT = "a command the engine can't split into words";
-const EDIT_NOT_SHELL = "Read files with Read, search them with Grep, and change them with Edit or Write, never with a shell command (`cat`, `sed -n`, a heredoc, `python -`, `python -c`, `sed -i`, `echo >`): the engine can't read such a command, so it holds it for the owner, and it usually doesn't run. Keep each Bash command to one plain program call without heredocs or inline scripts.";
+const EDIT_NOT_SHELL = "Read files with Read, search them with Grep, and change them with Edit or Write, never with a shell command (`cat`, `sed -n`, a heredoc, `python -`, `python -c`, `sed -i`, `echo >`): the engine can't read such a command, so it refuses it. Keep each Bash command to one plain program call without heredocs or inline scripts.";
 const WRITE_NOT_SHELL = "Change a file with Edit, one call per change, and create or replace one with Write, which makes any missing folders; never with a heredoc, `python -`, `sed -i` or `perl -i`. The engine refuses those at once, so the step isn't done.";
 const OUTSIDE_HINT = "Work on files in your worktree (and read the spec folder, if you have one); don't keep scratch files anywhere else, and don't reach such paths with a shell command instead. For a command's long output, run it again with less output, or Read the file it came from with offset and limit.";
 
@@ -381,7 +382,7 @@ export function fileToolsPrompt(tools: readonly string[], readOnlyRoot?: string)
     "Use your file tools for files, and Bash only to run programs (git, the project's own scripts and tools):",
     ...lines,
     "- Keep each Bash command to one program call: no heredocs, inline scripts, or several file reads chained together.",
-    `The engine checks each file tool call against your paths and runs it at once. ${has("Edit") || has("Write") ? "It refuses a shell command that changes files (a heredoc, `sed -i`, `perl -i`) at once, and h" : "H"}olds any other command it can't split into words, such as an inline script, for the owner, who usually refuses it; either way the step is lost.${readOnlyRoot ? " Read, Grep and Glob work on the read-only spec folder too." : ""} Keep files you make inside your worktree: the file tools refuse paths elsewhere, and so does the owner.`,
+    `The engine checks each file tool call against your paths and runs it at once. ${has("Edit") || has("Write") ? "It refuses a shell command that changes files (a heredoc, `sed -i`, `perl -i`) at once, and r" : "R"}efuses any other command it can't split into words, such as an inline script, at once too; either way the step is lost.${readOnlyRoot ? " Read, Grep and Glob work on the read-only spec folder too." : ""} Keep files you make inside your worktree: the file tools refuse paths elsewhere, and so does the owner.`,
   ].join("\n");
 }
 
