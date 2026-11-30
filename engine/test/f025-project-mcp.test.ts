@@ -229,7 +229,7 @@ describe("F-025 resolving a session's servers (FR-6, FR-7, FR-9, SR-7)", () => {
 describe("F-025 session options and the gate (AC-1, AC-5, FR-7)", () => {
   const log = new MemoryLogger();
   const projectMcp = { servers: { db: { type: "http", url: "https://mcp.example.test/mcp", headers: {} } }, tools: ["mcp__db__query", "mcp__db__post"], acts: ["mcp__db__post"], hosts: [], leftOut: [], missing: [], missingTools: [], masks: [] };
-  const base = { policy: policy(["db/query", "db/post"]), worktree: tmpdir(), instructions: "You are the developer.", factoryServer: { s: 1 }, factoryTools: ["run_tests"], caps: CAPS, spawn: () => null as never, log, projectMcp };
+  const base = { policy: policy(["db/query", "db/post"]), worktree: tmpdir(), instructions: "You are the developer.", factoryServer: { s: 1 }, factoryTools: ["run_tests"], caps: CAPS, spawn: () => null as never, log, projectMcp, outsideContent: true };
 
   it("adds the project servers beside factory, keeps strict MCP config, and allows only their approved tools", async () => {
     const o = sessionOptions(base, new AbortController());

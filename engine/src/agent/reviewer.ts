@@ -4,7 +4,7 @@ import type { DockerCli } from "../docker/cli";
 import { SessionRefused } from "./analyst";
 import type { AgentGroup } from "./sandbox";
 import type { AgentSdk, UserTurn } from "./sdk";
-import { HostGate, SessionCaps, SessionOutcome, denyAsk, runSession, sessionOptions } from "./session";
+import { HostGate, RefusalMonitor, SessionCaps, SessionOutcome, denyAsk, runSession, sessionOptions, startsOutside } from "./session";
 import type { RunUsed } from "../state/record";
 import type { WorktreeCommitResult } from "./worktree-commit";
 import type { Breach } from "./write-check";
@@ -68,6 +68,8 @@ function once(text: string): AsyncIterable<UserTurn> {
 }
 
 export interface ReviewerRunInput {
+  /** F-017 SR-12: the run's attempt monitor. */
+  monitor?: RefusalMonitor;
   sdk: AgentSdk;
   docker: DockerCli;
   group: AgentGroup;
@@ -148,6 +150,9 @@ export async function runReviewerSessions(i: ReviewerRunInput): Promise<Reviewer
           ...(agent.projectMcp ? { projectMcp: agent.projectMcp } : {}),
           factoryServer: i.sdk.createFactoryServer([]), factoryTools: [], caps,
           ...(i.skillsPluginDir ? { skillsPluginDir: i.skillsPluginDir } : {}),
+          // Outside: every reviewer reads a worktree of the target repo (or an MCP server's files), which other people wrote (S9.3).
+          outsideContent: startsOutside(i.policy, i.worktree, [], agent.projectMcp),
+          ...(i.monitor ? { onRefusal: i.monitor.hook(i.model) } : {}),
           model: i.model, ...(resume ? { resume } : {}), ...(i.outputSchema ? { outputSchema: i.outputSchema } : {}),
           workspace: agent.workspace, ...(agent.host ? { host: i.host ?? denyAsk(undefined) } : {}),
           spawn: agent.spawn, log: i.log,

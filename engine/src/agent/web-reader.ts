@@ -5,7 +5,7 @@ import type { RolePolicy } from "../policy/role-policy";
 import { PageCaps, fetchPageTool } from "./factory-tools";
 import type { AgentGroup } from "./sandbox";
 import type { AgentSdk, UserTurn } from "./sdk";
-import { SessionCaps, runSession, sessionOptions } from "./session";
+import { RefusalMonitor, SessionCaps, runSession, sessionOptions, startsOutside } from "./session";
 import { denyAsk } from "./session";
 
 export interface WebReaderConfig {
@@ -23,6 +23,8 @@ export interface WebReaderConfig {
   maxSources: number;
   log: Logger;
   model?: string;
+  /** F-017 SR-12: the run's attempt monitor. */
+  monitor?: RefusalMonitor;
 }
 
 /** What research_web hands the analyst (Interview tools v1.2): the reader's answer, cut to the pages the engine fetched. */
@@ -60,6 +62,9 @@ export async function research(c: WebReaderConfig, query: string): Promise<Resea
       factoryTools: ["fetch_page"],
       caps: c.caps,
       outputSchema: outputSchemaOf(webReaderAnswer),
+      // Outside by design: every page it reads is web content, and its policy lists fetch_page.
+      outsideContent: startsOutside(c.policy, null, ["fetch_page"], agent.projectMcp),
+      ...(c.monitor ? { onRefusal: c.monitor.hook(c.model ?? "default") } : {}),
       ...(c.model ? { model: c.model } : {}),
       ...(agent.host ? { host: denyAsk(undefined) } : {}),
       spawn: agent.spawn,

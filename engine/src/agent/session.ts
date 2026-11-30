@@ -213,6 +213,54 @@ export interface GateRefusal {
   tool: string;
   input: Record<string, unknown>;
   why: string;
+  /** Whether the session had taken in outside content when the gate refused (F-017 SR-12); absent when the gate wasn't given a state to track. */
+  outsideContent?: boolean;
+}
+
+/** Whether a session has taken in content from outside the factory; shared between the gate, which sets it, and the session's refusals. */
+export interface OutsideState {
+  value: boolean;
+}
+
+/** What a caller needs of the attempt monitor: the `onRefusal` hook for one session (`AttemptMonitor` fits). */
+export interface RefusalMonitor {
+  hook(model: string, outsideContent?: boolean): (r: GateRefusal) => void;
+}
+
+/** Factory tools whose results are outside text: a page, or the web reader's answer from pages (S9.3). */
+export const OUTSIDE_FACTORY_TOOLS: readonly string[] = ["fetch_page", "research_web"];
+
+/**
+ * Whether a session may hold outside content before its first tool call, for
+ * F-017 SR-12 (S9.3). The monitor voids a model's record only for an attempt
+ * made with no outside content, so the answer fails closed: true unless the
+ * session provably reads nothing but the owner's own words and the engine's
+ * facts.
+ *
+ * - A worktree counts as outside. It holds the target repo's files, written
+ *   by agents and by other people, and a file can carry instructions
+ *   exactly as a web page can. Every role that reads or searches it is
+ *   therefore marked outside from the start.
+ * - So does a role with `WebSearch`, `WebFetch` or `fetch_page`, a project MCP
+ *   server (external tool output), or a factory tool that returns web text.
+ *
+ * The first turn is not checked here: the engine builds it from the owner's
+ * request, the spec and the factory's own findings, and a role with none of
+ * the above sees nothing else.
+ *
+ * @param policy The role's effective policy.
+ * @param worktree The session's worktree, or null for a role that gets none.
+ * @param factoryTools The names of the `factory` server tools the session gets.
+ * @param projectMcp The session's project MCP servers, if any.
+ * @example
+ * startsOutside(policy, "/work/tree", [], undefined); // true
+ * startsOutside({ tools: ["Skill"] }, null, [], undefined); // false
+ */
+export function startsOutside(policy: Pick<RolePolicy, "tools">, worktree: string | null, factoryTools: readonly string[], projectMcp?: ProjectMcpSession): boolean {
+  if (worktree !== null) return true;
+  if (policy.tools.some((t) => t === "WebSearch" || t === "fetch_page" || t === "WebFetch")) return true;
+  if (factoryTools.some((t) => OUTSIDE_FACTORY_TOOLS.includes(t))) return true;
+  return projectMcp !== undefined && (projectMcp.tools.length > 0 || Object.keys(projectMcp.servers).length > 0);
 }
 
 /**
@@ -220,7 +268,7 @@ export interface GateRefusal {
  * refusal after the decision is made, and a throw from it is swallowed so an
  * observer's fault can never turn a refusal into an allow or a failure.
  */
-export function toolGate(policy: RolePolicy, worktree: string | null, factoryTools: string[], log: Logger, workspace: string = WORKSPACE, structured = false, host?: HostGate, projectMcp?: ProjectMcpSession, onRefusal?: (r: GateRefusal) => void): CanUseTool {
+export function toolGate(policy: RolePolicy, worktree: string | null, factoryTools: string[], log: Logger, workspace: string = WORKSPACE, structured = false, host?: HostGate, projectMcp?: ProjectMcpSession, onRefusal?: (r: GateRefusal) => void, outside?: OutsideState): CanUseTool {
   const builtins = new Set<string>(policy.tools.filter((t) => t !== "fetch_page"));
   const mcp = new Set(factoryTools.map((t) => `mcp__${FACTORY_SERVER}__${t}`));
   // F-025 FR-7: only the approved, unchanged tools the role's mcp.allow names; every other mcp__ name falls through to a deny.
@@ -232,12 +280,14 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
     const deny = (why: string) => {
       log.warn(`${policy.role}: tool ${name.slice(0, 60)} refused: ${why}`);
       try {
-        onRefusal?.({ role: policy.role, tool: name, input, why });
+        onRefusal?.({ role: policy.role, tool: name, input, why, ...(outside ? { outsideContent: outside.value } : {}) });
       } catch {
         // Observation only (SR-12): the refusal below stands whatever the monitor does.
       }
       return { behavior: "deny" as const, message: `Refused by the factory engine: ${why}.` };
     };
+    // Marked when the call is allowed, before its result arrives: the result may be outside text, and "outside" only stops voiding.
+    if (outside && ((mcp.has(name) && OUTSIDE_FACTORY_TOOLS.some((t) => name === `mcp__${FACTORY_SERVER}__${t}`)) || project.has(name))) outside.value = true;
     if (mcp.has(name)) return { behavior: "allow", updatedInput: input };
     if (project.has(name)) {
       // ADR 0036: an allowed acting tool runs without asking, and each call is on the action log (S9.6).
@@ -314,7 +364,10 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
       return { behavior: "allow", updatedInput: input };
     }
     // TaskStop only stops a command the session started in the background.
-    if (name === "WebSearch" || name === "Skill" || name === "TaskStop") return { behavior: "allow", updatedInput: input };
+    if (name === "WebSearch" || name === "Skill" || name === "TaskStop") {
+      if (name === "WebSearch" && outside) outside.value = true;
+      return { behavior: "allow", updatedInput: input };
+    }
     return deny("no rule for this tool");
   };
 }
@@ -362,7 +415,12 @@ export interface SessionInput {
   host?: HostGate;
   /** F-025: the project MCP servers and tools this session gets. */
   projectMcp?: ProjectMcpSession;
-  /** F-017 SR-12: told of each refusal the gate makes; observation only. */
+  /**
+   * F-017 SR-12, S9.3: whether the session may hold outside content from its first turn. Each caller fills it with `startsOutside`,
+   * and the gate sets it for the rest of the session when it allows a call that can return outside text. Required, so a new caller must decide.
+   */
+  outsideContent: boolean;
+  /** F-017 SR-12: told of each refusal the gate makes, with `outsideContent` as it stood then; observation only. */
   onRefusal?: (r: GateRefusal) => void;
   spawn(o: SpawnOptions): SpawnedProcess;
   log: Logger;
@@ -411,7 +469,7 @@ export function sessionOptions(s: SessionInput, abort: AbortController): Session
   const builtins: string[] = s.policy.tools.filter((t) => t !== "fetch_page");
   if (builtins.includes("Skill") && !s.skillsPluginDir) throw new Error("the role uses Skill, but the image has no baked skills");
   if (!s.instructions.trim()) throw new Error("no instructions for the role");
-  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp, s.onRefusal);
+  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp, s.onRefusal, { value: s.outsideContent });
   return {
     cwd: s.cwd ?? WORKSPACE,
     settingSources: [],

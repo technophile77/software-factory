@@ -5,7 +5,7 @@ import { PolicyError, RolePolicy, effectiveRole } from "../policy/role-policy";
 import { PageCaps, analystTools } from "./factory-tools";
 import type { AgentGroup } from "./sandbox";
 import type { AgentSdk, UserTurn } from "./sdk";
-import { SessionCaps, SessionOutcome, denyAsk, runSession, sessionOptions } from "./session";
+import { RefusalMonitor, SessionCaps, SessionOutcome, denyAsk, runSession, sessionOptions, startsOutside } from "./session";
 import { research } from "./web-reader";
 import type { Breach } from "./write-check";
 import type { WorktreeCommitResult } from "./worktree-commit";
@@ -21,6 +21,8 @@ export interface AgentLimitsConfig {
 }
 
 export interface AnalystRunInput {
+  /** F-017 SR-12: the run's attempt monitor, for the analyst's session and the web reader's. */
+  monitor?: RefusalMonitor;
   sdk: AgentSdk;
   docker: DockerCli;
   group: AgentGroup;
@@ -84,6 +86,7 @@ export async function runAnalystSession(i: AnalystRunInput): Promise<{ outcome: 
             run: (q) => research({
               group: i.group, docker: i.docker, sdk: i.sdk, policy: reader!, instructions: i.instructions.reader!, caps: i.limits.reader,
               page: i.limits.page, summaryMaxChars: i.limits.summaryMaxChars, maxSources: i.limits.maxSources, log: i.log, model: i.models.reader,
+              ...(i.monitor ? { monitor: i.monitor } : {}),
             }, q),
           }
         : undefined;
@@ -100,6 +103,9 @@ export async function runAnalystSession(i: AnalystRunInput): Promise<{ outcome: 
         caps: i.limits.analyst,
         ...(i.skillsPluginDir ? { skillsPluginDir: i.skillsPluginDir } : {}),
         model: i.models.analyst,
+        // Outside: it reads the target repo's files and has research_web (S9.3).
+        outsideContent: startsOutside(analyst, i.worktree, tools.map((t) => t.name), agent.projectMcp),
+        ...(i.monitor ? { onRefusal: i.monitor.hook(i.models.analyst) } : {}),
         ...(i.resume ? { resume: i.resume } : {}),
         workspace: agent.workspace,
         ...(agent.host ? { host: denyAsk(i.manifest) } : {}),

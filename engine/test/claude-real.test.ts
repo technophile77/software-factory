@@ -122,7 +122,7 @@ async function runReal(policy: RolePolicy, ws: string, steps: Step[], extra: { o
     };
     const opts = sessionOptions({
       policy, worktree: ws, workspace: ws, cwd: ws, instructions: "Test session.", factoryServer: sdk.createFactoryServer([]), factoryTools: [],
-      caps: { maxTurns: 20, maxBudgetUsd: 5, wallTimeMs: 150_000 }, spawn: spawnLocal, log, ...extra,
+      caps: { maxTurns: 20, maxBudgetUsd: 5, wallTimeMs: 150_000 }, spawn: spawnLocal, log, outsideContent: true, ...extra,
     }, abort);
     async function* turns() {
       yield { type: "user" as const, message: { role: "user" as const, content: "go" }, parent_tool_use_id: null, session_id: "" };

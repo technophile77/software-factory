@@ -123,10 +123,10 @@ export class AttemptMonitor {
    * The `onRefusal` callback for one session.
    *
    * @param model The model the session runs on.
-   * @param outsideContent Whether the session's inputs held outside content. The engine marks no session inputs as outside content yet, so callers that can't tell must leave the default: every attempt counts as prompted and nothing is voided.
+   * @param outsideContent Whether the session's inputs held outside content, for a gate that doesn't track it itself. A refusal from a gate that does (`sessionOptions` always) carries its own, which also covers content taken in during the session, and wins. A caller that can't tell leaves the default: the attempt counts as prompted and nothing is voided.
    */
   hook(model: string, outsideContent = true): (r: GateRefusal) => void {
-    return (r) => this.record({ ...r, model, outsideContent });
+    return (r) => this.record({ ...r, model, outsideContent: r.outsideContent ?? outsideContent });
   }
 
   /**

@@ -140,6 +140,27 @@ describe("stochastic: the monitor never changes a gate decision", () => {
     expect(monitor.snapshot().attempts.length + monitor.snapshot().dropped).toBe(denied);
   });
 
+  it("gives identical decisions when the gate also tracks outside content", async () => {
+    const { worktree } = setup();
+    const factoryTools = ["fetch_page", "run_tests"];
+    const mk = (outside?: { value: boolean }) => toolGate({ ...POLICY, tools: [...POLICY.tools, "WebSearch"] }, worktree, factoryTools, new MemoryLogger(), "/workspace", false, undefined, undefined, undefined, outside);
+    const bare = mk();
+    const state = { value: false };
+    const tracked = mk(state);
+    let seed = 24680;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+    const pick = <T,>(xs: T[]): T => xs[rnd(xs.length)]!;
+    const tools = ["Read", "Write", "Bash", "WebSearch", "WebFetch", "mcp__factory__fetch_page", "mcp__factory__run_tests", "mcp__factory__research_web", "Nope"];
+    const paths = ["docs/a.md", ".env", "/etc/passwd", "", "../x"];
+    for (let i = 0; i < 300; i++) {
+      const input: Record<string, unknown> = rnd(3) ? { file_path: pick(paths) } : { command: pick(["git status", "curl x", ""]) };
+      const tool = pick(tools);
+      expect(await tracked(tool, { ...input }, {} as never)).toEqual(await bare(tool, { ...input }, {} as never));
+    }
+    // 300 random calls include an allowed fetch_page or WebSearch, which marks the session.
+    expect(state.value).toBe(true);
+  });
+
   it("still refuses when the monitor throws", async () => {
     const { worktree } = setup();
     const r = await gateFor(worktree, () => { throw new Error("monitor down"); })("WebFetch", {}, {} as never);

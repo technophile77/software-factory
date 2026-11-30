@@ -129,7 +129,7 @@ describe("a host session's commands (FR-20)", () => {
 
 describe("the session watchdog (FR-20)", () => {
   const CAPS: SessionCaps = { maxTurns: 50, maxOutputTokens: 10_000, wallTimeMs: 60_000 };
-  const opts = () => sessionOptions({ policy: effectiveRole(policyDoc(), "requirements-analyst"), worktree: tmpdir(), instructions: "i", factoryServer: {}, factoryTools: [], caps: CAPS, skillsPluginDir: "/s", spawn: () => null as never, log: new MemoryLogger() }, new AbortController());
+  const opts = () => sessionOptions({ policy: effectiveRole(policyDoc(), "requirements-analyst"), worktree: tmpdir(), instructions: "i", factoryServer: {}, factoryTools: [], caps: CAPS, skillsPluginDir: "/s", spawn: () => null as never, log: new MemoryLogger(), outsideContent: true }, new AbortController());
 
   // A session whose tool call answers only once its command is killed, as a Bash call does.
   function hungSdk(killed: Promise<void>): AgentSdk {
