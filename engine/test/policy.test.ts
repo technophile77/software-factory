@@ -274,7 +274,7 @@ describe("worktree commit (FR-11 with the FR-9 check)", () => {
       policy: effectiveRole(policyDoc(), "requirements-analyst"), scanner: cleanScanner, tmpDir: path.join(tmpdir(), "t"), message: "s",
       limits: { maxFiles: 1000, maxTotalBytes: 1 << 20, maxFileBytes: 1 << 20 },
     };
-    for (const f of [".hypothesis/.gitignore", ".hypothesis/constants/abc", "tests/.pytest_cache/v/cache/nodeids", "src/__pycache__/m.pyc", ".ruff_cache/x", "pkg/.mypy_cache/new.json"]) {
+    for (const f of [".hypothesis/.gitignore", ".hypothesis/constants/abc", "tests/.pytest_cache/v/cache/nodeids", "src/__pycache__/m.pyc", ".ruff_cache/x", "pkg/.mypy_cache/new.json", "pip/cache/http/a/1/abc", "pip/cache/selfcheck/def"]) {
       fs.mkdirSync(path.dirname(path.join(wt, f)), { recursive: true });
       fs.writeFileSync(path.join(wt, f), "x");
     }

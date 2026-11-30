@@ -196,10 +196,16 @@ async function ignoredByBase(i: WorktreeCommitInput, base: Map<string, BaseEntry
 }
 
 const CACHE_FOLDERS = new Set(toolCaches.folders);
+const CACHE_PREFIXES: readonly string[] = toolCaches.prefixes ?? [];
 
-/** F-015 FR-30: test tools write caches the repo may not ignore; they are byproducts, never the agent's writes. */
+/**
+ * F-015 FR-30: test tools write caches the repo may not ignore; they are
+ * byproducts, never the agent's writes. pip's cache (`pip/cache/http/...`)
+ * landed in a mesbot worktree when the test engineer hash-locked a
+ * dependency, and was taken for a breach.
+ */
 export function inToolCache(p: string): boolean {
-  return p.split("/").slice(0, -1).some((seg) => CACHE_FOLDERS.has(seg));
+  return p.split("/").slice(0, -1).some((seg) => CACHE_FOLDERS.has(seg)) || CACHE_PREFIXES.some((x) => p.startsWith(x));
 }
 
 /**

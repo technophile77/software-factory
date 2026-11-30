@@ -984,3 +984,41 @@ describe("F-027: items filed before a change in who decides", () => {
     expect(ask.record.history.some((h: { by: string }) => h.by === "owner")).toBe(false);
   }, 150_000);
 });
+
+describe("F-027 with F-015 FR-21: the orchestrator keeps a feature stopped", () => {
+  it("files What next for the owner at once, so the feature isn't parked for good", async () => {
+    const { w, d, gh, id } = await signedOff((yaml) => yaml
+      .replace("    url: https://github.com/example-org/acme-web\n", "    url: https://github.com/example-org/acme-web\n    maturity: rapid-prototype\n")
+      .replace(/(\n    mode: \w+\n)/, "$1  delegate_decisions_up_to: rapid-prototype\n"));
+    const feature = id.value;
+    const blocked = async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      const turn = (await sc.next())!;
+      yield {
+        type: "result", subtype: "success", session_id: `dev-${n}`, num_turns: 2,
+        structured_output: { schema: "agent-report/1.0", role: "software-developer", feature, stage: "build_and_test_prep", commit: turnFact(turn, /commit "([0-9a-f]{40})"/), outcome: "blocked", summary: "Blocked.", body: { files_changed: [], spec_deviations: [], not_done: ["everything"], docs_updated: [] } },
+      } as SdkMessage;
+    };
+    const decide = async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      const turn = (await sc.next())!;
+      yield {
+        type: "result", subtype: "success", session_id: `orchestrator-${n}`, num_turns: 2,
+        structured_output: {
+          schema: "agent-report/1.0", role: "orchestrator", feature, stage: "decide", commit: turnFact(turn, /commit "([0-9a-f]{40})"/), outcome: "complete", summary: "Keep it stopped.",
+          body: {
+            gate: "decide", choice: "B", reasons: [{ text: "Nothing an agent can do here.", source: "item.md" }],
+            agrees_with_recommendation: false, disagreement: "A rerun would stop the same way.", precedents: [],
+            flags: { credentials: false, auth_or_permissions: false, network_access: false, new_dependency: false, personal_data: false, outside_action: false, irreversible: false },
+          },
+        },
+      } as SdkMessage;
+    };
+    const s = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {}, developer: blocked, tester: async function* () {}, orchestrator: decide });
+    await boot(w, onPc(d, s.sdk), { issues: () => gh });
+    const stop = () => items(w).find((i) => i.record.effect?.type === "buildstop");
+    await pollUntil(w, "the orchestrator keeps it stopped", () => stop()?.record.decided_by === "orchestrator", 30);
+    const next = () => items(w).filter((i) => i.record.effect?.type === "whatnext");
+    await pollUntil(w, "the What next item", () => next().length === 1, 30);
+    expect(next()[0]!.record).toMatchObject({ feature, status: "open", effect: { no_delegate: 1 } });
+    expect(s.count.orchestrator).toBe(1);
+  }, 150_000);
+});

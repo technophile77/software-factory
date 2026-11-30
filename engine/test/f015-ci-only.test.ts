@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseJunit } from "../src/build/junit";
 import { checksVerdict } from "../src/build/stage9";
 import { runReport } from "../src/build/test-run";
-import { buildTurn, ciPendingText } from "../src/build/worker";
+import { OUTCOME_RULE, buildTurn, carriedCiOnly, ciPendingText } from "../src/build/worker";
 import { modelReport } from "../src/schemas/agent-report";
 
 const SHA = "c".repeat(40);
@@ -53,6 +53,19 @@ describe("F-015 FR-29: tests only CI can run", () => {
     expect(ciPendingText(3)).toMatch(/don.t block on them, and don.t ask for a run on another platform/);
     expect(ciPendingText(3)).toMatch(/no reason to report your work as partial/);
     expect(buildTurn("test-engineer", facts)).toMatch(/no reason to report partial/);
+  });
+
+  it("owner, 2026-11-30: both build roles hear that what they can't do here isn't partial, and the CI-only list holds", () => {
+    const facts = { feature: "F-004", title: "t", repo: "r", branch: "b", worktree: "/w", spec: "s", folder: "f", version: 1, commit: SHA, stage: "orchestrator_review" };
+    for (const role of ["software-developer", "test-engineer"] as const) {
+      expect(buildTurn(role, facts)).toContain(OUTCOME_RULE);
+      expect(buildTurn(role, { ...facts, fix: "[]", fixFrom: "code_review" })).toContain(OUTCOME_RULE);
+    }
+    expect(OUTCOME_RULE).toMatch(/needs Linux, another platform or CI/);
+    expect(buildTurn("test-engineer", facts)).toMatch(/keeps your last list until a report lists CI-only tests again/);
+    // mesbot F-004: reports 5 to 7 listed the Linux tests, report 8 didn't; the list holds.
+    expect(carriedCiOnly([{ ci_only: [] }, {}, { ci_only: ciOnly }, { ci_only: [ciOnly[0]] }])).toEqual(ciOnly);
+    expect(carriedCiOnly([{}, { ci_only: [] }])).toEqual([]);
   });
 
   it("the test engineer's report may carry ci_only, but not the engine's ci_pending", () => {
