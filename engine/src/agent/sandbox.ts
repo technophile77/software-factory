@@ -51,7 +51,7 @@ export interface GroupConfig {
 
 /** What the group needs to start the LiteLLM router container (F-013 FR-5). */
 export interface RouterConfig {
-  /** The pinned image's id and its own numeric non-root user, from `litellmImageId`. */
+  /** The factory's patched LiteLLM image's id and its numeric non-root user, from `litellmImageId`. */
   image: LitellmImage;
   limits: ContainerLimits;
   endpoints: Endpoint[];

@@ -189,7 +189,8 @@ describe.skipIf(!ON)(`FR-15: pinned LiteLLM translates tool calls for the ${proc
     work = tmpdir();
     docker = new DockerCli({ dockerPath: bin, host, configDir: path.join(work, "docker"), children: new Children() });
     // The signature check has its own tests and needs the cosign binary; this test is about what the image does with a request.
-    const image = await litellmImageId(docker, { verify: async () => undefined });
+    // It runs the patched image, built exactly as the engine builds it.
+    const image = await litellmImageId(docker, { verify: async () => undefined, engineDockerDir: path.join(__dirname, "..", "docker") });
     const configDir = path.join(work, "router");
     fs.mkdirSync(configDir);
     const file = path.join(configDir, "config.yaml");

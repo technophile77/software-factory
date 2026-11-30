@@ -1,11 +1,13 @@
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import YAML from "yaml";
 import { describe, expect, it } from "vitest";
 import { ROUTER_TIMEOUT_S, litellmConfig, litellmEnv } from "../src/agent/litellm";
 import { SessionGroup } from "../src/agent/sandbox";
 import type { Endpoint } from "../src/config/endpoints";
 import { DockerCli, DockerError } from "../src/docker/cli";
-import { LITELLM_PIN, type LitellmPin, NoLitellmPinError, litellmImageId, litellmImageRef, litellmPinProblem } from "../src/docker/litellm-image";
+import { LITELLM_PIN, type LitellmPin, NoLitellmPinError, litellmImageId, litellmImageRef, litellmPatchBaseDigest, litellmPatchPackages, litellmPinProblem } from "../src/docker/litellm-image";
 import { inspectMismatches, runArgs } from "../src/docker/plan";
 import type { ContainerSpec } from "../src/docker/plan";
 import { MemoryLogger } from "../src/log";
@@ -105,6 +107,11 @@ const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-01T00:00:00Z");
 const PIN: LitellmPin = { version: "1.108.2", digest: `sha256:${"e".repeat(64)}`, publishedAt: "2026-11-10T00:00:00Z" };
 const ok = async () => undefined;
+// A patch Dockerfile for PIN's digest, in a folder of its own, since the repo's file starts from the real pin.
+const PATCH_TEXT = `FROM ghcr.io/berriai/litellm-non_root@${PIN.digest}\nUSER root\nRUN apk add --no-cache "glibc-2.44=2.44-r20" "libexpat1=2.11.0-r0"\nUSER 65534\n`;
+const DOCKER_DIR = tmpdir();
+fs.writeFileSync(path.join(DOCKER_DIR, "litellm-patch.Dockerfile"), PATCH_TEXT);
+const DOCKERFILE_SHA = crypto.createHash("sha256").update(PATCH_TEXT).digest("hex");
 
 describe("litellmPinProblem (SR-17, OQ-12 (a))", () => {
   it("accepts a 1.108.x release at least 14 days old, and exactly 14 days", () => {
@@ -158,7 +165,7 @@ describe("the pinned LiteLLM image", () => {
     const d = new FakeDocker();
     let verified = false;
     const verify = async () => { verified = true; };
-    const err = await litellmImageId(d as unknown as DockerCli, { verify, pin: null }).catch((e) => e);
+    const err = await litellmImageId(d as unknown as DockerCli, { verify, engineDockerDir: DOCKER_DIR, pin: null }).catch((e) => e);
     expect(err).toBeInstanceOf(NoLitellmPinError);
     expect(err.message).toBe("no approved LiteLLM release pinned yet (SR-17)");
     expect(d.calls).toHaveLength(0);
@@ -170,13 +177,13 @@ describe("the pinned LiteLLM image", () => {
     expect(litellmImageRef(PIN)).toBe(`ghcr.io/berriai/litellm-non_root@${PIN.digest}`);
     const seen: string[] = [];
     const d = new FakeDocker();
-    await litellmImageId(d as unknown as DockerCli, { pin: PIN, now: () => NOW, verify: async (ref) => void seen.push(ref) });
+    await litellmImageId(d as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: PIN, now: () => NOW, verify: async (ref) => void seen.push(ref) });
     expect(seen).toEqual([litellmImageRef(PIN)]);
 
     const young = new FakeDocker();
-    await expect(litellmImageId(young as unknown as DockerCli, { pin: PIN, now: () => Date.parse(PIN.publishedAt) + DAY, verify: ok })).rejects.toThrow(/refused.*less than 14 days/);
+    await expect(litellmImageId(young as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: PIN, now: () => Date.parse(PIN.publishedAt) + DAY, verify: ok })).rejects.toThrow(/refused.*less than 14 days/);
     const bad = new FakeDocker();
-    await expect(litellmImageId(bad as unknown as DockerCli, { pin: PIN, now: () => NOW, verify: async () => { throw new DockerError("cosign refused"); } })).rejects.toThrow("cosign refused");
+    await expect(litellmImageId(bad as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: PIN, now: () => NOW, verify: async () => { throw new DockerError("cosign refused"); } })).rejects.toThrow("cosign refused");
     expect(young.calls).toHaveLength(0);
     expect(bad.calls).toHaveLength(0);
   });
@@ -186,7 +193,7 @@ describe("the pinned LiteLLM image", () => {
     const saved = process.env.FACTORY_LITELLM_SIGNATURE_VERIFIED;
     process.env.FACTORY_LITELLM_SIGNATURE_VERIFIED = PIN.digest;
     try {
-      await expect(litellmImageId(d as unknown as DockerCli, { pin: PIN, now: () => NOW, verify: async () => { throw new DockerError("not signed"); } })).rejects.toThrow("not signed");
+      await expect(litellmImageId(d as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: PIN, now: () => NOW, verify: async () => { throw new DockerError("not signed"); } })).rejects.toThrow("not signed");
     } finally {
       if (saved === undefined) delete process.env.FACTORY_LITELLM_SIGNATURE_VERIFIED;
       else process.env.FACTORY_LITELLM_SIGNATURE_VERIFIED = saved;
@@ -194,24 +201,108 @@ describe("the pinned LiteLLM image", () => {
     expect(d.calls).toHaveLength(0);
   });
 
-  it("returns the id and the image's own numeric user after checking the digest", async () => {
+  it("returns the patched image's id and numeric user after checking the base's digest", async () => {
     const d = new FakeDocker();
-    const got = await litellmImageId(d as unknown as DockerCli, { pin: PIN, now: () => NOW, verify: ok });
-    expect(got).toEqual({ id: `sha256:${"c".repeat(64)}`, user: "65532:65532" });
+    const got = await litellmImageId(d as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: PIN, now: () => NOW, verify: ok });
+    expect(got).toEqual({ id: `sha256:${"1".padStart(64, "d")}`, user: "65534:65534" });
   });
 
-  it("pairs a bare numeric uid with the same gid, as the real image reports 65534", async () => {
-    const d = new FakeDocker();
-    d.litellmUser = "65534";
-    expect((await litellmImageId(d as unknown as DockerCli, { pin: PIN, now: () => NOW, verify: ok })).user).toBe("65534:65534");
-  });
-
-  it("refuses an image that runs as a user name or as root", async () => {
+  it("refuses a base image that runs as a user name or as root, before any build", async () => {
     for (const user of ["nobody", "0:0", ""]) {
       const d = new FakeDocker();
       d.litellmUser = user;
-      await expect(litellmImageId(d as unknown as DockerCli, { pin: PIN, now: () => NOW, verify: ok })).rejects.toThrow(/non-root/);
+      await expect(litellmImageId(d as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: PIN, now: () => NOW, verify: ok })).rejects.toThrow(/non-root/);
+      expect(d.calls.some((c) => c.args[0] === "build")).toBe(false);
     }
+  });
+});
+
+describe("the patched LiteLLM image (S4.6 local patch)", () => {
+  const TAG = `factory-litellm:${DOCKERFILE_SHA.slice(0, 16)}`;
+  const run = (d: FakeDocker) => litellmImageId(d as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: PIN, now: () => NOW, verify: ok });
+  const builds = (d: FakeDocker) => d.calls.filter((c) => c.args[0] === "build");
+
+  it("builds from the Dockerfile on stdin, tagged by its hash and labelled with the full hash, with no shell", async () => {
+    const d = new FakeDocker();
+    await run(d);
+    expect(builds(d).map((c) => c.args)).toEqual([["build", "--tag", TAG, "--label", `factory.litellm.dockerfile-sha256=${DOCKERFILE_SHA}`, "-"]]);
+    expect(d.images.get(TAG)!.Config.Labels["factory.litellm.dockerfile-sha256"]).toBe(DOCKERFILE_SHA);
+  });
+
+  it("builds only after the base was verified and pulled", async () => {
+    const d = new FakeDocker();
+    await run(d);
+    const kinds = d.calls.map((c) => c.args[0]);
+    expect(kinds.indexOf("pull")).toBeLessThan(kinds.indexOf("build"));
+  });
+
+  it("reuses the image already tagged for this Dockerfile and label instead of building again", async () => {
+    const d = new FakeDocker();
+    const first = await run(d);
+    const second = await run(d);
+    expect(second).toEqual(first);
+    expect(builds(d)).toHaveLength(1);
+  });
+
+  it("rebuilds when the tagged image lacks the Dockerfile's label", async () => {
+    const d = new FakeDocker();
+    d.images.set(TAG, { Id: `sha256:${"f".repeat(64)}`, Config: { User: "65534", Labels: { "factory.litellm.dockerfile-sha256": "0".repeat(64) } } });
+    const got = await run(d);
+    expect(builds(d)).toHaveLength(1);
+    expect(got.id).not.toBe(`sha256:${"f".repeat(64)}`);
+  });
+
+  it("checks the pinned versions with `apk info -v` as an argument array, offline", async () => {
+    const d = new FakeDocker();
+    await run(d);
+    expect(d.calls.find((c) => c.args.includes("--entrypoint"))!.args).toEqual(["run", "--rm", "--network", "none", "--entrypoint", "apk", TAG, "info", "-v"]);
+  });
+
+  it("refuses a build whose user isn't 65534", async () => {
+    for (const user of ["0", "root", "65532:65532", ""]) {
+      const d = new FakeDocker();
+      d.patchedUser = user;
+      await expect(run(d), user).rejects.toThrow("the patched LiteLLM image doesn't run as user 65534");
+    }
+  });
+
+  it("refuses a build that lacks a pinned version, naming it", async () => {
+    const d = new FakeDocker();
+    d.apkMissing = ["libexpat1"];
+    await expect(run(d)).rejects.toThrow("the patched LiteLLM image lacks the pinned libexpat1-2.11.0-r0");
+  });
+
+  it("gives a plain reason when the build fails, and keeps the cause", async () => {
+    const d = new FakeDocker();
+    d.buildFails = true;
+    await expect(run(d)).rejects.toThrow(/^the patched LiteLLM image couldn't be built: docker build failed.*unable to select package/);
+  });
+
+  it("refuses a Dockerfile that doesn't start from the pinned digest, before any build", async () => {
+    const d = new FakeDocker();
+    const other = { ...PIN, digest: `sha256:${"9".repeat(64)}` };
+    await expect(litellmImageId(d as unknown as DockerCli, { engineDockerDir: DOCKER_DIR, pin: other, now: () => NOW, verify: ok })).rejects.toThrow("doesn't start from the pinned digest");
+    expect(builds(d)).toHaveLength(0);
+  });
+
+  it("reads the pinned versions from the Dockerfile's apk add line", () => {
+    expect(litellmPatchPackages(PATCH_TEXT)).toEqual(["glibc-2.44-2.44-r20", "libexpat1-2.11.0-r0"]);
+    expect(() => litellmPatchPackages("FROM x@sha256:" + "a".repeat(64))).toThrow(/pins no package/);
+  });
+
+  it("the Dockerfile in the repo starts from LITELLM_PIN's digest, so the two can't drift", () => {
+    const text = fs.readFileSync(path.join(__dirname, "..", "docker", "litellm-patch.Dockerfile"), "utf8");
+    expect(litellmPatchBaseDigest(text)).toBe(LITELLM_PIN!.digest);
+  });
+
+  it("every package the repo's Dockerfile installs is pinned to an exact version, and it ends as user 65534", () => {
+    const text = fs.readFileSync(path.join(__dirname, "..", "docker", "litellm-patch.Dockerfile"), "utf8");
+    const add = text.split("\n").find((l) => l.startsWith("RUN apk add"))!;
+    const args = add.replace("RUN apk add --no-cache", "").trim().split(/\s+/);
+    expect(args.length).toBeGreaterThan(0);
+    for (const a of args) expect(a).toMatch(/^"[a-z0-9][a-z0-9._+-]*=[0-9][A-Za-z0-9._+-]*-r[0-9]+"$|^"[a-z0-9][a-z0-9._+-]*=[0-9][A-Za-z0-9._+-]*"$/);
+    expect(litellmPatchPackages(text)).toHaveLength(args.length);
+    expect(text.trimEnd().split("\n").at(-1)).toBe("USER 65534");
   });
 });
 
