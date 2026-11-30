@@ -530,6 +530,19 @@ describe("gitleaks (Security and Testability Review component review 5)", () => 
     await expect(g.scan([{ sha: "d".repeat(40), content: Buffer.from("x") }])).rejects.toThrow(ScanError);
   });
 
+  it("a version check slowed by a busy PC gets one longer try; one that never answers says so", async () => {
+    const root = tmpdir();
+    const flag = path.join(root, "slow-once");
+    fs.writeFileSync(flag, "");
+    fs.mkdirSync(path.join(root, "bin"));
+    const slow = nodeProgram(path.join(root, "bin", "gitleaks-slow"), `const fs = require("fs"); const f = ${JSON.stringify(flag)}; if (fs.existsSync(f)) { fs.rmSync(f); setTimeout(() => {}, 5000); } else process.stdout.write("8.30.1\\n");`);
+    const sha = (await import("../src/fsutil")).sha256Hex(fs.readFileSync(slow));
+    await new Gitleaks({ binary: slow, workDir: path.join(root, "w"), children: new Children(), expectSha256: sha, versionTimeoutsMs: [500, 5000] }).verify();
+    const hung = nodeProgram(path.join(root, "bin", "gitleaks-hung"), "setTimeout(() => {}, 5000);");
+    const hsha = (await import("../src/fsutil")).sha256Hex(fs.readFileSync(hung));
+    await expect(new Gitleaks({ binary: hung, workDir: path.join(root, "w2"), children: new Children(), expectSha256: hsha, versionTimeoutsMs: [200, 300] }).verify()).rejects.toThrow(/didn't answer within 0.5 seconds/);
+  });
+
   it("refuses a binary that isn't the pinned build, or the wrong version", async () => {
     const root = tmpdir();
     const fake = fakeGitleaks(path.join(root, "bin"));
