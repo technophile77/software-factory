@@ -106,6 +106,7 @@ import { CredentialStore, MODEL_CREDENTIAL, OsCredentialStore, SecretError, fact
 import { SecurityAlert, fileDecisionItem, fileSecurityItem } from "./state/inbox";
 import { READINESS_STAGE, analystStReviewTurn, analystReturnTurn, correctionTurn, stReviewResolution, recordedOnly, records, reviewerTurn } from "./st-review/flow";
 import { findingRef, plain, renderReport } from "./st-review/render";
+import { type LateChoice, lateNote, recordedChoices, specWithChoices } from "./build/late-choices";
 import { ADVISORY_WALL_MS, type AdvisoryHints, advisoryBlock, matchRate, runAdvisory } from "./st-review/advisory";
 import { runAdvisorySession } from "./st-review/advisory-session";
 import { ST_REVIEW_STAGE, StReviewReport, REVIEWER_ROLE, validateReport } from "./st-review/report";
@@ -392,6 +393,21 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   const myFactory = factoryId(home);
   const sightings = new LeaseSightings();
   const ISSUE_WRITES = ["dispatch", "comment", "editComment", "updateIssue"] as const;
+  /** FR-17: each project's owner identity, read from GitHub once per engine start. */
+  const identities = new Map<string, Promise<Identity>>();
+  /** Role policy v2.7: held commands waiting on the owner, by Security item id. */
+  const asks = new Map<string, (ok: boolean, withdrawn?: string) => void>();
+  // Item ids are numbered per project, so two projects can each have an S-0001 waiting.
+  const askKey = (p: Project, id: string) => `${p.real}\0${id}`;
+  /** Resolves when startEngine returns; work started from startup's own items waits for it. */
+  let markStarted!: () => void;
+  const started = new Promise<void>((r) => (markStarted = r));
+  /** Items an orchestrator session is deciding now, so one item never gets two. */
+  const deciding = new Set<string>();
+  /** Features whose build an overrule is stopping: their stop files nothing for the owner. Declared before startup, whose first alert reads it. */
+  const overruling = new Set<string>();
+  const overrulingKey = (p: Project, fid: string) => `${p.real}\0${fid}`;
+
   const PULL_WRITES = ["createPull", "updatePull", "markReady", "comment", "merge"] as const;
   /** A project refused for another factory's lease is checked again on a takeover confirm, and every 10 minutes for staleness. */
   const leaseWait = (name: string) => async () => `${pins.get(name)?.takeover ?? ""}|${Math.floor(clock.now() / LEASE_RENEW_MS)}`;
@@ -2935,6 +2951,21 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     if ((type.startsWith("st_review_") || type === "spec_signoff") && (!f || !f.chainIntact)) return done("feature_unavailable");
 
+    if (type === "late_owner_choice") {
+      if (!f || !f.chainIntact) return done("feature_unavailable");
+      const n = Number(r.effect!.finding);
+      if (f.state.lateChoices.get(n)?.item !== r.id) return done("not_the_findings_item");
+      if (chosen) {
+        const label = r.options?.find((x) => x.id === chosen)?.label ?? chosen;
+        await done("late_choice_decided", [{ type: "late_choice_decided", finding: n, item: r.id, option: chosen, label }]);
+      } else {
+        // FR-32: no option chosen, so the next build step asks again.
+        await done("late_choice_withdrawn", [{ type: "late_choice_withdrawn", finding: n, item: r.id }]);
+      }
+      if (isBuildStage(f.stage())) startBuild(p, f);
+      return;
+    }
+
     if (type === "st_review_choice" || type === "st_review_risk") {
       const n = Number(r.effect!.finding);
       const finding = f!.state.stReview.findings.find((x) => x.n === n);
@@ -3232,12 +3263,6 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return caps;
   }
 
-  /** FR-17: each project's owner identity, read from GitHub once per engine start. */
-  const identities = new Map<string, Promise<Identity>>();
-  /** Role policy v2.7: held commands waiting on the owner, by Security item id. */
-  const asks = new Map<string, (ok: boolean, withdrawn?: string) => void>();
-  // Item ids are numbered per project, so two projects can each have an S-0001 waiting.
-  const askKey = (p: Project, id: string) => `${p.real}\0${id}`;
   const buildRoot = (p: Project) => path.join(home, "build", folderKey(p));
   const BUILD_WHAT: Record<BuildRole, { state: BuildState; what: string; rerun: BuildAction }> = {
     "software-developer": { state: "developer", what: "developer", rerun: "rerun_developer" },
@@ -3376,11 +3401,6 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
 
   // ---- F-027: the orchestrator decides, the owner reviews (ADR 0038) ----------------
 
-  /** Items an orchestrator session is deciding now, so one item never gets two. */
-  const deciding = new Set<string>();
-  /** Features whose build an overrule is stopping: their stop files nothing for the owner. */
-  const overruling = new Set<string>();
-  const overrulingKey = (p: Project, fid: string) => `${p.real}\0${fid}`;
   /** Projects whose open items were looked at once since the engine started (section 6: a restart decides again from the item). */
   const redelegated = new Set<string>();
 
@@ -3465,7 +3485,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const key = askKey(p, id);
     if (deciding.has(key)) return;
     deciding.add(key);
-    void delegate(p, id, ask)
+    // Startup can file an item before the rest of the engine is declared; delegation waits until it is.
+    void started
+      .then(() => delegate(p, id, ask))
       .catch((e) => log.warn(`${id}: the orchestrator didn't decide it, so it waits for the owner (${engineWords(e)}).`))
       .finally(() => deciding.delete(key));
   }
@@ -4060,8 +4082,15 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         const data = await failureData(last.cases, failed, buildLimitsOrStop(p).testRun.outputBytes);
         if (!(await buildRole(p, f, role, { data }))) return;
       } else if (state === "code_review") {
+        await askLateChoices(p, f);
         await codeReview(p, f);
       } else if (state === "validation") {
+        // F-015 FR-32 (2): validation waits for the owner's choices; the answer starts the build again.
+        const open = await askLateChoices(p, f);
+        if (open.length) {
+          log.info(`${f.id}: waits for the owner's Security items ${open.join(", ")} before validation (F-015 FR-32).`);
+          return;
+        }
         await validate(p, f);
       } else if (state === "opening_pr") {
         await openPullRequest(p, f);
@@ -4151,7 +4180,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       if (!base) throw new SessionRefused(`the branch ${branch} is gone`);
       const first = resumeId
         ? "The engine restarted. Continue where you left off."
-        : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "");
+        : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "") + (role === "software-developer" ? lateNote(lateChoices(f)).map((x) => `\n\n${x}`).join("") : "");
       const group = await agents.group(runId);
       // FR-25: the role's only way to run tests, run as stage 6 runs them, joined to the test engineer's map.
       const cmds = repoCommands(m, ctx.target.name);
@@ -4396,6 +4425,85 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   function ciNote(f: FeatureInterview): string[] {
     const n = latestCriteria(f).ciOnly.length;
     return n ? [ciPendingText(n)] : [];
+  }
+
+  /** F-015 FR-32: the owner choices filed during the build, answered or not. */
+  function lateChoices(f: FeatureInterview): LateChoice[] {
+    return recordedChoices(f.state.stReview.findings).flatMap((r) => {
+      const c = f.state.lateChoices.get(r.n);
+      return c ? [{ n: r.n, criterion: r.criterion, ...c }] : [];
+    });
+  }
+
+  /**
+   * F-015 FR-32 (1): one Security item per finding that needed the owner's
+   * choice but was only recorded, with the reviewer's options as at the
+   * review. Returns the items still unanswered.
+   */
+  async function askLateChoices(p: Project, f: FeatureInterview): Promise<string[]> {
+    const todo = recordedChoices(f.state.stReview.findings).filter((r) => !f.state.lateChoices.has(r.n));
+    if (todo.length && p.inbox) {
+      const findings = await gate1Findings(p, f.id);
+      for (const r of todo) {
+        const fd = findings[r.n - 1];
+        const options = Array.isArray(fd?.options) ? (fd!.options as Array<{ id: string; label: string }>) : [];
+        if (!fd || fd.criterion !== r.criterion || options.length < 2 || typeof fd.recommendation !== "string") {
+          log.warn(`${f.id}: ${findingRef(r.n)} needed the owner's choice but its options aren't in the review report, so it can't be asked (F-015 FR-32).`);
+          continue;
+        }
+        const id = await fileDecisionItem(p.inbox, {
+          title: `${findingRef(r.n)} for ${f.id}: the owner's choice`, feature: f.id,
+          effect: { type: "late_owner_choice", feature: f.id, finding: r.n },
+          context: [
+            { engine: `Security and Testability Review on ${f.id} found a choice only you can make. It was below the blocking bar at the project's maturity level, so it was only recorded then; the build asks it now, before validation (F-015 FR-32).` },
+            { outside: `${r.criterion}, ${r.severity}, at ${String(fd.location ?? "")}: ${r.explanation}\nWhat the options decide: ${r.fix}`, author: "the security reviewer" },
+          ],
+          impact: `${f.id} keeps building, but doesn't reach validation until this is decided. Your choice goes to the developer, Code Review and the judge, and into the spec before the pull request leaves draft.`,
+          options: options.map((op) => ({ id: op.id, label: op.label })), optionsBy: "the security reviewer",
+          recommendation: fd.recommendation as string,
+          costOfDelay: `${f.id} can't reach validation.`,
+        });
+        await f.exclusive(() => f.append([{ type: "late_choice_filed", finding: r.n, item: id }], `${f.id}: ${id} asks ${findingRef(r.n)} (F-015 FR-32)`));
+      }
+    }
+    return lateChoices(f).filter((c) => !c.option).map((c) => c.item);
+  }
+
+  /** The findings of the feature's newest Security and Testability Review report on factory/state. */
+  async function gate1Findings(p: Project, id: string): Promise<Array<Record<string, unknown>>> {
+    for (const dir of [`runs/${id}/security_testability_review`, `runs/${id}/security_gate_1`]) {
+      const names = (await p.state_repo!.list(dir).catch(() => [])).map((x) => path.posix.basename(x.path)).filter((x) => /^security-reviewer-\d+\.json$/.test(x));
+      const last = names.sort((a, b) => Number(/(\d+)\.json$/.exec(a)?.[1]) - Number(/(\d+)\.json$/.exec(b)?.[1])).at(-1);
+      if (!last) continue;
+      try {
+        const body = JSON.parse((await p.state_repo!.read(`${dir}/${last}`))?.toString("utf8") ?? "{}")?.body;
+        return Array.isArray(body?.findings) ? body.findings : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+
+  /** F-015 FR-32 (4): the answered choices written into the spec on the feature branch, once each. */
+  async function writeLateChoices(p: Project, f: FeatureInterview): Promise<void> {
+    const answered = lateChoices(f).filter((c) => c.option);
+    const specPath = f.state.lastSpecReady?.spec_path;
+    if (!answered.length || !specPath) return;
+    const head = await git.revParse(p.real!, `refs/heads/${f.state.branch}`);
+    if (!head) throw new Error(`the branch ${f.state.branch} is gone`);
+    const current = (await readFileAt(git, p.real!, head, specPath, 1024 * 1024, "The spec")).toString("utf8");
+    const next = specWithChoices(current, answered, iso(clock.now()).slice(0, 10));
+    if (next === current) return;
+    const wt = await prepareWorktree(git, p.real!, path.join(path.dirname(worktreeDir(p, f.id)), `${f.id}-choices`), f.state.branch, undefined, head);
+    await populateWorktree(git, p.real!, head, wt.path, wt.gitDir);
+    fs.writeFileSync(path.join(wt.path, ...specPath.split("/")), next);
+    const policy: RolePolicy = { role: "engine", tools: [], read: { allow: [], deny: [] }, write: { allow: [specPath], deny: [] }, commands: [], network: [], mayRequest: [] };
+    const c = await commitWorktree({
+      git, gitDir: wt.gitDir, worktree: wt.path, branch: f.state.branch, base: head, policy, scanner, tmpDir,
+      message: `${f.id}: the owner's decisions after sign-off in the spec (F-015 FR-32)`, limits: worktreeLimits(p.limits!),
+    });
+    if (c.status !== "committed") throw new Error(`the owner's decisions after sign-off weren't written into the spec (${c.status})`);
   }
 
   /** FR-29: CI-only tests count only where the code repo's main has a required check to run them. */
@@ -4828,6 +4936,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       await prRefused(p, f, `dod:${head}`, `${f.id} isn't done yet`, `definition of done item${missing.length > 1 ? "s" : ""} ${missing.map((i) => i.n).join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} met at ${head}`);
       return;
     }
+    await writeLateChoices(p, f);
     // SR-2: each token is checked before the first push with it; nothing reaches a code repo before stage 9.
     // FR-19: the code repo's token and the config repo's token may differ, and each is checked on a repo it serves.
     const codeToken = tokenFor(p, repo);
@@ -5200,6 +5309,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       `The security standards, as data:\n${loaded.standards.factoryText}${loaded.standards.additionsText ? `\n\nThe project's additions (${loaded.standards.additionsPath}):\n${loaded.standards.additionsText}` : ""}`,
       semgrepData,
       ...ciNote(f),
+      ...lateNote(lateChoices(f)),
       await diffData(ctx, co.base, co.head, caps.testRun.outputBytes),
     ].join("\n\n");
     let findings: CodeReviewFinding[] = [];
@@ -5283,6 +5393,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       block("The Code Review report", gate2),
       block("Tests changed to fix test-code failures, with the spec section each cites, one JSON object per line", testChanges.join("\n")),
       ...ciNote(f),
+      ...lateNote(lateChoices(f)),
       await diffData(ctx, co.base, co.head, caps.testRun.outputBytes),
     ].join("\n\n");
     const testGlobs = buildPolicy(m.raw, "test-engineer", ctx.target.name).write.allow;
@@ -6087,5 +6198,6 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   if (reviewLinks) pollers.push(watchLinks());
   for (const p of projects) if (p.waitKey) p.waitWas = await p.waitKey().catch(() => null);
   if (o.projectPollMs !== 0) watcher = watchProjects();
+  markStarted();
   return handle;
 }

@@ -208,6 +208,8 @@ export class InterviewState {
   researchCalls = 0;
   lastSpecReady: { passed: boolean; at: string; spec_path: string; spec_version: number } | null = null;
   readonly stReview: StReviewState = { runs: 0, findings: [], pending: false, blocked: null, riskFiled: [], reportAt: null, itemsAtReport: 0, decided: new Map(), accepted: new Map(), extraRuns: 0, unresolvedSent: 0, unresolvedRounds: 0 };
+  /** F-015 FR-32: owner choices the Security and Testability Review only recorded, asked during the build, by finding number. */
+  readonly lateChoices = new Map<number, { item: string; option?: string; label?: string }>();
   readonly readiness: ReadinessState = { last: null, runs: 0, signoff: null, signedOff: null };
   returns: Return[] = [];
   /** F-015: the build's recorded actions in order; the build machine is rebuilt from them (ADR 0031). */
@@ -311,6 +313,16 @@ export class InterviewState {
         if (rec) rec.needs_owner = false;
         break;
       }
+      case "late_choice_filed":
+        this.lateChoices.set(e.finding as number, { item: e.item as string });
+        break;
+      case "late_choice_decided":
+        this.lateChoices.set(e.finding as number, { item: e.item as string, option: e.option as string, label: e.label as string });
+        break;
+      case "late_choice_withdrawn":
+        // FR-32: answered without an option, so the engine asks again.
+        this.lateChoices.delete(e.finding as number);
+        break;
       case "st_review_unblocked":
         this.stReview.blocked = null;
         break;
@@ -370,6 +382,7 @@ export class InterviewState {
         this.stReview.itemsAtReport = this.order.length;
         this.stReview.decided.clear();
         this.stReview.accepted.clear();
+        this.lateChoices.clear();
         this.stReview.unresolvedSent = 0;
         this.stReview.unresolvedRounds = 0;
         break;
