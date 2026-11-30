@@ -274,7 +274,7 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
       const held = classifyHeld(cmd, host?.askExtra ?? []);
       if (held?.list === "denied") {
         log.warn(`${policy.role}: ${name} command refused (denied list, ${held.matched}): ${JSON.stringify(cmd).slice(0, 300)}`);
-        return deny(`${held.matched} is never run for an agent: the engine pushes the feature branch itself, and nothing is published or deployed without the owner's review (F-027 FR-13); treat this step as not done`);
+        return deny(`${held.matched} is never run for an agent: the engine pushes the feature branch, opens the pull request and checks CI itself, and nothing is published or deployed without the owner's review (F-027 FR-13); treat this step as not done`);
       }
       if (host) {
         const matched = held?.matched ?? askMatch(cmd, host.askExtra);
@@ -530,6 +530,12 @@ export interface SessionEvents {
    * many processes were found.
    */
   onSilentTool?(): Promise<number>;
+  /**
+   * True while a tool call waits on the owner (a held command): that wait is
+   * the owner's, not a hang, so the watchdog leaves it alone and its clock
+   * starts again when the answer comes.
+   */
+  holding?(): boolean;
   /** Tests only; FR-20's 10 minutes otherwise. */
   silenceMs?: number;
 }
@@ -575,6 +581,10 @@ export async function runSession(sdk: AgentSdk, opts: SessionOptions, turns: Asy
   const silence = ev.silenceMs ?? TOOL_SILENCE_MS;
   const watchdog = ev.onSilentTool
     ? setInterval(() => {
+      if (ev.holding?.()) {
+        heard = now();
+        return;
+      }
       if (killing || open.size === 0 || now() - heard < silence) return;
       killing = true;
       void ev.onSilentTool!().catch(() => 0).finally(() => {

@@ -79,6 +79,29 @@ export interface WorkerResult {
  * worktree on the owner's PC, the engine's commit of what it changed, then
  * its report; an invalid report gets one resumed session with the reasons.
  */
+/**
+ * Role policy v2.7: the owner's time on a held command is off the session's
+ * clock, and off the FR-20 watchdog's (`holding`). The list and signal pass
+ * through: without the list every held command went to the owner (F-027 FR-13).
+ */
+export function holdingHost(h: HostGate, hold: () => (() => void) | undefined): { host: HostGate; holding: () => boolean } {
+  let n = 0;
+  const host: HostGate = {
+    ...h,
+    ask: async (command, matched, signal, held) => {
+      const release = hold();
+      n++;
+      try {
+        return await h.ask(command, matched, signal, held);
+      } finally {
+        n--;
+        release?.();
+      }
+    },
+  };
+  return { host, holding: () => n > 0 };
+}
+
 export async function runWorkerSessions(i: WorkerRunInput): Promise<WorkerResult> {
   let turn = i.first;
   let resume = i.resume;
@@ -103,18 +126,7 @@ export async function runWorkerSessions(i: WorkerRunInput): Promise<WorkerResult
       if (typeof caps === "string") return { ...result(`it reached the run's ${caps} cap`), sessions: n - 1 };
       let outcome: SessionOutcome;
       let timer: WallTimer | null = null;
-      // Role policy v2.7: the owner's time on an ask-rule item is off the session's clock.
-      const host: HostGate = {
-        ...i.host,
-        ask: async (command, matched) => {
-          const release = timer?.hold();
-          try {
-            return await i.host.ask(command, matched);
-          } finally {
-            release?.();
-          }
-        },
-      };
+      const { host, holding } = holdingHost(i.host, () => timer?.hold());
       const agent = await i.group.startAgent(i.policy, i.worktree, { sessionVolume: "run" });
       try {
         const abort = new AbortController();
@@ -132,6 +144,7 @@ export async function runWorkerSessions(i: WorkerRunInput): Promise<WorkerResult
           onSessionId: i.onSessionId,
           onEntry: (k, t) => i.group.transcript?.(k, t),
           wall: (onExpire) => (timer = new WallTimer(caps.wallTimeMs, onExpire)),
+          holding,
           ...(agent.killCommands
             ? {
               onSilentTool: async () => {

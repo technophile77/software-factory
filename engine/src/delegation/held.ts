@@ -7,12 +7,12 @@ import { ASK_PROGRAMS, ASK_SUBCOMMANDS, programName, splitWords } from "../polic
  */
 
 /** (b) Refused for every role, with no item and no model session (H-0305). */
-export const DENIED_PROGRAMS: readonly string[] = ["vercel", "netlify", "fly", "flyctl", "heroku", "doppler", "op", "vault", "gam", "railway"];
+export const DENIED_PROGRAMS: readonly string[] = ["gh", "vercel", "netlify", "fly", "flyctl", "heroku", "doppler", "op", "vault", "gam", "railway"];
 export const DENIED_SUBCOMMANDS: readonly (readonly [string, string])[] = [
   ["git", "push"], ["npm", "publish"], ["twine", "upload"], ["cargo", "publish"], ["npm", "login"], ["git", "credential"],
 ];
 /** (a) Always the owner's, blocking as before. */
-export const OWNER_ONLY_PROGRAMS: readonly string[] = ["gh", "ssh", "terraform", "aws", "az", "gcloud", "gsutil", "bq", "kubectl", "helm", "pulumi"];
+export const OWNER_ONLY_PROGRAMS: readonly string[] = ["ssh", "terraform", "aws", "az", "gcloud", "gsutil", "bq", "kubectl", "helm", "pulumi"];
 
 export type HeldList = "denied" | "owner" | "orchestrator";
 

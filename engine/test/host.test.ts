@@ -188,11 +188,11 @@ describe("the tool gate for sessions on the owner's PC", () => {
   it("holds a listed command for the owner once, though Claude Code checks it twice, and runs it only on approval", async () => {
     const wt = tmpdir();
     const denied = gateOf("software-developer", wt);
-    const r1 = await denied.gate("Bash", { command: "gh pr create" }, sig);
-    const r2 = await denied.gate("Bash", { command: "gh pr create" }, sig);
+    const r1 = await denied.gate("Bash", { command: "ssh host uptime" }, sig);
+    const r2 = await denied.gate("Bash", { command: "ssh host uptime" }, sig);
     expect(r1.behavior).toBe("deny");
     expect(r2.behavior).toBe("deny");
-    expect(denied.asked).toEqual(["gh pr create"]);
+    expect(denied.asked).toEqual(["ssh host uptime"]);
     expect((r1 as { message: string }).message).toMatch(/not done/);
 
     let n = 0;
