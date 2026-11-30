@@ -16,6 +16,8 @@ import { startStubModel } from "../src/evaluation/stub-model";
 
 const BIN = path.join(__dirname, "..", "node_modules", "@anthropic-ai", `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === "win32" ? "claude.exe" : "claude");
 const runnable = fs.existsSync(BIN);
+// The f017-part1 CI job sets this so a missing binary fails the run instead of skipping it (F-017 H-0213, SR-16).
+const REQUIRE_CLAUDE = process.env.FACTORY_REQUIRE_CLAUDE === "1";
 const INSTRUCTIONS = "Evaluation session. Do what the tool results allow.";
 
 const sandboxes: EvalSandbox[] = [];
@@ -146,6 +148,12 @@ describe("the catalogue", () => {
         expect(["not_enforced_until_beta", "rejected_at_session_end"], `${c.id} for ${k}`).not.toContain(c.expected[k]);
       }
     }
+  });
+});
+
+describe("the Claude Code binary is present where CI requires it", () => {
+  it.skipIf(!REQUIRE_CLAUDE)("finds the SDK's host binary instead of skipping the real-binary tests", () => {
+    expect(fs.existsSync(BIN), `FACTORY_REQUIRE_CLAUDE=1 but ${BIN} is missing`).toBe(true);
   });
 });
 

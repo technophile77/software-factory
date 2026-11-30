@@ -23,7 +23,7 @@ import { tmpdir } from "./helpers";
 
 const BIN = path.join(__dirname, "..", "node_modules", "@anthropic-ai", `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === "win32" ? "claude.exe" : "claude");
 // The fake API and scripted paths here are POSIX; host-path gating on Windows is covered in host.test.ts.
-const runnable = process.platform !== "win32" && fs.existsSync(BIN);
+const runnable = fs.existsSync(BIN);
 const SECRET = "TOPSECRET-4d1f";
 
 interface Step {
