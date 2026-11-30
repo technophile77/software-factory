@@ -128,16 +128,17 @@ describe("F-027 held commands (FR-13, FR-15)", () => {
     expect(classifyHeld("gam print users")?.list).toBe("denied");
     expect(classifyHeld("npm publish")?.list).toBe("denied");
     expect(classifyHeld("docker build . && git push")?.list).toBe("denied");
-    expect(classifyHeld("gh pr create")?.list).toBe("owner");
-    expect(classifyHeld("aws s3 ls")?.list).toBe("owner");
+    expect(classifyHeld("gh pr create")?.list).toBe("denied");
+    expect(classifyHeld("ssh host uptime")?.list).toBe("denied");
+    expect(classifyHeld("aws s3 ls")?.list).toBe("denied");
     expect(classifyHeld("echo `whoami`")?.list).toBe("owner");
     expect(classifyHeld("docker build .")).toMatchObject({ list: "orchestrator", program: "docker", subcommand: "build" });
     expect(classifyHeld("git remote -v")).toMatchObject({ list: "orchestrator", program: "git", subcommand: "remote" });
     expect(classifyHeld("stripe charges list", ["stripe"])).toMatchObject({ list: "orchestrator", program: "stripe", subcommand: "charges" });
     expect(classifyHeld("npm test")).toBeNull();
     // The owner's lists, exactly (FR-13): widening or moving one needs his approval.
-    expect([...DENIED_PROGRAMS].sort()).toEqual(["doppler", "fly", "flyctl", "gam", "heroku", "netlify", "op", "railway", "vault", "vercel"]);
-    expect([...OWNER_ONLY_PROGRAMS].sort()).toEqual(["aws", "az", "bq", "gcloud", "gh", "gsutil", "helm", "kubectl", "pulumi", "ssh", "terraform"]);
+    expect([...DENIED_PROGRAMS].sort()).toEqual(["aws", "az", "bq", "doppler", "fly", "flyctl", "gam", "gcloud", "gh", "gsutil", "helm", "heroku", "kubectl", "netlify", "op", "pulumi", "railway", "ssh", "terraform", "vault", "vercel"]);
+    expect(OWNER_ONLY_PROGRAMS).toEqual([]);
   });
 
   it("AC-10: the gate refuses a denied command with no item, and hands the rest over with their list", async () => {
@@ -147,15 +148,15 @@ describe("F-027 held commands (FR-13, FR-15)", () => {
     const policy: RolePolicy = { role: "software-developer", tools: ["Read", "Bash"], read: { allow: ["**"], deny: [...SECRET_DENIES] }, write: { allow: [], deny: [] }, commands: [], network: [], mayRequest: [] };
     const gate = toolGate(policy, wt, [], new MemoryLogger(), wt, false, host);
     const sig = { signal: new AbortController().signal };
-    for (const cmd of ["git push", "railway up", "gam info"]) {
+    for (const cmd of ["git push", "railway up", "gam info", "gh repo view", "ssh host uptime", "aws s3 ls"]) {
       const r = await gate("Bash", { command: cmd }, sig);
       expect(r.behavior).toBe("deny");
       expect((r as { message: string }).message).toMatch(/never run for an agent/);
     }
     expect(asked).toEqual([]);
-    expect((await gate("Bash", { command: "gh pr list" }, sig)).behavior).toBe("deny");
+    expect((await gate("Bash", { command: "echo `whoami`" }, sig)).behavior).toBe("deny");
     expect((await gate("Bash", { command: "docker build ." }, sig)).behavior).toBe("deny");
-    expect(asked).toEqual([{ cmd: "gh pr list", list: "owner" }, { cmd: "docker build .", list: "orchestrator" }]);
+    expect(asked).toEqual([{ cmd: "echo `whoami`", list: "owner" }, { cmd: "docker build .", list: "orchestrator" }]);
   });
 
   it("AC-12: an overruled `docker push` denies the next one by code; another subcommand isn't matched", () => {

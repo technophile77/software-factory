@@ -9,7 +9,7 @@ import { descendants, killUnder, realProcessOps } from "../src/agent/commands";
 import { HostGroup } from "../src/agent/host";
 import type { AgentSdk, SdkMessage } from "../src/agent/sdk";
 import { type HostGate, type SessionCaps, runSession, sessionOptions, toolGate } from "../src/agent/session";
-import { buildTurn } from "../src/build/worker";
+import { buildTurn, holdingHost } from "../src/build/worker";
 import { MemoryLogger } from "../src/log";
 import { type RolePolicy, SECRET_DENIES, effectiveRole } from "../src/policy/role-policy";
 import { Children } from "../src/proc";
@@ -161,6 +161,43 @@ describe("the session watchdog (FR-20)", () => {
     expect(out.status).toBe("complete");
   });
 
+  it("leaves a tool call alone while it waits on the owner, and starts its clock again after", async () => {
+    let release!: () => void;
+    const killed = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    let holding = true;
+    setTimeout(() => (holding = false), 300);
+    const t0 = Date.now();
+    let firedAt = 0;
+    await runSession(hungSdk(killed), opts(), oneTurn(), CAPS, {
+      silenceMs: 60,
+      holding: () => holding,
+      onSilentTool: async () => {
+        calls++;
+        firedAt = Date.now() - t0;
+        release();
+        return 1;
+      },
+    });
+    expect(calls).toBe(1);
+    // Not while the owner was being asked: the 60 ms silence counts from the end of the hold.
+    expect(firedAt).toBeGreaterThanOrEqual(300);
+  });
+
+  it("passes a held command's list and signal through the worker's host, and holds while it waits", async () => {
+    let seen: unknown[] = [];
+    let during = false;
+    let held = 0;
+    const { host, holding } = holdingHost({ ask: async (...a) => ((seen = a), (during = holding()), true), askExtra: [] }, () => (held++, () => held--));
+    const ac = new AbortController();
+    const h = { list: "orchestrator" as const, matched: "docker build", program: "docker", subcommand: "build" };
+    expect(await host.ask("docker build .", "docker build", ac.signal, h)).toBe(true);
+    expect(seen).toEqual(["docker build .", "docker build", ac.signal, h]);
+    expect(during).toBe(true);
+    expect(holding()).toBe(false);
+    expect(held).toBe(0);
+  });
+
   it("does nothing while no tool call is open, however quiet the session is", async () => {
     let calls = 0;
     const sdk: AgentSdk = {
@@ -188,10 +225,10 @@ describe("background commands for build agents (FR-20, Role policy v2.11) and th
     const host: HostGate = { ask: async (c) => (asked.push(c), false), askExtra: [] };
     const gate = toolGate(policy("software-developer", ["Bash", "Monitor", "TaskStop"]), wt, [], new MemoryLogger(), wt, false, host);
     expect((await gate("Monitor", { description: "tests", timeout_ms: 60_000, command: "npm test" }, sig)).behavior).toBe("allow");
-    expect((await gate("Monitor", { description: "ssh", timeout_ms: 60_000, command: "ssh host uptime" }, sig)).behavior).toBe("deny");
+    expect((await gate("Monitor", { description: "docker", timeout_ms: 60_000, command: "docker build ." }, sig)).behavior).toBe("deny");
     // F-027 H-0305: git push is refused outright, without asking anyone.
     expect((await gate("Monitor", { description: "push", timeout_ms: 60_000, command: "git push origin x" }, sig)).behavior).toBe("deny");
-    expect(asked).toEqual(["ssh host uptime"]);
+    expect(asked).toEqual(["docker build ."]);
     expect((await gate("Monitor", { description: "ws", timeout_ms: 60_000, ws: { url: "wss://x" } }, sig)).behavior).toBe("deny");
     expect((await gate("TaskStop", { task_id: "b1" }, sig)).behavior).toBe("allow");
     const plain = toolGate(policy("software-developer", ["Bash"]), wt, [], new MemoryLogger(), wt, false, host);
