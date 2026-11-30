@@ -350,6 +350,8 @@ const fs = require("fs");
 const a = process.argv.slice(2);
 if (a[0] === "--version") { console.log("1.183.0"); process.exit(0); }
 fs.appendFileSync(${JSON.stringify(path.join(w.root, "semgrep-args.log"))}, a.join(" ") + "\n");
+// Semgrep runs in the review checkout before the reviewer; what it leaves there isn't the reviewer's change.
+fs.writeFileSync("semgrep-leftover.tmp", "");
 fs.writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ results: [{ check_id: "javascript.lang.eval", path: "src/export.js", start: { line: 1 }, extra: { severity: "WARNING", message: "Detected eval." } }], errors: [] }));
 process.exit(1);
 `);

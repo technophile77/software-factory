@@ -8,6 +8,7 @@ import { HostGate, RefusalMonitor, SessionCaps, SessionOutcome, denyAsk, runSess
 import type { RunUsed } from "../state/record";
 import type { WorktreeCommitResult } from "./worktree-commit";
 import type { Breach } from "./write-check";
+import { pathList } from "../build/checkout-state";
 
 /** SR-1, AC-3: the most a Security and Testability Review reviewer may have, whatever the project's policy says. */
 const REVIEWER_TOOLS = new Set(["Read", "Grep", "Glob", "Write", "Skill"]);
@@ -170,7 +171,8 @@ export async function runReviewerSessions(i: ReviewerRunInput): Promise<Reviewer
         if (v.status === "rejected") await i.onBreach(v.breaches);
         // Over a size limit is still a change outside the report, so the owner hears of it as of any other (AC-4).
         if (v.status === "over_limit") await i.onBreach([{ path: `(${v.cap} limit)`, reason: "not_allowed" }]);
-        return { outcome: total, invalid: "it changed files outside its report", breach: true, sessions: n };
+        const named = v.status === "rejected" ? v.breaches.map((b) => b.path).filter(Boolean) : [];
+        return { outcome: total, invalid: `it changed files outside its report${named.length ? ` (${pathList(named)})` : ""}`, breach: true, sessions: n };
       }
       if (outcome.status === "cap") return { outcome: total, invalid: `it reached the ${outcome.reason} cap`, breach: false, sessions: n };
       if (outcome.status === "error" && outcome.reason === "error_max_structured_output_retries") return { outcome: total, invalid: "no report", breach: false, sessions: n };
