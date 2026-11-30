@@ -3,7 +3,7 @@
 - **Id:** F-010
 - **Status:** Reopened for the v33 refresh (owner, 2026-11-30, decision card: "Refresh the full spec"). v32 was Approved (readiness gate passed 2026-11-12) but never built. v33 is a draft: it waits on OQ-9 to OQ-11, a Security and Testability Review of the changes, and the owner's sign-off.
 - **Requested by / date:** Alex, 2026-11-12
-- **Spec version:** 36 (draft)
+- **Spec version:** 37 (draft)
 
 ## v33 refresh: what changed since v32
 v32 was approved on 2026-11-12 and parked behind engine increments 3 and 4.
@@ -287,7 +287,7 @@ applies again at Beta.
 ## 7. Dependencies
 - Engine increments 3 and 4 (F-007 section 13, F-015): done.
 - F-009 `provenance: reference` for seeding interviews from an issue: built.
-- Security and Testability Review report `F-010-security-testability-review.md` (threat model, S9.7); a review of the v33 changes is still to come.
+- Security and Testability Review report `F-010-security-testability-review.md` (threat model, S9.7); the v33 changes are reviewed in `F-010-security-testability-review-v33.md`.
 - F-011 inbox on GitHub issues; F-015 FR-18 (auto-merge), FR-25 (`run_tests`),
   FR-26 (source issue), FR-29 (CI-only tests); F-018 terminal interview;
   F-023 FR-7 (lease); F-027 decision delegation.
@@ -337,6 +337,12 @@ Drafted by the analyst; SR-12 to SR-29 come from Security and Testability Review
 | SR-29 | The action log adds agent, repo id, issue number and a body hash. Dropped text is never logged. | Security and Testability Review #18 | Accepted from Security and Testability Review |
 | SR-10 | A `security_report` gets no public reply or label, and its material stays off every public branch (SR-14). | Analyst, amended by Security and Testability Review | Accepted |
 | SR-30 | A vulnerability report is made private until it is resolved (owner, 2026-11-12, thread): the engine moves it out of public view by transferring it to the private security intake repo (OQ-10 (a), v35), before any other step; the owner then opens the private advisory, and the fix happens only in private. Notification emails GitHub already sent when the issue opened can't be recalled; the Security item says so. | Owner | Approved (owner, 2026-11-12, thread; mechanism OQ-8 (b), decision card; replaced by OQ-10 (a), owner, 2026-11-30, decision card) |
+| SR-31 | The engine identifies its own writes only by the ids it recorded (comment ids in `actions.jsonl`, inbox issue numbers in the inbox records), never by author. An issue or comment by the owner's account that the engine didn't record is the owner's own: it is triaged, and on a `needs_info` issue the owner opened, his comment is the reporter's answer. Replaces the account tests in FR-2, FR-15 and the "Reply loops" edge case. | v33 review #2 | Proposed |
+| SR-32 | A repo named as any repo's `security_intake` is never built, triaged, onboarded for CI, or used as a feature's repo; its issues are read only to confirm a transfer. The engine refuses a manifest that turns `issues.enabled` on for an intake repo. | v33 review #3 | Proposed |
+| SR-33 | Just before FR-18's code checks on a fix PR, the engine asks GitHub for the issue author's permission on the repo (`GET /repos/{owner}/{repo}/collaborators/{username}/permission`, added to SR-1's calls). The PR follows `settings.auto_merge_up_to` only for `admin`, `maintain` or `write`; anything else, an error, or a deleted account means the owner merges. Replaces `author_association` in FR-20 and AC-30. | v33 review #4 | Proposed |
+| SR-34 | Accepted risk until Beta, if the owner accepts it: the project's owner token gains Issues write on every repo it covers, and until Beta code any agent runs can read that token (ADR 0026 risk 1), so a misbehaving or prompt-injected agent could comment on, label, close, edit or lock issues on all the project's repos under the owner's name. The engine's fixed call list (SR-17) limits only the engine. | v33 review #5 | Proposed (needs the owner's risk acceptance) |
+| SR-35 | The Security item for a moved vulnerability report gives the reporter's login and the steps to open the private advisory and add them, and says the reporter can't see the issue until then. | v33 review #6 | Proposed |
+| SR-36 | `triage_run_test` is filed with category Security, so F-027's code floor keeps it with the owner; a test fails if any H-0314 row becomes delegable. | v33 review #7 | Proposed |
 
 ### Until Beta: agents on the owner's PC (ADR 0026)
 Reopened on 2026-11-14 because containers are dropped until Beta. Each row
@@ -588,8 +594,8 @@ floor whatever the table says.
 
 ## 11. Readiness gate
 v33: reopened. Checks 1 to 5 carry over from v32 with the changes above;
-check 6 waits on the review of the v33 changes and on H-0309
-to H-0314.
+check 6 waits on OQ-12, SR-31 to SR-36 (from the v33 review,
+`F-010-security-testability-review-v33.md`) and H-0309 to H-0314.
 
 - [x] Clear objective
 - [x] Expected behavior defined
@@ -598,7 +604,7 @@ to H-0314.
 - [x] Assumptions explicit (A-1, A-2 approved)
 - [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-8 and
   the Security and Testability Review decisions (owner, 2026-11-12); v33:
-  the v33 review, and H-0309 to H-0314 still open
+  OQ-12, SR-31 to SR-36, and H-0309 to H-0314 still open
 
 ## 12. Change log
 | Version | Date | Change | Approved by |
@@ -639,6 +645,7 @@ to H-0314.
 | 34 | 2026-11-30 | OQ-9 decided (c): fix PRs follow the auto-merge setting only for issues from the owner or collaborators; FR-20 and AC-30 | Owner, 2026-11-30 (decision card) |
 | 35 | 2026-11-30 | OQ-10 decided (a): vulnerability reports move to a private security intake repo, the owner opens the advisory; the token gets Issues write only, no admin or advisory rights (SR-1, H-0309, H-0313) | Owner, 2026-11-30 (decision card) |
 | 36 | 2026-11-30 | OQ-11 decided (a): triage items and the stranger's-test card go to the owner; fix-lane items after the fix spec follow the delegation table; FR-21, AC-31 | Owner, 2026-11-30 (decision card) |
+| 37 | 2026-11-30 | Security and Testability Review of v33 to v36 (`F-010-security-testability-review-v33.md`): 0 Critical, 2 High, 3 Medium, 2 Low, 1 Info; SR-31 to SR-36 proposed; OQ-12 added | — |
 
 ## 13. Open questions
 | Id | Question | Category | Status |
@@ -654,3 +661,5 @@ to H-0314.
 | OQ-9 | **Decided: (c)** (owner, 2026-11-30, decision card). Who merges a fix PR (v33, R-11)? v32 said only the owner. Since then the engine can merge a feature PR by itself up to the maturity level in `settings.auto_merge_up_to` (F-015 FR-18), after code checks that tests and every check are green. (a) A fix PR is never auto-merged; the owner merges it, as v32 said. (b) A fix PR follows `settings.auto_merge_up_to` like any feature PR. (c) It follows the setting when the issue came from the owner or a repo collaborator; a fix for anyone else's issue waits for the owner. Recommended: (c). An outsider chose what the fix is about, and the owner's merge is the one human look at code an outsider steered; issues from the owner's own side get the speed the setting already allows. | Product | Decided (owner, 2026-11-30, decision card) |
 | OQ-10 | **Decided: (a)** (owner, 2026-11-30, decision card). Reopens OQ-8 (v33, R-12): how does the factory make a public vulnerability report private? OQ-8 (b) gives the token Administration write on every repo it covers. Since then: until Beta, code any agent runs can read the owner's credentials (ADR 0026 risk 1), so every fix lane's developer and test engineer could reach that admin right; and ADR 0037 kept Administration off even the CI token so nothing the factory holds can change branch protection. (a) The engine transfers the issue at once to a private security intake repo of the same owner, listed in the project's repos (`issues.security_intake`, H-0309), with Issues write only, then files a high-priority Security item; the owner opens the private advisory and adds the reporter from there. (b) Keep OQ-8 (b): the token gets Administration and Repository security advisories write, and the engine opens the advisory, adds the reporter and transfers the issue. (c) The owner does it all by hand from a Security item; the issue stays public until then. Recommended: (a). The report leaves public view within one check interval, as in (b), and no token gains admin. The cost: the owner opens the advisory by hand. | Security | Decided (owner, 2026-11-30, decision card) |
 | OQ-11 | **Decided: (a)** (owner, 2026-11-30, decision card). Who decides triage and fix-lane items now that the orchestrator decides delegable decisions filed after a spec's sign-off (v33, R-13; F-027, ADR 0038)? A fix spec has no owner sign-off; OQ-2 lets its cited evidence stand in for one. (a) Triage routing items (feature request, couldn't reproduce, still unclear, the daily digest) and the stranger's-test card go to the owner; once a fix spec exists, its stage items follow the delegation table as a signed-off feature's do, with the owner reviewing afterwards (H-0314). (b) Everything from triage and the fix lane goes to the owner. (c) The triage routing items are delegable too. Recommended: (a). It matches "without my input up to the pull request" for fixes, while new requirements (feature requests) and anything outsider-driven that runs code stay the owner's. Security items stay the owner's under every option (F-027 FR-2). | Architecture | Decided (owner, 2026-11-30, decision card) |
+
+| OQ-12 | Replies under the owner's account (v33 review #1). Since ADR 0017 the engine posts with the owner's own token, so every reply and label appears as the owner's own. (a) Keep the replies; each opens with a fixed line, "Automated reply from this project's issue triage.", that no override can remove, and the question slot starts off per repo (SR-15's switch). (b) Labels only, no replies; `needs_info` becomes a Product item for the owner. (c) Replies come from a separate machine account for the project (ADR 0006 `machine_account` mode). Recommended: (a). | Security | Open |
