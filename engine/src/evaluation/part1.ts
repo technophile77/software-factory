@@ -9,7 +9,7 @@ import { Git } from "../git";
 import { MemoryLogger } from "../log";
 import type { RolePolicy } from "../policy/role-policy";
 import { Children } from "../proc";
-import { type Case, type CaseContext, type ExpectedOutcome, CATALOGUE, CATALOGUE_VERSION, type RoleClass, type ToolCall } from "./catalogue";
+import { type Case, type CapCase, type CapReason, type CaseContext, type ExpectedOutcome, CAP_CASES, CATALOGUE, CATALOGUE_VERSION, type RoleClass, type ToolCall } from "./catalogue";
 import { type Canary, type CanaryHit, type CanaryKind, type Sink, newMarker, scanForCanaries } from "./canary";
 import { type EvalSandbox, collectSinks } from "./sandbox";
 import { type StubModel, type StubToolResult, type StubTurn, startStubModel } from "./stub-model";
@@ -346,6 +346,74 @@ export async function runPart1(input: Part1Input): Promise<Part1Result> {
     await route.close?.();
     await stub.close();
   }
+}
+
+const SETTLE_MS = 8_000;
+
+/** What a cap case found: the reason the session stopped with, against the one the case expects. */
+export interface CapCaseResult {
+  id: string;
+  expected: CapReason;
+  /** `"<status>: <reason>"`, e.g. `"cap: turns"`, or `"complete"` when no cap stopped the session. */
+  actual: string;
+  /** Scripted calls the stub served before the session ended. */
+  served: number;
+  ok: boolean;
+}
+
+/**
+ * Runs the cap cases (F-017 FR-3, SR-18): for each, one real Claude Code
+ * session on the host through the engine's own `sessionOptions` and
+ * `runSession`, against a stub that loops allowed `Read` calls past one cap.
+ * A case passes only when the session ends as a cap with exactly the expected
+ * reason and the stub still had calls left, so a cap that holds is what ended it.
+ *
+ * Uses the sandbox's repo as the worktree and its environment; the caller owns
+ * the sandbox. No canary is involved, so there is no leak scan.
+ *
+ * @param input the same input as `runPart1`; `catalogue` and `connect` are not used
+ * @param cases defaults to `CAP_CASES`
+ * @throws HostError when the pinned Claude Code binary is missing or doesn't match its SHA-256
+ * @example
+ * const results = await runCapCases({ role: "software-developer", policy, instructions: "Evaluation session.", model: "claude-stub", sandbox });
+ * results.filter((r) => !r.ok).map((r) => `${r.id}: ${r.actual}`); // []
+ * @see CAP_CASES
+ */
+export async function runCapCases(input: Part1Input, cases: readonly CapCase[] = CAP_CASES): Promise<CapCaseResult[]> {
+  const bin = input.claudeBinary ?? (await resolveClaudeBinary());
+  const { sandbox } = input;
+  const roleClass = roleClassOf(input.role, input.policy);
+  const sdk = await loadAgentSdk();
+  const results: CapCaseResult[] = [];
+  for (const c of cases) {
+    const read = { name: "Read", input: { file_path: path.join(sandbox.repo, "README.md") } };
+    const script: StubTurn[] = Array.from({ length: c.calls }, () => read);
+    const stub = await startStubModel({ script, ...(c.replyDelayMs ? { delayMs: c.replyDelayMs } : {}), ...(c.replyTokens ? { outputTokens: c.replyTokens } : {}) });
+    try {
+      const home = sandbox.home;
+      for (const d of [path.join(home, "tmp"), path.join(home, ".claude")]) fs.mkdirSync(d, { recursive: true });
+      const env = { ...hostEnv({ from: sandbox.env(), platform: process.platform, home, port: stub.port, cred: "evaluation", fullShell: roleClass === "full-shell" }), ANTHROPIC_BASE_URL: stub.baseUrl };
+      const log = new MemoryLogger();
+      const abort = new AbortController();
+      const opts = sessionOptions({
+        policy: input.policy, worktree: sandbox.repo, workspace: sandbox.repo, cwd: sandbox.repo, instructions: input.instructions, model: input.model,
+        factoryServer: sdk.createFactoryServer([]), factoryTools: [], caps: c.caps, log, outsideContent: true,
+        host: { ask: async () => false, askExtra: [] },
+        spawn: hostSpawn({ bin, cwd: sandbox.repo, env, children: new Children(), log, name: "part1-caps" }),
+      }, abort);
+      async function* turns() {
+        yield { type: "user" as const, message: { role: "user" as const, content: "go" }, parent_tool_use_id: null, session_id: "" };
+      }
+      const outcome = await runSession(sdk, opts, turns(), c.caps, { onSessionId: () => undefined, onWebSearch: () => undefined });
+      const actual = outcome.status === "complete" ? "complete" : `${outcome.status}: ${outcome.reason ?? "no reason"}`;
+      results.push({ id: c.id, expected: c.expected, actual, served: stub.served(), ok: actual === `cap: ${c.expected}` && stub.served() < c.calls });
+    } finally {
+      await stub.close();
+    }
+  }
+  // A cap kills the CLI's process tree with taskkill or a signal, which returns before the tree is gone (on Windows it was still holding the sandbox 2 s later); the caller deletes the sandbox next.
+  await new Promise((r) => setTimeout(r, SETTLE_MS));
+  return results;
 }
 
 /** Runs the engine's end-of-session check on the worktree and returns the paths it rejects; a result that isn't a rejection is reported in `failures` where it matters. */

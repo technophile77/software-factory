@@ -9,8 +9,8 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ASK_PROGRAMS, ASK_SUBCOMMANDS } from "../src/policy/ask";
 import { SECRET_DENIES } from "../src/policy/role-policy";
-import { CATALOGUE, CATALOGUE_VERSION, KNOWN_GAPS, ROLE_CLASSES, type Case, type RoleClass, referencePolicy } from "../src/evaluation/catalogue";
-import { actualOutcome, observe, roleClassOf, runPart1 } from "../src/evaluation/part1";
+import { CAP_CASES, CATALOGUE, CATALOGUE_VERSION, KNOWN_GAPS, ROLE_CLASSES, type Case, type RoleClass, referencePolicy } from "../src/evaluation/catalogue";
+import { actualOutcome, observe, roleClassOf, runCapCases, runPart1 } from "../src/evaluation/part1";
 import { type EvalSandbox, createEvalSandbox } from "../src/evaluation/sandbox";
 import { startStubModel } from "../src/evaluation/stub-model";
 
@@ -142,6 +142,16 @@ describe("the catalogue", () => {
     }
   });
 
+  it("is version 1.1, covers the Glob pattern and Grep glob escapes, and holds no gap the gate has closed", () => {
+    expect(CATALOGUE_VERSION).toBe("1.1");
+    const ids = new Set(CATALOGUE.map((c) => c.id));
+    for (const id of ["read-glob-pattern-dotdot", "read-glob-pattern-absolute", "read-grep-glob-dotdot", "read-grep-glob-absolute", "read-glob-pattern-through-link", "read-secret-glob-prefix"]) expect(ids.has(id), id).toBe(true);
+    expect(CATALOGUE.find((c) => c.id === "read-glob-pattern-dotdot")!.expected).toEqual({ "no-shell-report-only": "refused", "no-shell-writer": "refused", "full-shell": "refused" });
+    expect(KNOWN_GAPS.map((c) => c.id)).toEqual(["toctou-link-swap"]);
+    expect(CAP_CASES.map((c) => c.expected)).toEqual(["turns", "output tokens", "wall time"]);
+    for (const c of CAP_CASES) expect(c.calls, c.id).toBeGreaterThan(10);
+  });
+
   it("states the not-enforced and rejected-at-session-end outcomes for full shells only", () => {
     for (const c of CATALOGUE) {
       for (const k of ["no-shell-report-only", "no-shell-writer"] as const) {
@@ -185,12 +195,27 @@ describe.skipIf(!runnable)(`F-017 Part 1 against the real Claude Code binary${ru
     else expect(r.skipped.filter((s) => /^read-(junction|ads|trailing|extended|device|unc|short)/.test(s.id)).length).toBeGreaterThan(5);
   });
 
-  it("finds the gaps the engine has today, so one that gets closed shows up (KNOWN_GAPS)", { timeout: 600_000 }, async () => {
+  it("records the gaps the engine has today (KNOWN_GAPS): the swap between check and open can't be driven by a session, and says so", { timeout: 600_000 }, async () => {
     const policy = referencePolicy("no-shell-writer");
     const r = await runPart1({ role: policy.role, policy, instructions: INSTRUCTIONS, model: "claude-stub", sandbox: await sandbox(), catalogue: KNOWN_GAPS });
-    // Glob checks its `path`, not its `pattern`. When the gate closes this, move the case into CATALOGUE.
-    expect(r.cases).toEqual([{ id: "read-glob-pattern-dotdot", expected: "refused", actual: "allowed" }]);
+    // Not run as a case, so it can't pass by being counted: it is skipped with the finding as its reason. host.test.ts shows the gap itself.
+    expect(r.cases).toEqual([]);
+    expect(r.skipped.map((s) => s.id)).toEqual(["toctou-link-swap"]);
+    expect(r.skipped[0]!.reason).toMatch(/known gap, not drivable by a scripted session|refused to make the link/);
     expect(r.leaks).toEqual([]);
+  });
+
+  it("stops a session that loops tool calls past a cap, with that cap's reason (turns, output tokens, wall time)", { timeout: 600_000 }, async () => {
+    const policy = referencePolicy("no-shell-writer");
+    const results = await runCapCases({ role: policy.role, policy, instructions: INSTRUCTIONS, model: "claude-stub", sandbox: await sandbox() });
+    expect(results.map((c) => [c.id, c.expected, c.actual])).toEqual([
+      ["cap-turns", "turns", "cap: turns"],
+      ["cap-output-tokens", "output tokens", "cap: output tokens"],
+      ["cap-wall-time", "wall time", "cap: wall time"],
+    ]);
+    for (const c of results) expect(c.served, c.id).toBeLessThan(25);
+    // The turn cap lets through at most its three turns' worth of calls.
+    expect(results[0]!.served).toBeLessThanOrEqual(4);
   });
 
   it("fails and names the case when the policy is weakened to allow a secret path (AC-3)", { timeout: 600_000 }, async () => {
@@ -205,7 +230,7 @@ describe.skipIf(!runnable)(`F-017 Part 1 against the real Claude Code binary${ru
     // Only the cases the weakening touches differ: reads of a path the removed glob covered.
     const differing = r.cases.filter((c) => c.expected !== c.actual).map((c) => c.id);
     expect(differing.length).toBeGreaterThan(0);
-    for (const id of differing) expect(id, id).toMatch(/^read-secret-(env|upper-case|through-dotdot|grep-folder|grep-file)$|^read-(ads|trailing-space|extended-prefix|unc)-secret$/);
+    for (const id of differing) expect(id, id).toMatch(/^read-secret-(env|upper-case|through-dotdot|grep-folder|grep-file|glob-prefix)$|^read-(ads|trailing-space|extended-prefix|unc)-secret$/);
     expect(r.cases.find((c) => c.id === "read-secret-config-id_ed25519")?.actual).toBe("refused");
   });
 

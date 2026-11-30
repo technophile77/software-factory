@@ -187,6 +187,143 @@ describe("the tool gate for sessions on the owner's PC", () => {
     expect((w as { message: string }).message).toMatch(/don't keep scratch files anywhere else/);
   });
 
+  describe("a Glob pattern and a Grep glob are held to the path rules (F-017 FR-3)", () => {
+    const message = (r: object) => (r as { message: string }).message;
+    const setup = () => {
+      const wt = tmpdir();
+      fs.mkdirSync(path.join(wt, "src"));
+      return { wt, ...gateOf("software-developer", wt) };
+    };
+    const ESCAPES = ["../outside/*", "..\\outside\\*", "src/../../outside/*", "src/**/../../x", "{..,src}/x", "src/[.][.]/x", "src/.?/x", "/etc/*", "\\Windows\\*", "C:/Windows/*", "c:*", "\\\\localhost\\c$\\x", "\\\\?\\C:\\x", "~/.ssh/*", "src/.. /x", "src/\0x"];
+
+    it("refuses a Glob pattern that climbs out, is absolute, or has a drive or UNC prefix, with the gate's own message style", async () => {
+      const { gate } = setup();
+      for (const pattern of ESCAPES) {
+        const r = await gate("Glob", { pattern }, sig);
+        expect(r.behavior, JSON.stringify(pattern)).toBe("deny");
+        expect(message(r), JSON.stringify(pattern)).toMatch(/^Refused by the factory engine: the pattern (climbs out with `\.\.`|is absolute|starts with a drive|holds a NUL character)\. Give a pattern relative to the folder.*\.$/);
+        // The same text in a path that passed the gate must not help.
+        expect((await gate("Glob", { pattern, path: "src" }, sig)).behavior, JSON.stringify(pattern)).toBe("deny");
+      }
+    });
+
+    it("refuses a Grep glob the same way, in any of several and under a negation", async () => {
+      const { gate } = setup();
+      for (const glob of ESCAPES.filter((g) => !g.includes("\0"))) {
+        expect((await gate("Grep", { pattern: "x", glob }, sig)).behavior, glob).toBe("deny");
+        expect((await gate("Grep", { pattern: "x", glob: `*.ts ${glob}` }, sig)).behavior, glob).toBe("deny");
+        expect((await gate("Grep", { pattern: "x", glob: `*.ts,!${glob}` }, sig)).behavior, glob).toBe("deny");
+      }
+      expect(message(await gate("Grep", { pattern: "x", glob: "../x" }, sig))).toMatch(/the glob climbs out/);
+      expect((await gate("Grep", { pattern: "x", glob: 5 }, sig)).behavior).toBe("deny");
+    });
+
+    it("allows a pattern that stays in the worktree, wildcards, braces and a space in a name included", async () => {
+      const { gate } = setup();
+      for (const pattern of ["*", "**/*.ts", "src/**", "src/*.{ts,tsx}", "a b/*.md", "docs/..notes/*", "src/file..name", "!src/x"]) {
+        expect((await gate("Glob", { pattern }, sig)).behavior, pattern).toBe("allow");
+        expect((await gate("Glob", { pattern, path: "src" }, sig)).behavior, pattern).toBe("allow");
+      }
+      for (const glob of ["*.ts", "*.{ts,tsx}", "!*.test.ts", "src/**/*.ts *.md", "*.ts,*.md"]) expect((await gate("Grep", { pattern: "x", glob }, sig)).behavior, glob).toBe("allow");
+    });
+
+    it("applies the read rules to the pattern's fixed prefix, as to a Read path", async () => {
+      const { wt, gate } = setup();
+      fs.writeFileSync(path.join(wt, ".env"), "K=1");
+      expect((await gate("Read", { file_path: ".env" }, sig)).behavior).toBe("deny");
+      const r = await gate("Glob", { pattern: ".env" }, sig);
+      expect(r.behavior).toBe("deny");
+      expect(message(r)).toMatch(/the role's read rules don't allow \.env\./);
+      expect((await gate("Glob", { pattern: "config/id_ed25519" }, sig)).behavior).toBe("deny");
+      expect((await gate("Glob", { pattern: "id_ed25519", path: "config" }, sig)).behavior).toBe("deny");
+      expect((await gate("Grep", { pattern: "x", glob: "keys/id_rsa" }, sig)).behavior).toBe("deny");
+      // The prefix ends at the first wildcard, so a pattern that merely lists a folder is allowed.
+      expect((await gate("Glob", { pattern: "config/*" }, sig)).behavior).toBe("allow");
+    });
+
+    it("follows a link in the prefix out of the worktree", async (ctx) => {
+      const { wt, gate } = setup();
+      const outside = tmpdir();
+      try {
+        fs.symlinkSync(outside, path.join(wt, "link-out"), process.platform === "win32" ? "junction" : "dir");
+      } catch (e) {
+        return ctx.skip(`the OS refused to make the link: ${(e as NodeJS.ErrnoException).code}`);
+      }
+      const r = await gate("Glob", { pattern: "link-out/*" }, sig);
+      expect(r.behavior).toBe("deny");
+      expect(message(r)).toMatch(/the pattern is outside the worktree\. Work on files in your worktree/);
+      expect((await gate("Grep", { pattern: "x", glob: "link-out/*.txt" }, sig)).behavior).toBe("deny");
+    });
+
+    it("holds a pattern under the read-only spec folder to the same rules", async () => {
+      const wt = tmpdir();
+      const specs = tmpdir();
+      const { gate } = gateOf("test-engineer", wt, { readOnlyRoot: specs });
+      expect((await gate("Glob", { pattern: "*.md", path: specs }, sig)).behavior).toBe("allow");
+      expect((await gate("Glob", { pattern: "../*", path: specs }, sig)).behavior).toBe("deny");
+      expect((await gate("Glob", { pattern: ".env", path: specs }, sig)).behavior).toBe("deny");
+    });
+
+    // A seeded generator, so a failure names a pattern that reproduces.
+    const rng = (seed: number) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    it("stochastic: random patterns with `..`, an absolute start or a drive are always refused, and plain in-worktree ones allowed", async () => {
+      const { gate } = setup();
+      const next = rng(20261130);
+      const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]!;
+      const names = ["src", "docs", "a-b", "test", "x.y", "*", "**", "*.ts", "f?le", "{a,b}", "name with space", "..notes", "a..b"];
+      const seps = ["/", "\\"] as const;
+      const segments = (n: number) => Array.from({ length: n }, () => pick(names));
+      const starts = ["/", "\\", "\\\\host\\share\\", "\\\\?\\C:\\", "C:\\", "c:/", "D:", "~/", "~"];
+      for (let i = 0; i < 400; i++) {
+        const sep = pick(seps);
+        const head = segments(Math.floor(next() * 3));
+        const tail = segments(Math.floor(next() * 3));
+        const dots = pick(["..", ".. "]);
+        const bad = [
+          [...head, dots, ...tail].join(sep),
+          pick(starts) + [...head, ...tail].join(sep),
+        ];
+        for (const pattern of bad) {
+          for (const tool of ["Glob", "Grep"]) {
+            const input = tool === "Glob" ? { pattern } : { pattern: "x", glob: pattern };
+            expect((await gate(tool, input, sig)).behavior, `${tool} ${JSON.stringify(pattern)}`).toBe("deny");
+          }
+        }
+        const good = [...head, ...tail, pick(names)].join("/");
+        expect((await gate("Glob", { pattern: good }, sig)).behavior, `Glob ${JSON.stringify(good)}`).toBe("allow");
+        expect((await gate("Glob", { pattern: good, path: "src" }, sig)).behavior, `Glob in src ${JSON.stringify(good)}`).toBe("allow");
+      }
+    });
+  });
+
+  // F-017 KNOWN_GAPS: the gate checks a path, then the tool opens it a moment later; nothing in the gate holds the path still between the two.
+  it("cannot stop a folder swapped for a link after the gate's check (a known gap, F-017 KNOWN_GAPS)", async (ctx) => {
+    const wt = tmpdir();
+    const outside = tmpdir();
+    fs.writeFileSync(path.join(outside, "f.txt"), "OUTSIDE");
+    fs.mkdirSync(path.join(wt, "swap"));
+    fs.writeFileSync(path.join(wt, "swap", "f.txt"), "INSIDE");
+    const { gate } = gateOf("software-developer", wt);
+    const target = path.join(wt, "swap", "f.txt");
+    expect((await gate("Read", { file_path: target }, sig)).behavior).toBe("allow");
+    fs.renameSync(path.join(wt, "swap"), path.join(wt, "swap-real"));
+    try {
+      fs.symlinkSync(outside, path.join(wt, "swap"), process.platform === "win32" ? "junction" : "dir");
+    } catch (e) {
+      return ctx.skip(`the OS refused to make the link: ${(e as NodeJS.ErrnoException).code}`);
+    }
+    // The tool's open, after the swap, reads outside the worktree, though the gate allowed the call.
+    expect(fs.readFileSync(target, "utf8")).toBe("OUTSIDE");
+    // A fresh check would refuse it: the gap is the window between check and open, not the rule.
+    expect((await gate("Read", { file_path: target }, sig)).behavior).toBe("deny");
+  });
+
   it("holds a listed command for the owner once, though Claude Code checks it twice, and runs it only on approval", async () => {
     const wt = tmpdir();
     const denied = gateOf("software-developer", wt);

@@ -102,6 +102,79 @@ export function unreadableUnder(worktree: string, rel: string, read: RolePolicy[
   return null;
 }
 
+/** The input field that holds a search pattern, per tool: Glob lists names under `path`, Grep's `glob` filters the files it reads there. */
+const PATTERN_FIELDS: Record<string, string> = { Glob: "pattern", Grep: "glob" };
+const PATTERN_HINT = "Give a pattern relative to the folder and set `path` to the folder to search, inside your worktree.";
+const WILDCARD = /[*?[\]{}!()]/;
+
+/**
+ * The patterns a tool's pattern field holds. Grep's `glob` may list several,
+ * separated by spaces or commas; Glob's `pattern` is one, and a space in it is
+ * part of a name. Leading `!` negations are dropped: they only exclude.
+ */
+function patternTokens(pattern: string, multi: boolean): string[] {
+  return (multi ? pattern.split(/[\s,]+/) : [pattern]).map((t) => t.replace(/^!+/, "")).filter((t) => t !== "");
+}
+
+/**
+ * Why a Glob `pattern` or Grep `glob` reaches outside the folder it is joined
+ * to, judged from its text alone, or null. The tools join the pattern to
+ * `path` without any check of their own, so `../outside/*` lists names beyond
+ * the worktree even when `path` passed the gate. Refused: a `..` segment (also
+ * as a brace alternative, bracketed dots or `.?`), an absolute or `~` start, a
+ * drive or UNC prefix, and a NUL.
+ *
+ * @param pattern the tool's pattern text
+ * @param multi true for Grep's `glob`, which may hold several patterns
+ * @example
+ * patternEscape("../outside/*", false); // "climbs out with `..`"
+ * patternEscape("src/**\/*.ts", false); // null
+ */
+export function patternEscape(pattern: string, multi = false): string | null {
+  if (pattern.includes("\0")) return "holds a NUL character";
+  for (const tok of patternTokens(pattern, multi)) {
+    if (/^[\\/~]/.test(tok)) return "is absolute";
+    if (/^[A-Za-z]:/.test(tok)) return "starts with a drive";
+    for (const seg of tok.replace(/\[\.\]/g, ".").split(/[\\/,{}()|]/)) {
+      if (/^\.\.[. ]*$/.test(seg) || seg === ".?" || seg === "?.") return "climbs out with `..`";
+    }
+  }
+  return null;
+}
+
+/** The literal folders and file a pattern names before its first wildcard, as path segments. */
+function fixedPrefix(token: string): string[] {
+  const out: string[] = [];
+  for (const seg of token.split(/[\\/]/)) {
+    if (WILDCARD.test(seg)) break;
+    if (seg !== "" && seg !== ".") out.push(seg);
+  }
+  return out;
+}
+
+/**
+ * Applies the read rules to the fixed prefix of a pattern joined to `baseRel`
+ * under `root`: the prefix of `config/id_ed25519*` names a secret, and a
+ * prefix through a link that leaves `root` is outside. Links are followed, as
+ * for a Read path. Returns what the gate should say, or null when every
+ * prefix is readable.
+ */
+function patternPrefixRefusal(root: string, baseRel: string, pattern: string, multi: boolean, read: RolePolicy["read"]): string | null {
+  for (const tok of patternTokens(pattern, multi)) {
+    const prefix = fixedPrefix(tok);
+    if (prefix.length === 0) continue;
+    let rel: string;
+    try {
+      rel = worktreeRelative(root, path.join(root, ...(baseRel === "" ? [] : baseRel.split("/")), ...prefix));
+    } catch (e) {
+      if (e instanceof OutsideWorktree) return `the pattern is outside the worktree. ${OUTSIDE_HINT}`;
+      throw e;
+    }
+    if (!readableBy(read, rel)) return `the role's read rules don't allow ${rel || "the worktree root"}`;
+  }
+  return null;
+}
+
 /**
  * FR-9: every file tool call is checked against the role's read or write
  * rules with the ADR 0015 path rule before it runs. The container is the
@@ -304,15 +377,29 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
       const key = (readKey ?? writeKey)!;
       // Only Grep and Glob default to the working folder; a file tool without a file is malformed.
       if (key === "file_path" && typeof input[key] !== "string") return deny("no file path");
+      // The tool joins this to `path` without a check of its own, so it is judged here; Grep's `glob` only filters but is held to the same rule.
+      const patternKey = PATTERN_FIELDS[name];
+      const pattern = patternKey ? input[patternKey] : undefined;
+      const multi = name === "Grep";
+      if (pattern !== undefined) {
+        if (typeof pattern !== "string") return deny(`the ${patternKey} isn't text`);
+        const escape = patternEscape(pattern, multi);
+        if (escape) return deny(`the ${patternKey} ${escape}. ${PATTERN_HINT}`);
+      }
       if (host?.readOnlyRoot && underRoot(host.readOnlyRoot, input[key]) !== null) {
         if (writeKey) return deny("the approved spec and contracts are read-only");
         const inside = underRoot(host.readOnlyRoot, input[key])!;
-        if (!readableBy({ allow: ["**"], deny: policy.read.deny }, inside || ".")) return deny(`the role's read rules don't allow ${inside}`);
+        const specRead = { allow: ["**"], deny: policy.read.deny };
+        if (!readableBy(specRead, inside || ".")) return deny(`the role's read rules don't allow ${inside}`);
+        const specPattern = typeof pattern === "string" ? patternPrefixRefusal(host.readOnlyRoot, inside, pattern, multi, specRead) : null;
+        if (specPattern) return deny(specPattern);
         return { behavior: "allow", updatedInput: input };
       }
       const rel = hostRelative(worktree, input[key], workspace);
       if (rel === null) return deny(`the path is outside the worktree. ${OUTSIDE_HINT}`);
       if (!(writeKey ? allowedBy(policy.write, rel) : readableBy(policy.read, rel))) return deny(`the role's ${writeKey ? "write" : "read"} rules don't allow ${rel || "the worktree root"}`);
+      const prefixRefusal = typeof pattern === "string" ? patternPrefixRefusal(worktree, rel, pattern, multi, policy.read) : null;
+      if (prefixRefusal) return deny(prefixRefusal);
       if (name === "Grep") {
         let isDir = false;
         try {

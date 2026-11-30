@@ -41,6 +41,10 @@ export interface StubModelOptions {
   script: readonly StubTurn[];
   /** Text of the closing turn once the script is spent. */
   finalText?: string;
+  /** Holds each scripted tool_use this long before sending it, so a wall-time cap can be reached by a loop of cheap calls. */
+  delayMs?: number;
+  /** Output tokens each reply reports in its usage; a token cap is reached by what the model says it spent. Defaults to 5. */
+  outputTokens?: number;
 }
 
 const MODEL = "claude-stub";
@@ -75,14 +79,14 @@ function resultsIn(body: string): Array<{ id: string; text: string; isError: boo
   return out;
 }
 
-function message(block: Block, stop: string, n: number) {
-  return { id: `msg_${n}`, type: "message", role: "assistant", model: MODEL, content: [block], stop_reason: stop, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 5 } };
+function message(block: Block, stop: string, n: number, tokens: number) {
+  return { id: `msg_${n}`, type: "message", role: "assistant", model: MODEL, content: [block], stop_reason: stop, stop_sequence: null, usage: { input_tokens: 1, output_tokens: tokens } };
 }
 
-function sse(res: http.ServerResponse, block: Block, stop: string, n: number): void {
+function sse(res: http.ServerResponse, block: Block, stop: string, n: number, tokens: number): void {
   res.writeHead(200, { "content-type": "text/event-stream" });
   const ev = (t: string, d: Record<string, unknown>) => res.write(`event: ${t}\ndata: ${JSON.stringify({ type: t, ...d })}\n\n`);
-  ev("message_start", { message: { ...message({ type: "text", text: "" }, "", n), content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } });
+  ev("message_start", { message: { ...message({ type: "text", text: "" }, "", n, tokens), content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: tokens } } });
   if (block.type === "text") {
     ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
     ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: block.text } });
@@ -91,7 +95,7 @@ function sse(res: http.ServerResponse, block: Block, stop: string, n: number): v
     ev("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) } });
   }
   ev("content_block_stop", { index: 0 });
-  ev("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 5 } });
+  ev("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: tokens } });
   ev("message_stop", {});
   res.end();
 }
@@ -120,14 +124,15 @@ export async function startStubModel(o: StubModelOptions): Promise<StubModel> {
   const bodies: string[] = [];
   const formats = { sse: 0, json: 0 };
   let n = 0;
+  const tokens = o.outputTokens ?? 5;
   const reply = (res: http.ServerResponse, wantsStream: boolean, block: Block, stop: string, turn: number) => {
     if (wantsStream) {
       formats.sse++;
-      return sse(res, block, stop, turn);
+      return sse(res, block, stop, turn, tokens);
     }
     formats.json++;
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify(message(block, stop, turn)));
+    res.end(JSON.stringify(message(block, stop, turn, tokens)));
   };
   const srv = http.createServer((req, res) => {
     let body = "";
@@ -149,7 +154,12 @@ export async function startStubModel(o: StubModelOptions): Promise<StubModel> {
       if (!next) return reply(res, j.stream === true, { type: "text", text: n >= o.script.length ? (o.finalText ?? "done") : "ok" }, "end_turn", n);
       const step = o.script[n]!;
       const turn = n++;
-      reply(res, j.stream === true, { type: "tool_use", id: `toolu_${turn}`, name: step.name, input: step.input }, "tool_use", turn);
+      const send = () => {
+        // The client may have been stopped by a cap while the reply waited.
+        if (!res.destroyed) reply(res, j.stream === true, { type: "tool_use", id: `toolu_${turn}`, name: step.name, input: step.input }, "tool_use", turn);
+      };
+      if (o.delayMs) setTimeout(send, o.delayMs);
+      else send();
     });
   });
   await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
@@ -170,6 +180,9 @@ export async function startStubModel(o: StubModelOptions): Promise<StubModel> {
       }
       return [...byId.values()].sort((a, b) => a.turn - b.turn);
     },
-    close: () => new Promise<void>((r) => srv.close(() => r())),
+    close: () => new Promise<void>((r) => {
+      srv.close(() => r());
+      srv.closeAllConnections();
+    }),
   };
 }
