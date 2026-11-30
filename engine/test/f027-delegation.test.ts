@@ -297,6 +297,11 @@ describe("F-027 overrules (FR-9)", () => {
     expect(s.readiness.signedOff).toBeNull();
     expect(s.build.rework).toBeUndefined();
     expect(analystReturnTurn("F-001", "docs/features/F-001.md", [{ why: "review_overruled", item: "D-0005", label: "Use Postgres" }])).toMatch(/overruled a decision the orchestrator made/);
+    // F-015 FR-35: a spec sent back from a Testing item carries the item as data, and the analyst is told to read it first.
+    const back = analystReturnTurn("F-005", "docs/features/F-005.md", [{ why: "owner_note", item: "T-0005", note: "sent back", evidence: "## Actual\n\n19 failed in tests/test_ci_workflow.py" }]);
+    expect(back).toMatch(/Read it before you ask anything/);
+    expect(back).toMatch(/factory-<job>\.yml/);
+    expect(back).toContain("19 failed in tests/test_ci_workflow.py");
   });
 
   it("AC-6: a revert is engine code: one commit on a new branch from main that undoes the merge", async () => {
