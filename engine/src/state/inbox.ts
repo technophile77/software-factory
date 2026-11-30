@@ -17,6 +17,8 @@ export interface SecurityAlert {
   private?: Array<{ name: string; text: string }>;
   /** F-015 FR-21: further options after A and B, such as sending a stopped build to another role. */
   more?: Array<{ id: "C" | "D"; label: string; detail: string }>;
+  /** F-027 FR-17: a build stop that isn't a security matter is a Product decision the orchestrator may make. */
+  category?: Category;
 }
 
 /**
@@ -28,7 +30,7 @@ export interface SecurityAlert {
  */
 export async function fileSecurityItem(inbox: Inbox, type: string, a: SecurityAlert): Promise<string> {
   return inbox.file({
-    kind: "decision", title: a.title, category: "Security", priority: "high", blocking: true, created_by: "engine",
+    kind: "decision", title: a.title, category: a.category ?? "Security", priority: "high", blocking: true, created_by: "engine",
     ...(a.feature ? { feature: a.feature } : {}),
     options: [{ id: "A", label: a.confirm }, { id: "B", label: a.hold }, ...(a.more ?? []).map((m) => ({ id: m.id, label: m.label }))],
     recommendation: a.recommendation,
