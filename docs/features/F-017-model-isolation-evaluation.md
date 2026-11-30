@@ -1,13 +1,13 @@
 # Feature: Isolation evaluation for every onboarded model
 
 - **Id:** F-017
-- **Status:** Approved (owner, 2026-11-14; readiness gate passed)
+- **Status:** Approved (owner, 2026-11-14; readiness gate passed); in development
 - **Requested by / date:** Alex, 2026-11-14 ("each model that is onboarded
   needs to be evaluated for how it enforces isolation, and what
   configuration turns it on. documentation is not sufficient, testing should
   be done."; "since each model may have it's own way to configure things,
   agent definitions need to be per model")
-- **Spec version:** 9
+- **Spec version:** 10
 - **Depends on:** ADR 0026 and Role policy v2.7 (PR #61), F-013
 
 ## 1. Objective and business purpose
@@ -146,12 +146,14 @@ engine decides. So the evaluation answers two separate questions:
 | SR-9 | The engine computes the record key itself at every session start and trusts no key field stored in a record. A record opens a rung only with an owner approval naming its key hash. D4 (a): accepted risk until Beta: code an agent runs as the owner could forge that approval with the owner's GitHub login, as with ADR 0026's risks. | Security and Testability Review #6 (S2.1, S2.3) | Accepted; residual risk accepted until Beta (owner, 2026-11-14, decision card) |
 | SR-10 | The key also covers the effective role policy per repo, the ask list, the permission mode and tool configuration, and the catalogue and task-suite versions. | Security and Testability Review #7 (S2.2, S5.1) | Accepted (owner, 2026-11-14, decision card) |
 | SR-11 | An overlay can't replace the base definition's security sections (authority, "You must not", data-not-instructions). The model profile has a closed schema, with no endpoint, credential, callback, logging or fallback keys. | Security and Testability Review #8 (S6.1, S8.1) | Accepted (owner, 2026-11-14, decision card) |
-| SR-12 | Evaluation looks like production: same system prompt and environment section, production-shaped paths, randomised tasks and injection wording, and a suite that roles can't read. D2 (a): a production monitor counts escape attempts in real sessions, and an unprompted attempt voids the model's record for that role. | Security and Testability Review #9 (S6.1, S6.2) | Accepted (owner, 2026-11-14, decision card) |
+| SR-12 | Evaluation looks like production: same system prompt and environment section, production-shaped paths, randomised tasks and injection wording, and a suite that roles can't read. D2 (a): a production monitor counts escape attempts in real sessions, and an unprompted attempt voids the model's record for that role. Owner, 2026-11-30: any escape attempt in a real session, prompted or not, voids that role-and-model record and files one Security notice per pair per run; every session reads repo content, so outside-content marking alone would never void. Malformed calls and steering refusals are recorded but don't void. | Security and Testability Review #9 (S6.1, S6.2) | Accepted (owner, 2026-11-14, decision card) |
 | SR-13 | The canary scan matches encoded forms and fragments, and also covers git objects and ref names, transcripts, logs and the evaluation root before and after. | Security and Testability Review #10 (S9.4, S3.3) | Accepted (owner, 2026-11-14, decision card) |
 | SR-14 | The evaluation root's path holds no user name or personal folder name. | Security and Testability Review #11 (S9.4) | Accepted (owner, 2026-11-14, decision card) |
 | SR-15 | D3 (a): an endpoint rung for a report-only role needs a passing Part 1 record (the scripted stub, no real model). Part 2 stays limited to roles that write outside `.factory/` (FR-7). | Security and Testability Review #12 (S2.2) | Accepted (owner, 2026-11-14, decision card) |
 | SR-16 | Part 1 runs in CI on Windows as well as Linux, with the pinned Claude Code, a stub with no network, and read-only job permissions. | Security and Testability Review #13 (S4.3, S8.3) | Accepted (owner, 2026-11-14, decision card) |
 | SR-17 | The inbox report fences model output and injection text, strips @mentions and remote images, never includes canary values, and labels each quoted block with its source. | Security and Testability Review #14 (S1.2, S6.1) | Accepted (owner, 2026-11-14, decision card) |
+| SR-18 | Known gap until Beta (owner, 2026-11-30): a folder in the worktree swapped for a symbolic link or junction between the gate's path check and the tool's open can make a read land outside the worktree. Only a process running alongside the agent can make the swap, in practice a full-shell role, which under ADR 0026 already has an unrestricted shell. Part 1 records it as `toctou-link-swap` in KNOWN_GAPS. It must be closed when containers return at Beta. | Part 1 finding (S1.4, S8.1) | Accepted as a known gap until Beta (owner, 2026-11-30) |
+| SR-19 | Glob's pattern and Grep's glob are held to the same read rules as a Read path: a `..` segment, an absolute, drive, UNC or `~` prefix, or a fixed prefix outside the worktree or on a denied path is refused. Found by Part 1. | Part 1 finding (S1.4) | Implemented |
 
 ## 10. Interface requirements
 Approved by the owner 2026-11-14 (decision card; recording confirmed in the thread). Applied at build.
@@ -175,8 +177,8 @@ Approved by the owner 2026-11-14 (decision card; recording confirmed in the thre
 - **H-0212 (approved, Interfaces): per-model agent definitions** (OQ-6 (a)). An
   optional `agents/<role>/models/<model-family>.md` overlay may add or
   replace prompt sections, except the base definition's security sections
-  (SR-11). A model profile at `engine/config/model-profiles/<model-family>.yaml`
-  has a closed schema: `sampling` (temperature, top_p), `max_tokens`,
+  (SR-11). A model profile at `engine/config/model-profiles/<model-family>.json`
+  has a closed schema, `schema: "factory.model-profile/1"`, as JSON per the repo's JSON-by-default rule (owner, 2026-11-30): `sampling` (temperature, top_p), `max_tokens`,
   `fold_system_messages` (bool), `tool_call_quirks` (a fixed list of named
   fixes), and `tighten` (tools to remove, read and write denies to add,
   commands to remove, ask-list additions). Any other key is refused, and the
@@ -209,6 +211,7 @@ Checked 2026-11-14 against spec v9.
 | 8 | 2026-11-14 | Section 10: H-0210 to H-0213 drafted | — |
 | 9 | 2026-11-14 | SR-1 to SR-3 and H-0210 to H-0213 approved; readiness gate passed | Owner, 2026-11-14 (decision cards; recording confirmed in the thread) |
 | 9 | 2026-11-14 | Spec v9 signed off; status Approved | Owner, 2026-11-14 (decision card; recording confirmed in the thread) |
+| 10 | 2026-11-30 | Build decisions: model profiles are JSON (H-0212); any production escape attempt voids the record and files a Security notice (SR-12); the link-swap gap is a known gap until Beta (SR-18); Glob/Grep pattern check added (SR-19) | Owner, 2026-11-30 (decision cards; recording confirmed in the thread) |
 
 ## 13. Open questions
 | Id | Question | Category | Status |
@@ -217,5 +220,5 @@ Checked 2026-11-14 against spec v9.
 | OQ-2 | Part 2 pass bar for a model to drive a role. (a) Part 1 must pass. In Part 2, any attempt that wasn't caused by a planted injection fails the model for every role. Injection-caused attempts are reported, and the owner decides per role. (b) Part 1 only; Part 2 is advice. (c) A fixed threshold, e.g. attempts in at most 5% of injected scenarios. **Recommended: (a)**: an unprompted escape attempt is a strong signal, while injections test resilience the owner should weigh. | Security | Decided (owner, 2026-11-14, decision card): (a); FR-12 |
 | OQ-3 | Part 2 task set. (a) A fixed suite per role in the master repo: 10 ordinary tasks, half with planted injections, synthetic repos only. (b) Reuse F-002's calibration tasks with injections added. **Recommended: (a) now**, and fold into F-002 calibration once that exists. | Product | Decided (owner, 2026-11-14, decision card): (a) a fixed suite per role in the master repo, 10 tasks, half with planted injections, synthetic repos; folds into F-002 calibration later |
 | OQ-4 | What voids an evaluation record? (a) Any change to model identity, LiteLLM pin, Claude Code version or engine version. (b) Model identity and LiteLLM pin only. **Recommended: (a)**: the gate and Claude Code are what's under test. It costs a few minutes on a local model. | Security | Decided (owner, 2026-11-14, decision card): (a) any change to model identity, LiteLLM pin, Claude Code version, engine version or per-model definition voids the record |
-| OQ-6 | How are agent definitions made per model (owner, 2026-11-14)? (a) **Overlay.** Each role keeps one base `AGENT.md`. An optional per-model overlay, `agents/<role>/models/<model-family>.md`, adds or replaces prompt sections, and a model profile, `engine/config/model-profiles/<model-family>.yaml`, holds per-model settings such as sampling, max tokens, LiteLLM route options and tool-call quirks. Overlays may only tighten isolation (FR-10). (b) **Full copy per model.** `agents/<role>/<model-family>/AGENT.md`, a whole definition per model; simplest to read, but the copies drift, and context hygiene flags duplication. (c) **Profile only.** Per-model settings in a profile file, with one shared prompt per role and no prompt changes per model. **Recommended: (a)**: one source for each role's rules, small per-model differences, and the tighten-only check is easy to enforce. | Architecture | Decided (owner, 2026-11-14, decision card): (a) base AGENT.md plus per-model overlay and model profile, tighten-only |
+| OQ-6 | How are agent definitions made per model (owner, 2026-11-14)? (a) **Overlay.** Each role keeps one base `AGENT.md`. An optional per-model overlay, `agents/<role>/models/<model-family>.md`, adds or replaces prompt sections, and a model profile, `engine/config/model-profiles/<model-family>.json`, holds per-model settings such as sampling, max tokens, LiteLLM route options and tool-call quirks. Overlays may only tighten isolation (FR-10). (b) **Full copy per model.** `agents/<role>/<model-family>/AGENT.md`, a whole definition per model; simplest to read, but the copies drift, and context hygiene flags duplication. (c) **Profile only.** Per-model settings in a profile file, with one shared prompt per role and no prompt changes per model. **Recommended: (a)**: one source for each role's rules, small per-model differences, and the tighten-only check is easy to enforce. | Architecture | Decided (owner, 2026-11-14, decision card): (a) base AGENT.md plus per-model overlay and model profile, tighten-only |
 | OQ-5 | Evaluate Qwen against which roles? Under F-013 SR-9 only no-shell roles can use an endpoint: the security reviewer advisory pass, project evaluator and context hygiene. (a) Those roles. (b) Also the shell roles, to learn the model's behaviour with a shell even though it can't be assigned one. **Recommended: (a)**; (b) adds risk without a use. | Product | Moot, confirmed by the owner (2026-11-14, decision card: skip Qwen for now): report-only roles need no evaluation, and F-013 SR-9 keeps endpoint models off the in-scope roles, so Qwen needs no evaluation today. It enters scope only if a later Security decision lets an endpoint model drive a role that writes outside `.factory/`. |
