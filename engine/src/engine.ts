@@ -31,7 +31,7 @@ import type { McpServerRecord } from "./schemas/mcp-server-record";
 import { mcpIdentity } from "./config/mcp-servers";
 import { ASK_WAIT_MS, type HostGate, WORKSPACE, type SessionCaps, type SessionOutcome, denyAsk, FULL_SHELL_ROLES } from "./agent/session";
 import { CODE_DIR, type CodeFiles, placeCodeCopies, removeCodeCopies } from "./agent/code-copies";
-import { commitWorktree } from "./agent/worktree-commit";
+import { type WorktreeCommitResult, commitWorktree } from "./agent/worktree-commit";
 import { CodeRepo, CodeRepoError, type Identity, codeRepoUrl, commitIdentity, featureBranches } from "./build/code-repo";
 import { type BuildAction, type BuildState, STAGE_OF, buildMachine, isBuildAction, isBuildStage } from "./build/lifecycle";
 import { specDependencies, targetRepo } from "./build/target";
@@ -52,6 +52,7 @@ import { autoMergeBlockers, autoMergeCovers, orchestratorApproves } from "./buil
 import { RESOLVE_CYCLES, conflictOwners, hasConflictMarkers, nextResolveStep } from "./build/conflicts";
 import { checksVerdict, doneComment, prText, prWorkflowProblems, publishRefusal, verbatimMatch } from "./build/stage9";
 import { PR_RECORD_SCHEMA, type PrRecord } from "./schemas/pr-record";
+import { type CheckoutState, changedPaths, checkoutState } from "./build/checkout-state";
 import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeQuestions, validationVerdict } from "./build/review";
 import { type Run as SemgrepRun, type SemgrepFinding, SemgrepError, runSemgrep, semgrepVenv } from "./build/semgrep";
 import { DockerError } from "./docker/cli";
@@ -3826,7 +3827,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const checkOpts = { options, ...(r.recommendation ? { recommendation: r.recommendation } : {}), precedents: matching, flagsRoute: source.effectType !== "ask" };
     const run = await readOnlyRun(p, f!, {
       role: "orchestrator", stage: "decide", model, caps: limits.classifier, policy: orchestratorPolicy(m.raw),
-      checkout: { path: root, gitDir: "", snapshot: digest }, readOnlyRoot: root,
+      checkout: { path: root, gitDir: "" }, readOnlyRoot: root,
       first: decideTurn({ id, feature: f!.id, commit, root, files, options, ...(r.recommendation ? { recommendation: r.recommendation } : {}), precedents: matching, held: source.effectType === "ask", ...(steps ? { steps } : {}) }),
       report: decideReport, unchanged: () => folderDigest(root) === digest,
       // A flag the table keeps for the owner is a valid answer, not one to correct; anything else goes back to the session.
@@ -4675,13 +4676,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   }
 
   /** What the last test run found, kept for the classifier and the fix that follows (rebuilt by a rerun after a restart). */
-  const lastRuns = new Map<FeatureInterview, { report: RunReport; cases: TestCase[]; worktree: string; gitDir: string; snapshot: string }>();
+  const lastRuns = new Map<FeatureInterview, { report: RunReport; cases: TestCase[]; worktree: string; gitDir: string; snapshot: CheckoutState }>();
   /** What the test-run worktree looks like; the classifier is read-only, so it must look the same after (SR-10). */
-  async function worktreeSnapshot(worktree: string, gitDir: string): Promise<string> {
-    const g = (args: string[]) => git.out(worktree, ["--git-dir", gitDir, "--work-tree", worktree, ...args]);
-    const dotGit = fs.existsSync(path.join(worktree, ".git")) ? fs.readFileSync(path.join(worktree, ".git"), "utf8") : "";
-    const state = [dotGit, await g(["status", "--porcelain", "--untracked-files=all", "--ignored"]), await g(["diff", "HEAD", "--binary"])].join("\0");
-    return crypto.createHash("sha256").update(state).digest("hex");
+  async function worktreeSnapshot(worktree: string, gitDir: string): Promise<CheckoutState> {
+    return checkoutState((args) => git.out(worktree, ["--git-dir", gitDir, "--work-tree", worktree, ...args]), worktree);
+  }
+
+  /** The read-only session's check: unchanged, or rejected naming each changed path. */
+  async function checkoutVerdict(worktree: string, gitDir: string, before: CheckoutState): Promise<WorktreeCommitResult> {
+    const changed = changedPaths(before, await worktreeSnapshot(worktree, gitDir));
+    return changed.length ? { status: "rejected", breaches: changed.map((x) => ({ path: x, reason: "not_allowed" as const })) } : { status: "unchanged" };
   }
 
   /** Manifest v1.7 `repos[].commands` for the repo (H-0193). */
@@ -4900,10 +4904,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           result = c;
           return null;
         },
-        verify: async () => {
-          const now = await worktreeSnapshot(last!.worktree, last!.gitDir);
-          return now === last!.snapshot ? { status: "unchanged" as const } : { status: "rejected" as const, breaches: [{ path: "", reason: "not_allowed" as const }] };
-        },
+        verify: () => checkoutVerdict(last!.worktree, last!.gitDir, last!.snapshot),
         onBreach: async () => undefined, onSessionId: (id) => void runs.update(run.id, { session_id: id }), log,
       });
       ms.total += r.outcome.durationMs;
@@ -5356,7 +5357,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const ctx = await buildContext(p, f);
       const co = await reviewCheckout(p, f, ctx, "ci");
       const report = runReport(head, cases, {}, null, `${repo}#${n}`);
-      lastRuns.set(f, { report, cases, worktree: co.path, gitDir: co.gitDir, snapshot: co.snapshot });
+      lastRuns.set(f, { report, cases, worktree: co.path, gitDir: co.gitDir, snapshot: await worktreeSnapshot(co.path, co.gitDir) });
       await recordBuild(f, "red", { pr: n, failures: cases.map((c) => c.id) });
       return;
     }
@@ -5515,14 +5516,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return true;
   }
 
-  /** A detached, read-only checkout of the feature branch for a reviewer, and how it looks now (SR-10). */
-  async function reviewCheckout(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>, name: string): Promise<{ path: string; gitDir: string; head: string; base: string; snapshot: string }> {
+  /** A detached, read-only checkout of the feature branch for a reviewer (SR-10). */
+  async function reviewCheckout(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>, name: string): Promise<{ path: string; gitDir: string; head: string; base: string }> {
     await ctx.repo.init();
     const head = await ctx.repo.head(ctx.branches.feature);
     if (!head) throw new SessionRefused(`the branch ${ctx.branches.feature} is gone`);
     const base = await git.out(ctx.repo.localDir, ["merge-base", "refs/heads/main", head]);
     const wt = await prepareWorktree(git, ctx.repo.localDir, path.join(buildRoot(p), f.id, name), ctx.branches.feature, undefined, head);
-    return { path: wt.path, gitDir: wt.gitDir, head, base, snapshot: await worktreeSnapshot(wt.path, wt.gitDir) };
+    return { path: wt.path, gitDir: wt.gitDir, head, base };
   }
 
   /** The feature diff as a labelled data block, cut at the H-0190 output cap (SR-10). */
@@ -5534,7 +5535,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
 
   /** One read-only reviewer run (Code Review, the judge) with a structured report; null when the report was valid. */
   async function readOnlyRun(p: Project, f: FeatureInterview, o2: {
-    role: string; stage: string; model: string; caps: SessionCaps; policy: RolePolicy; checkout: { path: string; gitDir: string; snapshot: string };
+    role: string; stage: string; model: string; caps: SessionCaps; policy: RolePolicy; checkout: { path: string; gitDir: string };
     readOnlyRoot: string; first: string; skills?: string; check: (structured: unknown) => string | null;
     /** F-027: a report shape of its own (the decide report), and a check of a folder that isn't a git worktree. */
     report?: z.ZodType; unchanged?: () => boolean;
@@ -5551,6 +5552,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const run = runs.start({ project: p.name!, feature: f.id, role: o2.role, stage: o2.stage, worktree: o2.checkout.path });
     const group = await agents.group(run.id);
     let kept: unknown = null;
+    // Taken last, after Semgrep and anything else the engine runs in the checkout, so only the session's own changes count against it.
+    const before = o2.unchanged ? null : await worktreeSnapshot(o2.checkout.path, o2.checkout.gitDir);
     const r = await runReviewerSessions({
       sdk, docker: rt.docker, group, policy: def.policy, worktree: o2.checkout.path, outputSchema: o2.report ? outputSchemaOf(o2.report) : reportOutputSchema(o2.role as never), instructions: def.instructions,
       caps: o2.caps, model: o2.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(p, run.id, o2.policy.role, () => def.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
@@ -5563,7 +5566,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         kept = structured;
         return null;
       },
-      verify: async () => ((o2.unchanged ? o2.unchanged() : (await worktreeSnapshot(o2.checkout.path, o2.checkout.gitDir)) === o2.checkout.snapshot) ? { status: "unchanged" as const } : { status: "rejected" as const, breaches: [{ path: "", reason: "not_allowed" as const }] }),
+      verify: async () => (before ? checkoutVerdict(o2.checkout.path, o2.checkout.gitDir, before) : o2.unchanged!() ? { status: "unchanged" as const } : { status: "rejected" as const, breaches: [{ path: "", reason: "not_allowed" as const }] }),
       onBreach: async () => undefined, onSessionId: (id) => void runs.update(run.id, { session_id: id }), log,
     });
     const invalid = r.invalid ?? (kept ? null : "no report");
