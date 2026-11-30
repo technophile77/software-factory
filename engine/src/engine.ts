@@ -4272,9 +4272,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const usageNow = r ? { usage: usage(r.outcome) } : {};
       let failure = r === null ? "the secrets scan found a secret in its change" : r.failure;
       const report = r?.report as { outcome?: string; summary?: string; body?: Record<string, unknown> } | undefined;
-      // A valid report that isn't complete says why in the agent's own words; that is the owner's only clue, so it is kept.
-      const said = !failure && report?.outcome && report.outcome !== "complete" ? report : null;
-      if (!failure && report?.outcome !== "complete") failure = `it reported ${report?.outcome ?? "no outcome"}`;
+      // Owner, 2026-11-30: a valid partial or blocked report doesn't stop the build. The tests, Code Review, the judge and
+      // CI decide; its not_done goes with the report. Only a breach, a secret found, a cap or no valid report stops it.
+      const short = !failure && report?.outcome && report.outcome !== "complete" ? report.outcome : null;
+      if (short) log.info(`${f.id}: the ${w.what} reported ${short}; the build goes on to the tests (F-015 FR-33).`);
       if (r?.refused && r.refused.status !== "unchanged") {
         await populateWorktree(git, ctx.repo.localDir, base, wt.path, wt.gitDir);
         if (r.refused.status === "rejected") {
@@ -4290,8 +4291,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const head = (await ctx.repo.head(branch)) ?? base;
       await p.state_repo!.commit([agentReport({
         feature: f.id, stage, role, n: await nextBuildReport(p, f.id, role, stage), commit: head,
-        outcome: failure ? "partial" : "complete", summary: failure ? `Run ${runId} stopped: ${failure}.${said?.summary ? ` The agent's summary: ${said.summary}` : ""}` : (report?.summary ?? ""),
-        body: failure ? (said?.body ?? {}) : (report?.body ?? {}), facts: { ...facts, ...usageNow, report_via: "structured_output" }, artifacts: runArtifacts.get(runId) ?? [],
+        outcome: failure || short ? "partial" : "complete", summary: failure ? `Run ${runId} stopped: ${failure}.` : `${short ? `The agent reported ${short}; the build went on to the tests. ` : ""}${report?.summary ?? ""}`,
+        body: failure ? {} : (report?.body ?? {}), facts: { ...facts, ...usageNow, report_via: "structured_output" }, artifacts: runArtifacts.get(runId) ?? [],
       })], `${f.id}: ${w.what} run ${runId} ${failure ? "stopped" : "done"}`);
       await pushState(p);
       runs.finish(runId, failure ? "failed" : "complete", failure ?? undefined);
@@ -4300,7 +4301,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const spent = fix && !resolving ? { ms: r?.outcome.durationMs ?? 0, stage6: true } : {};
       if (failure) {
         await recordBuild(f, "failed", { run: runId, why: failure, ...spent });
-        await buildStopped(p, f, runId, w.what, failure, resolving ? "resolve" : fix ? (role === "software-developer" ? "to_developer" : "to_test_engineer") : w.rerun, said?.summary ? await scrubPrivate(said.summary.slice(0, 4000)) : undefined, undefined, r === null);
+        await buildStopped(p, f, runId, w.what, failure, resolving ? "resolve" : fix ? (role === "software-developer" ? "to_developer" : "to_test_engineer") : w.rerun, undefined, undefined, r === null);
         return false;
       }
       // The run report joins this map to the results (FR-6); a fix may change it.
