@@ -9,11 +9,11 @@ import { z } from "zod";
  */
 
 const text = (max: number) => z.string().max(max);
-const id = z.string().regex(/^[DTHSMN]-\d{4,}$/);
+const id = z.string().regex(/^[DTHSMNE]-\d{4,}$/);
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
 const ghId = z.number().int().nonnegative();
 const at = z.string().max(40);
-const kind = z.enum(["decision", "testing", "hygiene", "spec", "maturity", "notice"]);
+const kind = z.enum(["decision", "testing", "hygiene", "spec", "maturity", "notice", "model-evaluation"]);
 const category = z.enum(["Product", "Architecture", "Interfaces", "Assumptions", "Security"]);
 const priority = z.enum(["critical", "high", "medium", "low"]);
 /** v4.3 (F-027 H-0294): `decided`, a Review of a decision the orchestrator made and the engine applied. */

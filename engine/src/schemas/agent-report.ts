@@ -14,7 +14,7 @@ import { ciJobRequest } from "../ci/request";
 
 const text = (max: number) => z.string().max(max);
 const list = <T extends z.ZodType>(t: T, max = 200) => z.array(t).max(max);
-const itemId = z.string().regex(/^[DTHSMN]-\d{4,}$/);
+const itemId = z.string().regex(/^[DTHSMNE]-\d{4,}$/);
 
 export const AGENT_REPORT_SCHEMA = "agent-report/1.0";
 
@@ -115,7 +115,7 @@ const fallback = z.strictObject({ endpoint: text(60), reason: text(200), waited_
 
 /** The engine's facts (v1.1, v1.4) next to the agent's part. */
 const facts = {
-  items_filed: list(z.string().regex(/^[DTHSMN]-\d{4,}$/)),
+  items_filed: list(z.string().regex(/^[DTHSMNE]-\d{4,}$/)),
   artifacts: list(z.strictObject({ kind: text(40), ref: text(2000) })),
   model: text(200).optional(),
   effort: text(20).optional(),

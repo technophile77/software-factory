@@ -36,6 +36,8 @@ function part(p: Part): string {
 
 /** F-011 FR-1, SR-19: `<id> <Kind>[ (<Category>)]: <title>`, at most 120 characters. */
 export function renderTitle(id: string, item: Pick<ItemInput, "kind" | "category" | "title">): string {
+  // A model evaluation is a Security decision (F-017 SR-3) but not a Decision item; its title says what it is.
+  if (item.kind === "model-evaluation" && item.category === "Security") return `${id} Model evaluation (Security): needs your decision`;
   if (item.category === "Security") return `${id} Decision (Security): needs your decision`;
   const head = `${id} ${KIND_TITLE[item.kind]}${item.kind === "decision" && item.category ? ` (${item.category})` : ""}: `;
   const title = item.title.replace(/\s+/g, " ").trim();
@@ -105,8 +107,8 @@ export function actionComment(id: string, rev: number, item: Pick<ItemInput, "op
   return `<!-- factory-action: ${id} rev ${rev} ${action} -->\n${actionLabel(item, action)}`;
 }
 
-export const ACTION_MARKER_RE = /^<!-- factory-action: ([DTHSMN]-\d{4,}) rev ([1-9]\d{0,5}) ([a-z]+(?::[A-Z0-9]{1,2})?) -->(?:\n|$)/;
-export const ITEM_MARKER_RE = /^<!-- factory-item: ([DTHSMN]-\d{4,}) rev ([1-9]\d{0,5}) -->(?:\n|$)/;
+export const ACTION_MARKER_RE = /^<!-- factory-action: ([DTHSMNE]-\d{4,}) rev ([1-9]\d{0,5}) ([a-z]+(?::[A-Z0-9]{1,2})?) -->(?:\n|$)/;
+export const ITEM_MARKER_RE = /^<!-- factory-item: ([DTHSMNE]-\d{4,}) rev ([1-9]\d{0,5}) -->(?:\n|$)/;
 
 /**
  * Engine comments (Inbox item v3.0, F-011 SR-17): fixed texts, each starting
@@ -140,7 +142,7 @@ export function priorityLower(p: Priority): Priority {
 }
 
 export function kindOf(id: string): Kind {
-  return ({ D: "decision", T: "testing", H: "hygiene", S: "spec", M: "maturity", N: "notice" } as const)[id[0] as "D"];
+  return ({ D: "decision", T: "testing", H: "hygiene", S: "spec", M: "maturity", N: "notice", E: "model-evaluation" } as const)[id[0] as "D"];
 }
 
 /**

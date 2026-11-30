@@ -136,7 +136,7 @@ export class Inbox {
     const listed = await this.o.state.list("inbox").catch(() => []);
     const out: InboxRecord[] = [];
     for (const e of listed) {
-      const m = /^inbox\/([DTHSMN]-\d{4,})\.json$/.exec(e.path);
+      const m = /^inbox\/([DTHSMNE]-\d{4,})\.json$/.exec(e.path);
       if (!m) continue;
       const r = await this.read(m[1]!);
       if (r) out.push(r);
@@ -1101,6 +1101,7 @@ function confirmTarget(r: InboxRecord, action: ActionId, review?: InboxOptions["
   switch (r.kind) {
     case "hygiene": return `for ${r.id}, which lands on main`;
     case "maturity": return `for ${r.id} (${r.repo})`;
+    case "model-evaluation": return `for ${r.id}: the model may run the role once its isolation holds for the tested configuration`;
     case "spec": return `for ${r.feature ?? r.id}: development starts on the signed-off spec`;
     default: {
       const o = r.options?.find((x) => `choose:${x.id}` === action);

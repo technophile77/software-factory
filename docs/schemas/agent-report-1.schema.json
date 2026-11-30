@@ -47,7 +47,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^[DTHSMN]-\\d{4,}$"
+        "pattern": "^[DTHSMNE]-\\d{4,}$"
       }
     },
     "artifacts": {

@@ -207,7 +207,7 @@ async function interview(args: string[], command: "interview" | "inbox" = "inter
     process.stderr.write(USAGE);
     return 2;
   }
-  const idOk = command === "inbox" ? /^[DTHSMN]-\d{4,8}$/ : ID_RE;
+  const idOk = command === "inbox" ? /^[DTHSMNE]-\d{4,8}$/ : ID_RE;
   if (Object.keys(f).some((k) => k !== "project") || (feature !== undefined && !idOk.test(feature))) {
     process.stderr.write(USAGE);
     return 2;

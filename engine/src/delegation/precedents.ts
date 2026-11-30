@@ -17,7 +17,7 @@ export const PRECEDENTS_SCHEMA = "decision-precedents/1.0";
 export const PRECEDENTS_PATH = "precedents.json";
 
 const text = (max: number) => z.string().max(max);
-const itemId = z.string().regex(/^[DTHSMN]-\d{4,}$/);
+const itemId = z.string().regex(/^[DTHSMNE]-\d{4,}$/);
 
 export const precedent = z.strictObject({
   id: z.string().regex(/^P-\d{4,}$/),

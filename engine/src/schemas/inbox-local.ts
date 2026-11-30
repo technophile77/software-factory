@@ -6,7 +6,7 @@ import { z } from "zod";
  * each console answer (FR-10).
  */
 
-const id = z.string().regex(/^[DTHSMN]-\d{4,}$/);
+const id = z.string().regex(/^[DTHSMNE]-\d{4,}$/);
 export const MAX_PRIVATE_SECTION_CHARS = 40_000;
 
 export const inboxPrivate = z.strictObject({
