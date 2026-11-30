@@ -6,10 +6,13 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Pull, RequiredCheck } from "../src/build/pulls";
 import { type ChangedFile, diffHash } from "../src/inbox/auto-merge";
 import type { IssueComment } from "../src/inbox/github-issues";
-import { ciHold, ciOnlyCovered, type CiItem } from "../src/ci/hold";
-import { changeRecord, ciChange, ciJobsItem, filesDiff } from "../src/ci/item";
+import { ciHold, ciOnlyCovered, type CiItem, pushedHead, testedHead } from "../src/ci/hold";
+import { changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "../src/ci/item";
 import { type MainView, blobSha, commandFlags, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
-import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, daysLeft, landCiChange } from "../src/ci/push";
+import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange } from "../src/ci/push";
+import { Git } from "../src/git";
+import { Children } from "../src/proc";
+import { GIT_PATH, git, tmpdir } from "./helpers";
 import { parseRequest } from "../src/ci/request";
 import { checkName, commandsOf, readHeader, renderWorkflow, shellQuote, workflowPath } from "../src/ci/render";
 import { CI_JOBS_HOW, buildTurn } from "../src/build/worker";
@@ -246,7 +249,7 @@ describe("F-026 the hygiene item and its approval (FR-7, FR-8)", () => {
     async comments(): Promise<IssueComment[]> { return []; }
   }
 
-  it("FR-8: an approved change is pushed on hygiene/<item>, opened, marked ready and merged once green", async () => {
+  it("SR-12: an approved removal is pushed on hygiene/<item>, opened, marked ready and merged once green", async () => {
     const api = new Api();
     api.green = false;
     const first = await landCiChange(api, { itemId: "H-0400", change: rec, approvedDiff: rec.diff, title: "CI", body: "b" });
@@ -314,15 +317,15 @@ describe("F-026 the hygiene item and its approval (FR-7, FR-8)", () => {
 describe("F-026 the pull request waits for its CI jobs (FR-9 to FR-11, SR-10, OQ-3)", () => {
   const rec = changeRecord("F-005", "o/mesbot", SHA, planJobs([contract], "mesbot", EMPTY).jobs);
   const ciOnly = [{ test: "tests/test_deploy.py" }];
-  const item = (status: string, merged = false): CiItem => ({ id: "H-0400", status, change: rec, merged });
+  const item = (status: string, landed = false): CiItem => ({ id: "H-0400", status, change: rec, landed });
   const base = { ciOnly, required: [], specJobs: [], mainJobs: [] };
 
-  it("AC-9: an open item, or an approved one not merged yet, keeps the PR waiting; approved ones are landed", () => {
+  it("AC-9, AC-16: an open item, or an approved one not on the feature branch yet, keeps the PR waiting; approved ones are landed", () => {
     expect(ciHold({ ...base, items: [item("open")] })).toMatchObject({ kind: "wait", land: [] });
-    expect(ciHold({ ...base, items: [item("approved")] })).toMatchObject({ kind: "wait", land: ["H-0400"] });
+    expect(ciHold({ ...base, items: [item("approved")] })).toMatchObject({ kind: "wait", land: ["H-0400"], why: "H-0400 is approved and its files aren't on the feature branch yet" });
   });
 
-  it("OQ-3 A: once merged, a job that runs CI-only tests counts only when the owner made its check required", () => {
+  it("OQ-3 A, FR-9: once committed, a job that runs CI-only tests counts only when the owner made its check required", () => {
     expect(ciHold({ ...base, items: [item("approved", true)] })).toEqual({ kind: "mark_required", why: expect.stringContaining("factory-contract"), checks: ["factory-contract"] });
     expect(ciHold({ ...base, required: ["factory-contract"], items: [item("approved", true)] })).toEqual({ kind: "none" });
     expect(ciHold({ ...base, ciOnly: [], items: [item("approved", true)] })).toEqual({ kind: "none" });
@@ -353,6 +356,92 @@ describe("F-026 the pull request waits for its CI jobs (FR-9 to FR-11, SR-10, OQ
     expect(ciOnlyCovered([item("open")], ciOnly)).toBe(true);
     expect(ciOnlyCovered([item("rejected")], ciOnly)).toBe(false);
     expect(ciOnlyCovered([item("open")], [...ciOnly, { test: "tests/other.py" }])).toBe(false);
+  });
+});
+
+describe("F-026 v5: approved jobs land in the feature's pull request (FR-8, FR-16, AC-16, AC-17)", () => {
+  const plan = planJobs([contract], "mesbot", EMPTY);
+  const rec = changeRecord("F-005", "o/mesbot", SHA, plan.jobs);
+
+  function repo() {
+    const dir = tmpdir();
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "base");
+    fs.writeFileSync(path.join(dir, "app.py"), "print(1)\n");
+    git(dir, "add", "app.py");
+    git(dir, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", "feature work");
+    git(dir, "branch", "feature/F-005");
+    const g = new Git({ gitPath: GIT_PATH, homeDir: path.join(dir, ".h"), children: new Children() });
+    return { dir, g, head: git(dir, "rev-parse", "feature/F-005"), index: path.join(dir, ".ci.index") };
+  }
+
+  it("AC-16: one commit on the feature branch adds exactly the approved files, and a second call commits nothing", async () => {
+    const r = repo();
+    const o = { itemId: "H-0002", change: rec, approvedDiff: rec.diff, branch: "feature/F-005", head: r.head, indexFile: r.index, identity: { name: "Owner", email: "1+o@users.noreply.github.com" } };
+    const c = await commitCiFiles(r.g, r.dir, o);
+    expect(c).toMatchObject({ state: "committed", from: r.head, already: false });
+    const sha = (c as { sha: string }).sha;
+    expect(git(r.dir, "rev-parse", "feature/F-005")).toBe(sha);
+    expect(git(r.dir, "rev-parse", `${sha}^`)).toBe(r.head);
+    expect(git(r.dir, "diff-tree", "--no-commit-id", "--name-status", "-r", r.head, sha)).toBe("A\t.github/workflows/factory-contract.yml");
+    expect(git(r.dir, "show", `${sha}:.github/workflows/factory-contract.yml`) + "\n").toBe(rec.files[0]!.content);
+    expect(git(r.dir, "log", "-1", "--format=%an|%s|%b", sha)).toMatch(/^Owner\|CI jobs contract for F-005\|.*approved by the owner in H-0002/);
+    expect(fs.existsSync(r.index)).toBe(false);
+    expect(await commitCiFiles(r.g, r.dir, { ...o, head: sha })).toEqual({ state: "committed", sha, from: sha, already: true });
+    expect(git(r.dir, "rev-list", "--count", "feature/F-005")).toBe("3");
+  });
+
+  it("FR-8, SR-2: nothing is committed when the branch moved, the record changed, or a file is outside factory-*.yml", async () => {
+    const r = repo();
+    const o = { itemId: "H-0002", change: rec, approvedDiff: rec.diff, branch: "feature/F-005", head: "f".repeat(40), indexFile: r.index };
+    expect(await commitCiFiles(r.g, r.dir, o)).toMatchObject({ state: "refused", why: expect.stringContaining("not the ffff") });
+    const tampered = { ...rec, files: rec.files.map((f) => ({ ...f, content: `${f.content}# more\n` })) };
+    expect(await commitCiFiles(r.g, r.dir, { ...o, head: r.head, change: tampered })).toMatchObject({ state: "refused" });
+    const files = [{ path: ".github/workflows/ci.yml", content: "x\n", before: null }];
+    const outside = { ...rec, files, diff: filesDiff(files) };
+    expect(await commitCiFiles(r.g, r.dir, { ...o, head: r.head, change: outside, approvedDiff: outside.diff })).toMatchObject({ state: "refused", why: expect.stringContaining(".github/workflows/ci.yml") });
+    expect(git(r.dir, "rev-parse", "feature/F-005")).toBe(r.head);
+  });
+
+  it("AC-16: an item approved before v5 with an open hygiene/<item> PR has that PR closed with a comment", async () => {
+    const pr: Pull = { number: 40, nodeId: "n", state: "open", draft: false, merged: false, mergeCommit: null, mergedBy: "", head: { sha: SHA, ref: "hygiene/H-0002", repo: "o/mesbot" }, url: "" };
+    const seen: string[] = [];
+    const api = {
+      findPull: async (_r: string, branch: string) => (seen.push(`find ${branch}`), pr),
+      comment: async (_r: string, n: number, body: string) => (seen.push(`comment ${n} ${body}`), 1),
+      closePull: async (_r: string, n: number) => void seen.push(`close ${n}`),
+    };
+    expect(await closeOldCiPull(api, { itemId: "H-0002", repo: "o/mesbot", feature: "F-005", branch: "feature/F-005" })).toBe(40);
+    expect(seen[0]).toBe("find hygiene/H-0002");
+    expect(seen[1]).toMatch(/^comment 40 The files approved in H-0002 were committed to F-005's branch `feature\/F-005`/);
+    expect(seen[2]).toBe("close 40");
+    pr.state = "closed";
+    expect(await closeOldCiPull(api, { itemId: "H-0002", repo: "o/mesbot", feature: "F-005", branch: "feature/F-005" })).toBeNull();
+  });
+
+  it("AC-16: the CI commit moves the PR's head, and the tests that passed below it still hold", () => {
+    const ev = [
+      { action: "passed", commit: "a" }, { action: "opened", head: "a" },
+      { action: "ci_committed", head: "b", from: "a" },
+    ];
+    expect(pushedHead(ev)).toBe("b");
+    expect(testedHead(ev)).toBe("b");
+    expect(testedHead([{ action: "passed", commit: "a" }, { action: "ci_committed", head: "c", from: "x" }])).toBe("a");
+    expect(pushedHead([{ action: "opened", head: "a" }])).toBe("a");
+  });
+
+  it("AC-17: an approved item renders again from the test engineer's request; a changed render is a new diff asked again", () => {
+    expect(filesDiff(rerender(rec, [[contract]], "mesbot", EMPTY)!.map((j) => j.file))).toBe(rec.diff);
+    // As if approved under an older template: the same request renders differently today.
+    const files = rec.files.map((f) => ({ ...f, content: f.content!.replace("timeout-minutes", "timeout-minutes-old") }));
+    const old = { ...rec, files, diff: filesDiff(files) };
+    const other = { ...contract, params: { ...contract.params, run: ["python", "-m", "pytest", "-x"] } };
+    const again = rerender(old, [[other], [contract]], "mesbot", EMPTY)!;
+    expect(filesDiff(again.map((j) => j.file))).toBe(rec.diff);
+    expect(rerender(old, [[{ ...contract, job: "unit" }]], "mesbot", EMPTY)).toBeNull();
+    const item = ciJobsItem({ feature: "F-005", repo: "o/mesbot", jobs: again, record: "r", diff: rec.diff, key: "k", again: true });
+    expect((item.sections.File![0] as { engine: string }).engine).toContain("You approved an earlier version of these files");
+    expect((item.sections.Recommendation![0] as { engine: string }).engine).toContain("commits these files to F-005's branch");
   });
 });
 

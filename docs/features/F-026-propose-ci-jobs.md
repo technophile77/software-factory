@@ -1,7 +1,7 @@
 # Feature: The factory proposes CI jobs
 
 - **Id:** F-026
-- **Status:** Approved (v2, owner sign-off 2026-11-28 01:12Z, decision card; CI token risk SR-5 accepted until Beta); v3 build changes approved (owner, decision card, 2026-11-28 07:07Z)
+- **Status:** Approved (v2, owner sign-off 2026-11-28 01:12Z, decision card; CI token risk SR-5 accepted until Beta); v3 build changes approved (owner, decision card, 2026-11-28 07:07Z); v5 approved as drafted (owner, decision card, 2026-11-30 23:19Z)
 - **Requested by / date:** Alex, 2026-11-27 ("how is the test engineer
   supposed to add test to CI today?"; "Spec it"; "f5 should use the new
   ability to propose CI jobs")
@@ -236,4 +236,4 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | OQ-2 (Architecture), **answered: A** (owner, decision card, 2026-11-28 01:02Z) | May the test engineer write its own workflow YAML when no template fits? | A: templates only; a missing kind becomes a Testing item and a catalog change. B: templates plus free-form YAML checked by actionlint, zizmor and the security reviewer. | A. Agents report facts and code builds the file (owner, 2026-11-14); free-form YAML is where the Actions attacks live. |
 | OQ-3 (Security), **answered: A** (owner, decision card, 2026-11-28 01:03Z) | How does a new job become a required check on `main`? | A: the owner sets it in GitHub; the item links the exact settings page and the engine re-reads required checks. B: give the CI token Administration write so the engine adds it. C: factory jobs stay advisory. | A. Administration write could also delete branch protection or rulesets. |
 | OQ-4 (Product), **answered: test engineer only** (owner, decision card, 2026-11-28 01:09Z) | Who may request CI jobs? | Test engineer only (v1), or also the security reviewer for scan jobs. | Test engineer only; it already owns test types and tools. |
-| 5 | 2026-11-30 | FR-8, FR-9, SR-2, section 2 step 5: approved CI jobs land in the feature's own pull request instead of a `hygiene/<item>` PR on `main`; FR-16, AC-16, AC-17: an approved, unlanded item is re-rendered and asked again when it changed. Found in mesbot PR #40, whose jobs ran on `main` without the feature's files | Draft: waits on the owner |
+| 5 | 2026-11-30 | FR-8, FR-9, SR-2, section 2 step 5: approved CI jobs land in the feature's own pull request instead of a `hygiene/<item>` PR on `main`; FR-16, AC-16, AC-17: an approved, unlanded item is re-rendered and asked again when it changed. Found in mesbot PR #40, whose jobs ran on `main` without the feature's files | Owner (approved as drafted on a decision card, 2026-11-30 23:19Z) |

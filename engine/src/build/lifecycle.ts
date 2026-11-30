@@ -67,6 +67,7 @@ export const BUILD_ACTIONS = [
   "main_moved",
   "resolve",
   "overruled",
+  "ci_committed",
 ] as const;
 export type BuildAction = (typeof BUILD_ACTIONS)[number];
 
@@ -130,6 +131,7 @@ ci_wait 'green' -> pr_ready;
 ci_wait 'red' -> classifying;
 ci_wait 'refused' -> blocked;
 ci_wait 'main_moved' -> merging_main;
+ci_wait 'ci_committed' -> ci_wait;
 
 pr_ready 'changes' -> fixing_product;
 pr_ready 'owner_merged' -> closed;
