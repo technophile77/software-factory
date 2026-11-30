@@ -1,9 +1,9 @@
 # Feature: Triage GitHub issues into the factory
 
 - **Id:** F-010
-- **Status:** Reopened for the v33 refresh (owner, 2026-11-30, decision card: "Refresh the full spec"). v32 was Approved (readiness gate passed 2026-11-12) but never built. v33 is a draft: it waits on OQ-9 to OQ-11, a Security and Testability Review of the changes, and the owner's sign-off.
+- **Status:** Approved (v40, owner sign-off 2026-11-30 16:13Z, decision card; readiness gate passed). Refreshed from v32 for today's engine (owner chose the refresh 2026-11-30). Not built yet.
 - **Requested by / date:** Alex, 2026-11-12
-- **Spec version:** 40 (draft)
+- **Spec version:** 40
 
 ## v33 refresh: what changed since v32
 v32 was approved on 2026-11-12 and parked behind engine increments 3 and 4.
@@ -605,7 +605,7 @@ floor whatever the table says.
 
 ## 11. Readiness gate
 v33: reopened. Checks 1 to 5 carry over from v32 with the changes above;
-check 6 passes: every v33 decision is recorded below. Sign-off waits on the owner.
+check 6 passes: every v33 decision is recorded below. Signed off 2026-11-30.
 
 - [x] Clear objective
 - [x] Expected behavior defined
@@ -659,6 +659,7 @@ check 6 passes: every v33 decision is recorded below. Sign-off waits on the owne
 | 38 | 2026-11-30 | OQ-12 decided (a): replies stay, each opens with a fixed "Automated reply" line no override can change; reporter questions start off per repo (FR-16, H-0309, reply templates) | Owner, 2026-11-30 (decision card) |
 | 39 | 2026-11-30 | SR-31 to SR-36 approved, SR-34 risk accepted until Beta; applied to FR-2, FR-15, FR-20, SR-1, the reply-loop edge case; AC-30 updated, AC-32 to AC-35 added | Owner, 2026-11-30 (decision card) |
 | 40 | 2026-11-30 | H-0309 to H-0314 approved as written; readiness checks 1 to 6 pass | Owner, 2026-11-30 (decision card) |
+| 40 | 2026-11-30 | Owner sign-off; status Approved | Owner, 2026-11-30 16:13Z (decision card) |
 
 ## 13. Open questions
 | Id | Question | Category | Status |
