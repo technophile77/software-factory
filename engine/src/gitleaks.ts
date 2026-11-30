@@ -4,6 +4,9 @@ import { GITLEAKS_BINARY_SHA256, GITLEAKS_RULES, GITLEAKS_TIMEOUT_S, GITLEAKS_VE
 import { ensureOwnerDir, sha256Hex, writeFileAtomic } from "./fsutil";
 import { Children, baseEnv, runFixed } from "./proc";
 
+/** The version check's tries, in order. */
+export const VERSION_TIMEOUTS_MS: readonly number[] = [30_000, 120_000];
+
 export class ScanError extends Error {
   override name = "ScanError";
 }
@@ -56,6 +59,8 @@ export interface GitleaksOptions {
   workDir: string;
   children: Children;
   timeoutS?: number;
+  /** The version check's tries; tests shorten them. */
+  versionTimeoutsMs?: readonly number[];
   /**
    * Only for tests with a stand-in binary. Production uses the pinned
    * SHA-256 for this platform (Security and Testability Review component review 5).
@@ -130,7 +135,14 @@ export class Gitleaks implements SecretsScanner {
     if (sha256Hex(fs.readFileSync(this.o.binary)) !== expected) {
       throw new ScanError(`The gitleaks binary doesn't match the pinned ${GITLEAKS_VERSION} build.`);
     }
-    const r = await runFixed(this.o.binary, ["version"], { cwd: this.cwd, env: this.env(), timeoutMs: 30_000 }, this.o.children);
+    // A busy PC (or a virus scanner's first look at the binary) can make the first run slow: one longer try before giving up.
+    let r: Awaited<ReturnType<typeof runFixed>> | null = null;
+    const tries = this.o.versionTimeoutsMs ?? VERSION_TIMEOUTS_MS;
+    for (const timeoutMs of tries) {
+      r = await runFixed(this.o.binary, ["version"], { cwd: this.cwd, env: this.env(), timeoutMs }, this.o.children).catch(() => null);
+      if (r && !r.timedOut) break;
+    }
+    if (!r || r.timedOut) throw new ScanError(`gitleaks version didn't answer within ${tries.reduce((a, b) => a + b, 0) / 1000} seconds; the PC may be too busy. Start the engine again when it is less loaded.`);
     if (r.code !== 0 || !r.stdout.toString("utf8").trim().split(/\s+/).includes(GITLEAKS_VERSION)) {
       throw new ScanError(`gitleaks didn't report version ${GITLEAKS_VERSION}.`);
     }
