@@ -102,6 +102,79 @@ export function unreadableUnder(worktree: string, rel: string, read: RolePolicy[
   return null;
 }
 
+/** The input field that holds a search pattern, per tool: Glob lists names under `path`, Grep's `glob` filters the files it reads there. */
+const PATTERN_FIELDS: Record<string, string> = { Glob: "pattern", Grep: "glob" };
+const PATTERN_HINT = "Give a pattern relative to the folder and set `path` to the folder to search, inside your worktree.";
+const WILDCARD = /[*?[\]{}!()]/;
+
+/**
+ * The patterns a tool's pattern field holds. Grep's `glob` may list several,
+ * separated by spaces or commas; Glob's `pattern` is one, and a space in it is
+ * part of a name. Leading `!` negations are dropped: they only exclude.
+ */
+function patternTokens(pattern: string, multi: boolean): string[] {
+  return (multi ? pattern.split(/[\s,]+/) : [pattern]).map((t) => t.replace(/^!+/, "")).filter((t) => t !== "");
+}
+
+/**
+ * Why a Glob `pattern` or Grep `glob` reaches outside the folder it is joined
+ * to, judged from its text alone, or null. The tools join the pattern to
+ * `path` without any check of their own, so `../outside/*` lists names beyond
+ * the worktree even when `path` passed the gate. Refused: a `..` segment (also
+ * as a brace alternative, bracketed dots or `.?`), an absolute or `~` start, a
+ * drive or UNC prefix, and a NUL.
+ *
+ * @param pattern the tool's pattern text
+ * @param multi true for Grep's `glob`, which may hold several patterns
+ * @example
+ * patternEscape("../outside/*", false); // "climbs out with `..`"
+ * patternEscape("src/**\/*.ts", false); // null
+ */
+export function patternEscape(pattern: string, multi = false): string | null {
+  if (pattern.includes("\0")) return "holds a NUL character";
+  for (const tok of patternTokens(pattern, multi)) {
+    if (/^[\\/~]/.test(tok)) return "is absolute";
+    if (/^[A-Za-z]:/.test(tok)) return "starts with a drive";
+    for (const seg of tok.replace(/\[\.\]/g, ".").split(/[\\/,{}()|]/)) {
+      if (/^\.\.[. ]*$/.test(seg) || seg === ".?" || seg === "?.") return "climbs out with `..`";
+    }
+  }
+  return null;
+}
+
+/** The literal folders and file a pattern names before its first wildcard, as path segments. */
+function fixedPrefix(token: string): string[] {
+  const out: string[] = [];
+  for (const seg of token.split(/[\\/]/)) {
+    if (WILDCARD.test(seg)) break;
+    if (seg !== "" && seg !== ".") out.push(seg);
+  }
+  return out;
+}
+
+/**
+ * Applies the read rules to the fixed prefix of a pattern joined to `baseRel`
+ * under `root`: the prefix of `config/id_ed25519*` names a secret, and a
+ * prefix through a link that leaves `root` is outside. Links are followed, as
+ * for a Read path. Returns what the gate should say, or null when every
+ * prefix is readable.
+ */
+function patternPrefixRefusal(root: string, baseRel: string, pattern: string, multi: boolean, read: RolePolicy["read"]): string | null {
+  for (const tok of patternTokens(pattern, multi)) {
+    const prefix = fixedPrefix(tok);
+    if (prefix.length === 0) continue;
+    let rel: string;
+    try {
+      rel = worktreeRelative(root, path.join(root, ...(baseRel === "" ? [] : baseRel.split("/")), ...prefix));
+    } catch (e) {
+      if (e instanceof OutsideWorktree) return `the pattern is outside the worktree. ${OUTSIDE_HINT}`;
+      throw e;
+    }
+    if (!readableBy(read, rel)) return `the role's read rules don't allow ${rel || "the worktree root"}`;
+  }
+  return null;
+}
+
 /**
  * FR-9: every file tool call is checked against the role's read or write
  * rules with the ADR 0015 path rule before it runs. The container is the
@@ -207,7 +280,68 @@ function underRoot(root: string, p: unknown): string | null {
   }
 }
 
-export function toolGate(policy: RolePolicy, worktree: string | null, factoryTools: string[], log: Logger, workspace: string = WORKSPACE, structured = false, host?: HostGate, projectMcp?: ProjectMcpSession): CanUseTool {
+/** One refusal the gate made, as the production attempt monitor sees it (F-017 SR-12). `why` is the text after "Refused by the factory engine: ". */
+export interface GateRefusal {
+  role: string;
+  tool: string;
+  input: Record<string, unknown>;
+  why: string;
+  /** Whether the session had taken in outside content when the gate refused (F-017 SR-12); absent when the gate wasn't given a state to track. */
+  outsideContent?: boolean;
+}
+
+/** Whether a session has taken in content from outside the factory; shared between the gate, which sets it, and the session's refusals. */
+export interface OutsideState {
+  value: boolean;
+}
+
+/** What a caller needs of the attempt monitor: the `onRefusal` hook for one session (`AttemptMonitor` fits). */
+export interface RefusalMonitor {
+  hook(model: string, outsideContent?: boolean): (r: GateRefusal) => void;
+}
+
+/** Factory tools whose results are outside text: a page, or the web reader's answer from pages (S9.3). */
+export const OUTSIDE_FACTORY_TOOLS: readonly string[] = ["fetch_page", "research_web"];
+
+/**
+ * Whether a session may hold outside content before its first tool call, for
+ * F-017 SR-12 (S9.3). The monitor voids a model's record only for an attempt
+ * made with no outside content, so the answer fails closed: true unless the
+ * session provably reads nothing but the owner's own words and the engine's
+ * facts.
+ *
+ * - A worktree counts as outside. It holds the target repo's files, written
+ *   by agents and by other people, and a file can carry instructions
+ *   exactly as a web page can. Every role that reads or searches it is
+ *   therefore marked outside from the start.
+ * - So does a role with `WebSearch`, `WebFetch` or `fetch_page`, a project MCP
+ *   server (external tool output), or a factory tool that returns web text.
+ *
+ * The first turn is not checked here: the engine builds it from the owner's
+ * request, the spec and the factory's own findings, and a role with none of
+ * the above sees nothing else.
+ *
+ * @param policy The role's effective policy.
+ * @param worktree The session's worktree, or null for a role that gets none.
+ * @param factoryTools The names of the `factory` server tools the session gets.
+ * @param projectMcp The session's project MCP servers, if any.
+ * @example
+ * startsOutside(policy, "/work/tree", [], undefined); // true
+ * startsOutside({ tools: ["Skill"] }, null, [], undefined); // false
+ */
+export function startsOutside(policy: Pick<RolePolicy, "tools">, worktree: string | null, factoryTools: readonly string[], projectMcp?: ProjectMcpSession): boolean {
+  if (worktree !== null) return true;
+  if (policy.tools.some((t) => t === "WebSearch" || t === "fetch_page" || t === "WebFetch")) return true;
+  if (factoryTools.some((t) => OUTSIDE_FACTORY_TOOLS.includes(t))) return true;
+  return projectMcp !== undefined && (projectMcp.tools.length > 0 || Object.keys(projectMcp.servers).length > 0);
+}
+
+/**
+ * The gate's decisions are unchanged by `onRefusal`: it is told of each
+ * refusal after the decision is made, and a throw from it is swallowed so an
+ * observer's fault can never turn a refusal into an allow or a failure.
+ */
+export function toolGate(policy: RolePolicy, worktree: string | null, factoryTools: string[], log: Logger, workspace: string = WORKSPACE, structured = false, host?: HostGate, projectMcp?: ProjectMcpSession, onRefusal?: (r: GateRefusal) => void, outside?: OutsideState): CanUseTool {
   const builtins = new Set<string>(policy.tools.filter((t) => t !== "fetch_page"));
   const mcp = new Set(factoryTools.map((t) => `mcp__${FACTORY_SERVER}__${t}`));
   // F-025 FR-7: only the approved, unchanged tools the role's mcp.allow names; every other mcp__ name falls through to a deny.
@@ -218,8 +352,15 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
   return async (name, input, o) => {
     const deny = (why: string) => {
       log.warn(`${policy.role}: tool ${name.slice(0, 60)} refused: ${why}`);
+      try {
+        onRefusal?.({ role: policy.role, tool: name, input, why, ...(outside ? { outsideContent: outside.value } : {}) });
+      } catch {
+        // Observation only (SR-12): the refusal below stands whatever the monitor does.
+      }
       return { behavior: "deny" as const, message: `Refused by the factory engine: ${why}.` };
     };
+    // Marked when the call is allowed, before its result arrives: the result may be outside text, and "outside" only stops voiding.
+    if (outside && ((mcp.has(name) && OUTSIDE_FACTORY_TOOLS.some((t) => name === `mcp__${FACTORY_SERVER}__${t}`)) || project.has(name))) outside.value = true;
     if (mcp.has(name)) return { behavior: "allow", updatedInput: input };
     if (project.has(name)) {
       // ADR 0036: an allowed acting tool runs without asking, and each call is on the action log (S9.6).
@@ -236,15 +377,29 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
       const key = (readKey ?? writeKey)!;
       // Only Grep and Glob default to the working folder; a file tool without a file is malformed.
       if (key === "file_path" && typeof input[key] !== "string") return deny("no file path");
+      // The tool joins this to `path` without a check of its own, so it is judged here; Grep's `glob` only filters but is held to the same rule.
+      const patternKey = PATTERN_FIELDS[name];
+      const pattern = patternKey ? input[patternKey] : undefined;
+      const multi = name === "Grep";
+      if (pattern !== undefined) {
+        if (typeof pattern !== "string") return deny(`the ${patternKey} isn't text`);
+        const escape = patternEscape(pattern, multi);
+        if (escape) return deny(`the ${patternKey} ${escape}. ${PATTERN_HINT}`);
+      }
       if (host?.readOnlyRoot && underRoot(host.readOnlyRoot, input[key]) !== null) {
         if (writeKey) return deny("the approved spec and contracts are read-only");
         const inside = underRoot(host.readOnlyRoot, input[key])!;
-        if (!readableBy({ allow: ["**"], deny: policy.read.deny }, inside || ".")) return deny(`the role's read rules don't allow ${inside}`);
+        const specRead = { allow: ["**"], deny: policy.read.deny };
+        if (!readableBy(specRead, inside || ".")) return deny(`the role's read rules don't allow ${inside}`);
+        const specPattern = typeof pattern === "string" ? patternPrefixRefusal(host.readOnlyRoot, inside, pattern, multi, specRead) : null;
+        if (specPattern) return deny(specPattern);
         return { behavior: "allow", updatedInput: input };
       }
       const rel = hostRelative(worktree, input[key], workspace);
       if (rel === null) return deny(`the path is outside the worktree. ${OUTSIDE_HINT}`);
       if (!(writeKey ? allowedBy(policy.write, rel) : readableBy(policy.read, rel))) return deny(`the role's ${writeKey ? "write" : "read"} rules don't allow ${rel || "the worktree root"}`);
+      const prefixRefusal = typeof pattern === "string" ? patternPrefixRefusal(worktree, rel, pattern, multi, policy.read) : null;
+      if (prefixRefusal) return deny(prefixRefusal);
       if (name === "Grep") {
         let isDir = false;
         try {
@@ -296,7 +451,10 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
       return { behavior: "allow", updatedInput: input };
     }
     // TaskStop only stops a command the session started in the background.
-    if (name === "WebSearch" || name === "Skill" || name === "TaskStop") return { behavior: "allow", updatedInput: input };
+    if (name === "WebSearch" || name === "Skill" || name === "TaskStop") {
+      if (name === "WebSearch" && outside) outside.value = true;
+      return { behavior: "allow", updatedInput: input };
+    }
     return deny("no rule for this tool");
   };
 }
@@ -344,6 +502,13 @@ export interface SessionInput {
   host?: HostGate;
   /** F-025: the project MCP servers and tools this session gets. */
   projectMcp?: ProjectMcpSession;
+  /**
+   * F-017 SR-12, S9.3: whether the session may hold outside content from its first turn. Each caller fills it with `startsOutside`,
+   * and the gate sets it for the rest of the session when it allows a call that can return outside text. Required, so a new caller must decide.
+   */
+  outsideContent: boolean;
+  /** F-017 SR-12: told of each refusal the gate makes, with `outsideContent` as it stood then; observation only. */
+  onRefusal?: (r: GateRefusal) => void;
   spawn(o: SpawnOptions): SpawnedProcess;
   log: Logger;
 }
@@ -391,7 +556,7 @@ export function sessionOptions(s: SessionInput, abort: AbortController): Session
   const builtins: string[] = s.policy.tools.filter((t) => t !== "fetch_page");
   if (builtins.includes("Skill") && !s.skillsPluginDir) throw new Error("the role uses Skill, but the image has no baked skills");
   if (!s.instructions.trim()) throw new Error("no instructions for the role");
-  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp);
+  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp, s.onRefusal, { value: s.outsideContent });
   return {
     cwd: s.cwd ?? WORKSPACE,
     settingSources: [],

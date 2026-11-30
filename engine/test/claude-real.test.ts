@@ -23,7 +23,7 @@ import { tmpdir } from "./helpers";
 
 const BIN = path.join(__dirname, "..", "node_modules", "@anthropic-ai", `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === "win32" ? "claude.exe" : "claude");
 // The fake API and scripted paths here are POSIX; host-path gating on Windows is covered in host.test.ts.
-const runnable = process.platform !== "win32" && fs.existsSync(BIN);
+const runnable = fs.existsSync(BIN);
 const SECRET = "TOPSECRET-4d1f";
 
 interface Step {
@@ -122,7 +122,7 @@ async function runReal(policy: RolePolicy, ws: string, steps: Step[], extra: { o
     };
     const opts = sessionOptions({
       policy, worktree: ws, workspace: ws, cwd: ws, instructions: "Test session.", factoryServer: sdk.createFactoryServer([]), factoryTools: [],
-      caps: { maxTurns: 20, maxBudgetUsd: 5, wallTimeMs: 150_000 }, spawn: spawnLocal, log, ...extra,
+      caps: { maxTurns: 20, maxBudgetUsd: 5, wallTimeMs: 150_000 }, spawn: spawnLocal, log, outsideContent: true, ...extra,
     }, abort);
     async function* turns() {
       yield { type: "user" as const, message: { role: "user" as const, content: "go" }, parent_tool_use_id: null, session_id: "" };

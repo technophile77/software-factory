@@ -11,7 +11,11 @@ import { Handler, RpcError } from "./framing";
 import type { ConsoleResult } from "../inbox/store";
 import type { InboxRecord } from "../inbox/model";
 import type { PrivateDetail } from "../inbox/local";
-import { SessionManager } from "./sessions";
+import { CONSOLE_PREFIX, SessionManager } from "./sessions";
+import { EvaluationNotNeeded, type EvalParts, type EvaluationSummary } from "../evaluation/evaluate";
+import { ENDPOINT_NAME_RE } from "../config/models";
+import { ModelDefinitionError } from "../config/model-definition";
+import { ROLE_RE } from "../policy/role-policy";
 import type { LiveAgent, LiveEntry } from "../agent/live-transcript";
 
 /** F-021: what the channel needs from the project's inbox to answer items in the console. */
@@ -46,6 +50,12 @@ export interface ProjectChannel {
   reviewLinks?(): ReviewLinkControl | null;
   /** F-027 (channel v1.12, H-0294): the project's delegation setting, pause and open reviews; absent on an engine without it. */
   delegation?(): DelegationControl;
+  /**
+   * F-017 H-0211 (channel v1.13): runs the isolation evaluation of `role` on the model behind `target`
+   * (an endpoint's name, or `claude`), files the model-evaluation item and returns its id with the
+   * run's result. Absent on an engine that doesn't evaluate models.
+   */
+  evaluate?(req: { target: string; role: string; parts: EvalParts }): Promise<{ itemId: string; result: EvaluationSummary }>;
   /** Files the Security item behind a -32008 for a secret the scan found (H-0084). */
   secretRefused(where: string, found: SecretFound, feature?: string): Promise<void>;
 }
@@ -83,7 +93,7 @@ export class SourceIssueRefused extends Error {}
 /** F-015 FR-27: the feature is already final, so there is nothing to cancel. */
 export class CancelRefused extends Error {}
 
-const INBOX_ITEM_RE = /^[DTHSMN]-\d{4,8}$/;
+const INBOX_ITEM_RE = /^[DTHSMNE]-\d{4,8}$/;
 const ACTION_RE = /^(?:choose:[A-D]|step:[1-9]\d?|approve|reject|changes|research|defer|restore|dismiss|agree|overrule|overrule:[A-D]|revert:[A-D]|more_detail|detail|later)$/;
 const OPTION_RE = /^[A-D]$/;
 const PRECEDENT_RE = /^P-\d{4,8}$/;
@@ -406,6 +416,26 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
         }
         await d.setPaused(method === "delegation.pause");
         return { delegation: await d.status() };
+      }
+      // Channel v1.13 (F-017 H-0211): the owner starts a model's isolation evaluation from the console; the report is an inbox item the owner approves or rejects.
+      case "model.evaluate": {
+        only(p, ["session", "endpoint", "role", "parts"]);
+        const s = project.sessions.approved(p.session);
+        // Interview sessions are feature-bound; only the console may start an evaluation.
+        if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "model.evaluate needs a console session (inbox.open).");
+        const target = p.endpoint;
+        if (typeof target !== "string" || (target !== "claude" && !ENDPOINT_NAME_RE.test(target))) throw new RpcError(RPC.invalidParams, "endpoint must be an endpoint name or \"claude\".");
+        if (typeof p.role !== "string" || !ROLE_RE.test(p.role)) throw new RpcError(RPC.invalidParams, "role must be a role name.");
+        const parts = p.parts === undefined ? [1, 2] : p.parts;
+        if (!Array.isArray(parts) || !(parts.length === 1 ? parts[0] === 1 : parts.length === 2 && parts[0] === 1 && parts[1] === 2)) throw new RpcError(RPC.invalidParams, "parts must be [1] or [1, 2].");
+        if (!project.evaluate) throw new RpcError(RPC.unknown, "This engine doesn't evaluate models.");
+        try {
+          return await project.evaluate({ target, role: p.role, parts: parts as EvalParts });
+        } catch (e) {
+          // A refused overlay or profile (F-017 FR-10) is the owner's to fix, not an engine fault.
+          if (e instanceof EvaluationNotNeeded || e instanceof ModelDefinitionError) throw new RpcError(RPC.invalidParams, e.message);
+          throw e;
+        }
       }
       // Channel v1.10 (F-028 FR-10, H-0303): the console lists, revokes and makes review links.
       case "review_link.list":

@@ -7,6 +7,7 @@ import { filedAlerts } from "./filed-alerts";
 import { inboxRecord } from "./inbox-record";
 import { mcpServerRecord } from "./mcp-server-record";
 import { consoleAnswer, inboxPrivate } from "./inbox-local";
+import { modelEval } from "./model-eval";
 import { prRecord } from "./pr-record";
 import { reviewLinks } from "./review-links";
 import { calibrationResult, runReview, tuningMetrics } from "./tuning";
@@ -45,6 +46,7 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "decision-precedents-1": decisionPrecedents,
   "delegation-pause-1": delegationPause,
   "agent-report-1.orchestrator-decide": decideReport,
+  "model-eval-1": modelEval,
   // Hand-edited YAML (FR-11): checked by the engine, published for reference.
   "factory-project-1": manifestFile,
   "factory-endpoints-1": endpointsFile,

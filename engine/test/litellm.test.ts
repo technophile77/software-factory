@@ -40,6 +40,15 @@ describe("litellmConfig (F-013 FR-5)", () => {
     ]);
   });
 
+  it("F-017 H-0212: a profile's sampling and token cap go on every route's model, and nothing else changes", () => {
+    const a = endpoint("lan");
+    const plain = YAML.parse(litellmConfig([a], [pin(a)]));
+    const set = YAML.parse(litellmConfig([a], [pin(a)], { temperature: 0.2, top_p: 0.9, max_tokens: 4096 }));
+    expect(set.model_list[0].litellm_params).toEqual({ ...plain.model_list[0].litellm_params, temperature: 0.2, top_p: 0.9, max_tokens: 4096 });
+    expect(set.model_list[0].model_info).toEqual(plain.model_list[0].model_info);
+    expect(YAML.parse(litellmConfig([a], [pin(a)], {})).model_list).toEqual(plain.model_list);
+  });
+
   it("turns off telemetry, callbacks, caching, the database and spend logs", () => {
     const e = endpoint("lan");
     const doc = YAML.parse(litellmConfig([e], [pin(e)]));

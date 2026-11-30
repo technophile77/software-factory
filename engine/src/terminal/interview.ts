@@ -199,7 +199,7 @@ const BUSY: Partial<Record<Operation, string>> = {
   links: "Getting the review links", delegation: "Asking about delegation",
 };
 
-const INBOX_ID = /^[DTHSMN]-\d{4,8}$/;
+const INBOX_ID = /^[DTHSMNE]-\d{4,8}$/;
 
 /** The owner stopped: input ended or they picked Stop. */
 class Stop extends Error {}

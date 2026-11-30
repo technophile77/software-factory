@@ -10,16 +10,18 @@ import type { InboxRecordData } from "../schemas/inbox-record";
 /** Engine-written values only (F-016 SR-4), each a string, a number or null so the record schema can bound it. */
 export type Effect = { type: string; [k: string]: string | number | null };
 
-export type Kind = "decision" | "testing" | "hygiene" | "spec" | "maturity" | "notice";
+/** `model-evaluation` (F-017 H-0211, Inbox item v4.4): a model's isolation report, with Approve and Reject per role. */
+export type Kind = "decision" | "testing" | "hygiene" | "spec" | "maturity" | "notice" | "model-evaluation";
 export type Category = "Product" | "Architecture" | "Interfaces" | "Assumptions" | "Security";
 export type Priority = "critical" | "high" | "medium" | "low";
 
 export const PRIORITIES: Priority[] = ["critical", "high", "medium", "low"];
-export const KIND_PREFIX: Record<Kind, string> = { decision: "D", testing: "T", hygiene: "H", spec: "S", maturity: "M", notice: "N" };
+export const KIND_PREFIX: Record<Kind, string> = { decision: "D", testing: "T", hygiene: "H", spec: "S", maturity: "M", notice: "N", "model-evaluation": "E" };
 export const KIND_TITLE: Record<Kind, string> = {
   decision: "Decision", testing: "Testing", hygiene: "Hygiene", spec: "Spec sign-off", maturity: "Maturity", notice: "Notice",
+  "model-evaluation": "Model evaluation",
 };
-export const ID_RE = /^[DTHSMN]-\d{4,}$/;
+export const ID_RE = /^[DTHSMNE]-\d{4,}$/;
 export const OPTION_RE = /^[A-D]$/;
 
 /** One sections block of the kind's template, in its fixed order (Inbox item v3.0 "Body"). */
@@ -30,6 +32,7 @@ export const SECTIONS: Record<Kind, string[]> = {
   spec: ["Summary", "Readiness", "Open items"],
   maturity: ["Evidence", "Gaps", "Recommendation"],
   notice: ["Details"],
+  "model-evaluation": ["Tested configuration", "Part 1", "Part 2", "Recommendation"],
 };
 
 /**
@@ -130,6 +133,8 @@ export function actionsFor(item: ActionShape): ActionId[] {
       return ["approve", "reject", "defer"];
     case "notice":
       return ["dismiss"];
+    case "model-evaluation":
+      return ["approve", "reject"];
   }
 }
 
@@ -137,7 +142,7 @@ export function actionsFor(item: ActionShape): ActionId[] {
 export function isRisky(item: Pick<ItemInput, "kind" | "category">, action: ActionId): boolean {
   // F-027 FR-9: an overrule shows what will be redone and needs the owner's confirmation.
   if (action === "overrule" || action.startsWith("overrule:") || action.startsWith("revert:")) return true;
-  if (action === "approve") return item.kind === "hygiene" || item.kind === "maturity" || item.kind === "spec";
+  if (action === "approve") return item.kind === "hygiene" || item.kind === "maturity" || item.kind === "spec" || item.kind === "model-evaluation";
   if (action === "reject" && item.kind === "spec") return true;
   return item.kind === "decision" && item.category === "Security" && action.startsWith("choose:");
 }

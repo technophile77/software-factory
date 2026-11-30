@@ -125,6 +125,40 @@ jobs:
           TEST_SCRIPT: ${{ matrix.scope == 'platform' && 'test:platform' || 'test' }}
           TEST_WORKERS: ${{ matrix.workers }}
 
+  # F-017 H-0213, SR-16 (FR-8): Part 1 of the model isolation evaluation drives
+  # the real Claude Code binary against a local stub model on Linux and
+  # Windows. The stub listens on loopback only and no secrets are passed, so
+  # nothing here reaches a network model. The binary is the one the lockfile
+  # pins: @anthropic-ai/claude-agent-sdk is an exact version and its
+  # platform package carries claude/claude.exe, which `npm ci` installs.
+  # FACTORY_REQUIRE_CLAUDE makes a missing binary a failure, not a skip.
+  f017-part1:
+    name: f017-part1 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      FACTORY_REQUIRE_CLAUDE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npx vitest run test/evaluation-part1.test.ts
+
   # SR-19 (H-0088): known CVEs in both lockfiles and in the agent image.
   supply-chain:
     runs-on: ubuntu-latest

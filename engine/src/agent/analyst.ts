@@ -5,7 +5,7 @@ import { PolicyError, RolePolicy, effectiveRole } from "../policy/role-policy";
 import { PageCaps, analystTools } from "./factory-tools";
 import type { AgentGroup } from "./sandbox";
 import type { AgentSdk, UserTurn } from "./sdk";
-import { SessionCaps, SessionOutcome, denyAsk, runSession, sessionOptions } from "./session";
+import { RefusalMonitor, SessionCaps, SessionOutcome, denyAsk, runSession, sessionOptions, startsOutside } from "./session";
 import { research } from "./web-reader";
 import type { Breach } from "./write-check";
 import type { WorktreeCommitResult } from "./worktree-commit";
@@ -21,12 +21,19 @@ export interface AgentLimitsConfig {
 }
 
 export interface AnalystRunInput {
+  /** F-017 SR-12: the run's attempt monitor, for the analyst's session and the web reader's. */
+  monitor?: RefusalMonitor;
   sdk: AgentSdk;
   docker: DockerCli;
   group: AgentGroup;
   /** The manifest as read from the config repo's main commit; its `policy` gives the roles. */
   manifest: unknown;
   repoName?: string;
+  /**
+   * F-017 FR-10: replaces a role's policy with the one its model's profile tightens it to. The
+   * analyst's policy is built here from the manifest, so the engine can only tighten it through this hook.
+   */
+  tighten?(policy: RolePolicy): RolePolicy;
   worktree: string;
   instructions: { analyst: string; reader?: string };
   limits: AgentLimitsConfig;
@@ -69,6 +76,10 @@ export async function runAnalystSession(i: AnalystRunInput): Promise<{ outcome: 
     analyst = effectiveRole(i.manifest, "requirements-analyst", i.repoName);
     const roles = (i.manifest as { policy?: { roles?: Record<string, unknown> } }).policy?.roles ?? {};
     if (Object.prototype.hasOwnProperty.call(roles, "web-reader")) reader = effectiveRole(i.manifest, "web-reader", i.repoName);
+    if (i.tighten) {
+      analyst = i.tighten(analyst);
+      if (reader) reader = i.tighten(reader);
+    }
   } catch (e) {
     throw new SessionRefused(e instanceof PolicyError ? `Role policy: ${e.message}` : "the Role policy couldn't be read");
   }
@@ -84,6 +95,7 @@ export async function runAnalystSession(i: AnalystRunInput): Promise<{ outcome: 
             run: (q) => research({
               group: i.group, docker: i.docker, sdk: i.sdk, policy: reader!, instructions: i.instructions.reader!, caps: i.limits.reader,
               page: i.limits.page, summaryMaxChars: i.limits.summaryMaxChars, maxSources: i.limits.maxSources, log: i.log, model: i.models.reader,
+              ...(i.monitor ? { monitor: i.monitor } : {}),
             }, q),
           }
         : undefined;
@@ -100,6 +112,9 @@ export async function runAnalystSession(i: AnalystRunInput): Promise<{ outcome: 
         caps: i.limits.analyst,
         ...(i.skillsPluginDir ? { skillsPluginDir: i.skillsPluginDir } : {}),
         model: i.models.analyst,
+        // Outside: it reads the target repo's files and has research_web (S9.3).
+        outsideContent: startsOutside(analyst, i.worktree, tools.map((t) => t.name), agent.projectMcp),
+        ...(i.monitor ? { onRefusal: i.monitor.hook(i.models.analyst) } : {}),
         ...(i.resume ? { resume: i.resume } : {}),
         workspace: agent.workspace,
         ...(agent.host ? { host: denyAsk(i.manifest) } : {}),

@@ -19,6 +19,17 @@ export interface LitellmPin {
   basePath: string;
 }
 
+/**
+ * What a model's profile sets on its route (F-017 H-0212): sampling and the reply cap, sent to
+ * the model by the router. None of them is a credential or an address. `fold_system_messages`
+ * needs no entry: every route already folds (`supports_mid_conversation_system: false`).
+ */
+export interface RouteSettings {
+  temperature?: number;
+  top_p?: number;
+  max_tokens?: number;
+}
+
 /** The variable that carries endpoint number `index`'s API key into the router container. */
 export function endpointKeyVar(index: number): string {
   return `FACTORY_EP_KEY_${index}`;
@@ -36,13 +47,14 @@ export function endpointKeyVar(index: number): string {
  *
  * @param endpoints the run's endpoints, in the order `litellmEnv` numbers their keys.
  * @param pins the resolved address parts, one per endpoint, matched by name.
+ * @param settings the model profile's sampling and token cap, applied to every route in the file.
  * @example
  * litellmConfig([lan], [{ name: "lan", scheme: "http", host: "llm.local", port: 8080, basePath: "" }]);
  * // model_list[0].litellm_params.api_base === "http://llm.example:8080"
  * @throws DockerError when an endpoint has no pin, or a name is repeated.
  * @see litellmEnv
  */
-export function litellmConfig(endpoints: Endpoint[], pins: LitellmPin[]): string {
+export function litellmConfig(endpoints: Endpoint[], pins: LitellmPin[], settings: RouteSettings = {}): string {
   if (new Set(endpoints.map((e) => e.name)).size !== endpoints.length) throw new DockerError("endpoint names must be unique");
   const model_list = endpoints.map((e, i) => {
     const pin = pins.find((p) => p.name === e.name);
@@ -55,6 +67,7 @@ export function litellmConfig(endpoints: Endpoint[], pins: LitellmPin[]): string
         // A literal placeholder, not a credential: some providers' clients refuse an empty key.
         api_key: e.api_key_ref !== undefined ? `os.environ/${endpointKeyVar(i)}` : "none",
         timeout: ROUTER_TIMEOUT_S,
+        ...settings,
       },
       model_info: { supports_mid_conversation_system: false },
     };

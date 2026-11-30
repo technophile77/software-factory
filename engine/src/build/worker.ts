@@ -4,7 +4,7 @@ import { SessionRefused } from "../agent/analyst";
 import type { AgentGroup } from "../agent/sandbox";
 import type { AgentSdk, FactoryTool, UserTurn } from "../agent/sdk";
 import { remaining } from "../agent/reviewer";
-import { FULL_SHELL_ROLES, HostGate, SessionCaps, SessionOutcome, WallTimer, TOOL_SILENCE_MS, runSession, sessionOptions } from "../agent/session";
+import { FULL_SHELL_ROLES, HostGate, RefusalMonitor, SessionCaps, SessionOutcome, WallTimer, TOOL_SILENCE_MS, runSession, sessionOptions, startsOutside } from "../agent/session";
 import type { RunUsed } from "../state/record";
 import type { WorktreeCommitResult } from "../agent/worktree-commit";
 import catalog from "../ci/catalog.json";
@@ -35,6 +35,8 @@ function once(text: string): AsyncIterable<UserTurn> {
 }
 
 export interface WorkerRunInput {
+  /** F-017 SR-12: the run's attempt monitor. */
+  monitor?: RefusalMonitor;
   sdk: AgentSdk;
   group: AgentGroup;
   policy: RolePolicy;
@@ -138,6 +140,9 @@ export async function runWorkerSessions(i: WorkerRunInput): Promise<WorkerResult
           ...(agent.projectMcp ? { projectMcp: agent.projectMcp } : {}),
           factoryServer: i.sdk.createFactoryServer(i.tools ?? []), factoryTools: (i.tools ?? []).map((t) => t.name), caps,
           ...(i.skillsPluginDir ? { skillsPluginDir: i.skillsPluginDir } : {}),
+          // Outside: the developer and tester read and run the target repo's code and its test output, which other people wrote (S9.3).
+          outsideContent: startsOutside(i.policy, i.worktree, (i.tools ?? []).map((t) => t.name), agent.projectMcp),
+          ...(i.monitor ? { onRefusal: i.monitor.hook(i.model) } : {}),
           model: i.model, ...(resume ? { resume } : {}), outputSchema: i.outputSchema,
           host, spawn: agent.spawn, log: i.log,
         }, abort);

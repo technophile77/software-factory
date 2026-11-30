@@ -384,7 +384,7 @@ describe("session group (SR-6, SR-7, SR-9, SR-14)", () => {
 
 describe("SR-10 session options and the FR-9 tool gate", () => {
   const log = new MemoryLogger();
-  const base = { policy: analyst, worktree: tmpdir(), instructions: "You are the analyst.", factoryServer: { s: 1 }, factoryTools: ["interview_ask"], caps: CAPS, skillsPluginDir: "/opt/factory/skills", spawn: () => null as never, log };
+  const base = { policy: analyst, worktree: tmpdir(), instructions: "You are the analyst.", factoryServer: { s: 1 }, factoryTools: ["interview_ask"], caps: CAPS, skillsPluginDir: "/opt/factory/skills", spawn: () => null as never, log, outsideContent: true };
 
   it("fixes the options", () => {
     const o = sessionOptions(base, new AbortController());
@@ -539,7 +539,7 @@ describe("container spawn (SR-10)", () => {
 
 
 describe("running a session under SR-18 caps", () => {
-  const opts = () => sessionOptions({ policy: analyst, worktree: tmpdir(), instructions: "i", factoryServer: {}, factoryTools: [], caps: CAPS, skillsPluginDir: "/s", spawn: () => null as never, log: new MemoryLogger() }, new AbortController());
+  const opts = () => sessionOptions({ policy: analyst, worktree: tmpdir(), instructions: "i", factoryServer: {}, factoryTools: [], caps: CAPS, skillsPluginDir: "/s", spawn: () => null as never, log: new MemoryLogger(), outsideContent: true }, new AbortController());
 
   it("records the session id, logs WebSearch queries and reports usage", async () => {
     const ids: string[] = [];

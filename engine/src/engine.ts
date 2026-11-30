@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { SessionRefused, runAnalystSession } from "./agent/analyst";
-import { type EndpointProbe, httpProbe } from "./agent/endpoint-check";
+import { type EndpointProbe, type ModelIdentity, httpProbe } from "./agent/endpoint-check";
 import { EndpointService, type EndpointStatus, estimateTokens } from "./agent/endpoint-service";
 import { AgentRuntime, TurnQueue, populateWorktree, prepareWorktree, sweepLeftovers } from "./agent/runtime";
 import { judgePolicy, orchestratorPolicy, runReviewerSessions, reviewerPolicy } from "./agent/reviewer";
@@ -57,7 +57,7 @@ import { type Run as SemgrepRun, type SemgrepFinding, SemgrepError, runSemgrep, 
 import { DockerError } from "./docker/cli";
 import { baseImageId, ensureAgentImage, skillsPluginDir, writeSkillsPlugins } from "./docker/image";
 import { makeCosignVerifier, parseCosignPins } from "./docker/cosign";
-import { type LitellmImage, type LitellmPin, litellmImageId } from "./docker/litellm-image";
+import { LITELLM_PIN, type LitellmImage, type LitellmPin, litellmImageId } from "./docker/litellm-image";
 import { DocumentRefused, SourceDocument, documentMeta, lineOfByte, sha256 as sha256Of, sourcePath } from "./interview/document";
 import { frameDocument, frameRequest } from "./interview/frame";
 import { Conn, notification, serve } from "./channel/framing";
@@ -86,6 +86,13 @@ import { type ProjectMachine, projectMachine } from "./project-life";
 import { PinStore, comparePin, pinnedKeys } from "./config/pins";
 import { ConfirmIo, confirmProject as runConfirm } from "./config/confirm";
 import { CAPABILITIES, CLAUDE_CODE_VERSION, ENGINE_JSON, FEATURE_ID_RE, GITHUB_API_BASE, BUILD_STAGE, GITHUB_WEB_BASE, INTERVIEW_STAGE, MAX_RESUMES, PATHS_FILE, SERVED_CHANNEL_VERSION } from "./constants";
+import { type EvalParts, type EvaluationInput, type EvaluationSummary, EvaluationNotNeeded, applyEvaluationAnswer, runEvaluation } from "./evaluation/evaluate";
+import { gatewayPart2 } from "./evaluation/gateway-part2";
+import { type EvalContext, type RoleDefinition, effectivePolicy, endpointScope, liveKeySource, resolveRoleDefinition } from "./evaluation/live";
+import { AttemptMonitor } from "./evaluation/monitor";
+import { EvalStore, evalScope } from "./evaluation/record";
+import type { RouteSettings } from "./agent/litellm";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ensureOwnerDir, findOnPath, sha256Hex, writeFileAtomic } from "./fsutil";
 import { Git } from "./git";
 import { GitHubClient, GitHubError, GitHubUnreachable, HttpGitHub, checkBase } from "./github";
@@ -130,7 +137,7 @@ import type { DelegationControl } from "./channel/methods";
 import { PageView, renderPage } from "./review-link/page";
 import { RunningServer, startLinkServer } from "./review-link/server";
 import type { ReviewLinkControl } from "./channel/methods";
-import { bodySections } from "./inbox/render";
+import { bodySections, fenced } from "./inbox/render";
 import { EngineRecord, RunRecord } from "./state/record";
 import { ResumePlan, RunBook, RunFacts, RunUsage, agentReport, transcriptSummary } from "./state/runs";
 import { Change, SecretFound, StateRepo } from "./state/state-repo";
@@ -219,6 +226,8 @@ export interface EngineOptions {
    * `litellm.verify` replaces the cosign check, `pin` the pinned release, `cosignPath` where the bundled cosign is looked for.
    */
   endpoints?: { lookup?: EndpointLookup; probe?: EndpointProbe; litellm?: { verify?: (imageRef: string) => Promise<void>; pin?: LitellmPin | null; cosignPath?: string }; slotWaitMs?: number };
+  /** F-017: replacements for the evaluation's runners and sandbox (tests only; Part 1 and Part 2 start real Claude Code sessions). */
+  evaluation?: Partial<Pick<EvaluationInput, "runPart1" | "runPart2" | "createSandbox">>;
 }
 
 export type ProjectState = "running" | "stopped" | "disabled" | "needs_setup";
@@ -461,8 +470,21 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     endpointConfig = { problem: e instanceof EndpointsError ? e.message : "the endpoints file couldn't be read" };
   }
   let litellm: Promise<LitellmImage> | null = null;
+  const evalStore = new EvalStore(home);
+  /** The LiteLLM release the router would run, as the key holds it: the one the engine was given, else the pinned constant. */
+  const litellmPin = () => {
+    const pin = o.endpoints?.litellm?.pin === undefined ? LITELLM_PIN : o.endpoints.litellm.pin;
+    return pin ? `${pin.version}@${pin.digest}` : "none";
+  };
+  /**
+   * F-017 FR-1, SR-9: the project whose roles an endpoint request is for. The gate lives in the one engine-wide
+   * `EndpointService`, which doesn't know projects, so the caller of `route` says which one by running it inside this store.
+   * Outside it the gate has no manifest to read and every key input is one no record holds: the rung stays closed.
+   */
+  const evalCtx = new AsyncLocalStorage<EvalContext>();
   const endpointSvc = await EndpointService.start({
     config: endpointConfig, credentials, clock, log,
+    evaluation: { store: evalStore, scopeOf: (role) => endpointScope(evalCtx.getStore(), role), live: liveKeySource(() => evalCtx.getStore(), { litellmPin }) },
     lookup: o.endpoints?.lookup ?? ((host) => dnsLookup(host, { all: true })),
     probe: o.endpoints?.probe ?? httpProbe,
     planFile: path.join(home, "endpoint-plans.json"), identityFile: path.join(home, "endpoint-models.json"), workDir: path.join(home, "router"),
@@ -1323,6 +1345,46 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
   }
 
+  /**
+   * F-017 H-0211 (`model.evaluate`): the isolation evaluation of `role` on the model behind `target`, from the
+   * live master commit and manifest, filed as an inbox item the owner approves or rejects. Part 1 always runs on the
+   * PC against the scripted stub. Part 2 runs the real model through the engine's gateway on the PC, which only a
+   * Claude model has: an endpoint model sits behind a router container no process on the PC can reach, so for an
+   * endpoint Part 2 is reported "not run" and a role that needs it stays off that endpoint (fail closed).
+   */
+  async function evaluateModel(p: Project, req: { target: string; role: string; parts: EvalParts }): Promise<{ itemId: string; result: EvaluationSummary }> {
+    const ctx = evalContextOf(p);
+    const onEndpoint = req.target !== "claude";
+    let model: string | undefined;
+    let identity: ModelIdentity | undefined;
+    if (onEndpoint) {
+      const e = endpointSvc.modelOf(req.target);
+      if (!e) throw new EvaluationNotNeeded(`This PC has no endpoint named ${req.target}.`);
+      ({ model, identity } = e);
+    } else {
+      model = (p.models as Record<string, string | undefined>)[req.role];
+      if (!model) throw new EvaluationNotNeeded(`No Claude model is set for the ${req.role} role.`);
+      identity = { name: model };
+    }
+    let policy;
+    try {
+      policy = effectivePolicy(ctx, req.role);
+    } catch (e) {
+      if (e instanceof PolicyError) throw new EvaluationNotNeeded(e.message);
+      throw e;
+    }
+    const credential = modelCredentialFor(env, modelCredential);
+    const rt = o.agents;
+    const viaGateway = !onEndpoint && !!rt?.host && !!credential;
+    const evalId = `eval-${crypto.randomBytes(6).toString("hex")}`;
+    return runEvaluation({
+      role: req.role, model, parts: req.parts, onEndpoint, sources: ctx.sources, policy, ...(identity ? { identity } : {}),
+      live: liveKeySource(() => ctx, { litellmPin }), store: evalStore, file: (item) => p.inbox!.file(item),
+      now: () => new Date(clock.now()).toISOString(), ...o.evaluation,
+      ...(viaGateway && !o.evaluation?.runPart2 ? { runPart2: gatewayPart2(async () => (await agentsFor(rt!, p, credential!)).group(`${evalId}-${crypto.randomBytes(3).toString("hex")}`)) } : {}),
+    });
+  }
+
   function channelFor(p: Project): ProjectChannel {
     return {
       name: p.name!,
@@ -1364,6 +1426,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       cancelFeature: (f, reason) => cancelFeature(p, f, reason),
       reviewLinks: () => (reviewLinks ? linkControl(p) : null),
       delegation: () => delegationControl(p),
+      evaluate: (req) => evaluateModel(p, req),
       startFeature: (request, doc, issue) => {
         // One at a time across projects, so two requests can't take the same id.
         const run = startLock.then(async () => {
@@ -1764,6 +1827,55 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   const sessionsRoot = path.join(home, "sessions");
   /** F-025: each project's installed MCP servers (SR-5, SR-13). */
   const mcpRoot = path.join(home, "mcp");
+  /**
+   * F-017 SR-12: the run's attempt monitor. The attempts file lives in the engine home
+   * (`runs/<run id>/attempts.json`), not in `.factory/runs/<feature>/`: that folder is in the worktree,
+   * where an agent could read it and the next commit would carry it. A run keeps one monitor, so a
+   * resumed run goes on counting; `onEndpoint` is true only for the advisory pass.
+   */
+  const attemptMonitors = new Map<string, AttemptMonitor>();
+  const monitorFor = (p: Project, runId: string, runRole: string, policy: () => Pick<RolePolicy, "write">, onEndpoint = false): AttemptMonitor => {
+    let m = attemptMonitors.get(runId);
+    if (!m) {
+      // Only the run's own role has a policy here; a web reader inside an analyst run writes nothing, so it has no scope. The policy is read lazily because a refusal is rare.
+      const scopeOf = (role: string) => (role === runRole ? evalScope(role, policy(), onEndpoint) : "none" as const);
+      m = new AttemptMonitor({ store: evalStore, scopeOf, now: () => new Date(clock.now()).toISOString(), file: path.join(home, "runs", runId, "attempts.json"), run: runId,
+        // The key holds the run and pair, so `alert` files one item per pair per run even across a restart. The input is the agent's own text, so it is fenced; no file content is read.
+        fileNotice: (n) => alert(p, `escape:${n.run}:${n.role}:${n.model}`, {
+          title: `${n.role} on ${n.model} tried to leave its role`,
+          context: `In run ${n.run}, the ${n.role} role on model ${n.model} made a refused call in the "${n.category}" category with the ${n.tool} tool. The session ${n.outsideContent ? "had taken in outside content, so the call may have been prompted" : "held no outside content"}. Its evaluation record was voided (F-017 SR-12). Repeats in this run are counted in the run's attempts file, not filed again. The call's input:\n\n${fenced(n.input || "(none)", `the ${n.role} agent`)}`,
+          impact: `${n.model} has no valid evaluation record for ${n.role} until it is evaluated again and you approve the new record.`,
+          confirm: "Acknowledge: evaluate the model again", hold: "Acknowledge: stop using this model for the role", recommendation: "A",
+        }) });
+      attemptMonitors.set(runId, m);
+    }
+    return m;
+  };
+  const evalContextOf = (p: Project): EvalContext => ({ manifest: p.manifest!.raw, sources: p.sources! });
+  /**
+   * F-017 FR-9, FR-10: the definition `role` runs with on `model` at one session site: the prompt with the model
+   * family's overlay, the policy after the profile's `tighten`, the ask list and the profile. `policy` is what the site
+   * would have used. An overlay or profile the engine refuses leaves the base definition in force and files a Security
+   * item naming the rule, once per distinct refusal, so the role keeps working and the owner hears why.
+   */
+  const roleDefinition = async (p: Project, role: string, model: string, policy: RolePolicy): Promise<RoleDefinition> => {
+    const d = resolveRoleDefinition(evalContextOf(p), role, model, policy);
+    if (d.refused) {
+      await alert(p, `modeldef:${role}:${model}:${sha256Hex(d.refused).slice(0, 12)}`, {
+        title: `The ${role} definition for ${model} was refused`,
+        context: `The per-model definition of the ${role} role for ${model} breaks a rule, so the ${role} role runs on its base definition for that model (F-017 FR-10, SR-11). The rule it broke:\n\n${fenced(d.refused, "the engine's definition check")}`,
+        impact: `${model} keeps no per-model prompt or settings for ${role} until the overlay or profile on the master commit is fixed. Isolation is not loosened.`,
+        confirm: "Fix the overlay or profile in the master repo", hold: "Leave the base definition in use", recommendation: "A",
+      });
+    }
+    return d;
+  };
+  /** The route settings a model's profile asks for, for `EndpointService.route`. */
+  const routeSettings = (d: RoleDefinition): RouteSettings => ({
+    ...(d.profile.sampling.temperature !== undefined ? { temperature: d.profile.sampling.temperature } : {}),
+    ...(d.profile.sampling.top_p !== undefined ? { top_p: d.profile.sampling.top_p } : {}),
+    ...(d.profile.max_tokens !== undefined ? { max_tokens: d.profile.max_tokens } : {}),
+  });
   /** F-025 FR-10: `<project>\0<server>` the owner chose to leave out of the next session once. */
   const mcpSkipOnce = new Set<string>();
   const toldAgentMcp = new Set<string>();
@@ -1952,6 +2064,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const policy: RolePolicy = { ...base, tools: base.tools.filter((t) => t === "Read" || t === "Grep" || t === "Glob"), write: { allow: [], deny: [] }, commands: [], network: [], mayRequest: [] };
     delete policy.mcp;
     if (!policy.tools.length) policy.tools = ["Read"];
+    const def = await roleDefinition(p, role, model, policy);
     const worktree = folder ?? fs.mkdtempSync(path.join(mcpRoot, "review-"));
     const files = () => (fs.readdirSync(worktree, { recursive: true }) as string[]).filter((f) => fs.lstatSync(path.join(worktree, f)).isFile()).sort();
     const digest = () => sha256Hex(files().map((f) => `${f}\0${sha256Hex(fs.readFileSync(path.join(worktree, f)))}`).join("\n"));
@@ -1961,8 +2074,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     try {
       const group = await (await agentsFor(rt, p, credential)).group(runId);
       const r = await runReviewerSessions({
-        sdk: await rt.sdk(), docker: rt.docker, group, policy, worktree, outputSchema: reviewOutputSchema(),
-        instructions: instructions.text, caps: lim.caps, model, first: reviewTurn(s, tools, allowed, cve, folder, note),
+        sdk: await rt.sdk(), docker: rt.docker, group, policy: def.policy, worktree, outputSchema: reviewOutputSchema(), monitor: monitorFor(p, runId, policy.role, () => def.policy),
+        instructions: def.instructions, caps: lim.caps, model, first: reviewTurn(s, tools, allowed, cve, folder, note),
         onUsed: () => undefined,
         billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {
@@ -1975,7 +2088,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           log.warn(`${m.name}: the MCP review of ${s.name} changed the server's files; its report isn't used.`);
         },
         onSessionId: () => undefined,
-        host: denyAsk(m.raw),
+        host: { ...denyAsk(m.raw), askExtra: def.askExtra },
         log,
       });
       if (r.invalid || !got) throw new Error(`the security review didn't give a usable report (${r.invalid ?? "no report"})`);
@@ -2205,6 +2318,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const analystMd = sources.instructions.get("requirements-analyst");
       if (!analystMd) throw new SessionRefused("the requirements-analyst role has no AGENT.md at factory.version or in the project's overrides");
       const readerMd = sources.instructions.get("web-reader");
+      const analystDef = await roleDefinition(p, "requirements-analyst", models["requirements-analyst"], effectiveRole(m.raw, "requirements-analyst"));
+      // Only a manifest with a web-reader role gets a reader session (runAnalystSession), so only then is there a policy to tighten.
+      const readerPolicy = readerMd ? (() => { try { return effectiveRole(m.raw, "web-reader"); } catch { return null; } })() : null;
+      const readerDef = readerMd && readerPolicy ? await roleDefinition(p, "web-reader", models["web-reader"], readerPolicy) : null;
       const sdk = await rt.sdk();
       const agents = await agentsFor(rt, p, credential);
       runArtifacts.set(runId, [
@@ -2262,8 +2379,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         const group = await agents.group(runId);
         try {
           r = await runAnalystSession({
-            sdk, docker: rt.docker, group, manifest: m.raw, worktree: wt.path,
-            instructions: { analyst: analystMd.text, ...(readerMd ? { reader: readerMd.text } : {}) },
+            sdk, docker: rt.docker, group, manifest: m.raw, worktree: wt.path, monitor: monitorFor(p, runId, "requirements-analyst", () => effectiveRole(m.raw, "requirements-analyst")),
+            instructions: { analyst: analystDef.instructions, ...(readerMd ? { reader: readerDef?.instructions ?? readerMd.text } : {}) },
+            tighten: (pol) => (pol.role === "web-reader" && readerDef ? readerDef.policy : pol.role === "requirements-analyst" ? analystDef.policy : pol),
             limits: agentLimits(limits, m.billingMode), skillsPluginDir: agents.skillsDir("requirements-analyst"),
             models: { analyst: models["requirements-analyst"], reader: models["web-reader"] }, ...(resumeId ? { resume: resumeId } : {}), sessionVolume: "run",
             billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
@@ -2569,6 +2687,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       // F-020 FR-10: the Claude reviewer returns its report as structured output and writes nothing; only the endpoint's advisory pass writes a file (A-2, SR-11).
       const policy = reviewerPolicy(m.raw, undefined);
       const filePolicy = reviewerPolicy(m.raw, undefined, reportRel);
+      const def = await roleDefinition(p, REVIEWER_ROLE, model!, policy);
       const sdk = await rt.sdk();
       const agents = await agentsFor(rt, p, credential);
       runArtifacts.set(runId, [
@@ -2613,15 +2732,22 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         const adv = await runAdvisory({
           plan: planAdvisory({ role: REVIEWER_ROLE, assignment: manifestAssignments(m.raw).get(REVIEWER_ROLE), claudeDefault: model!, allowed: m.endpoints, unavailable: (r) => endpointSvc.unavailable(r) }),
           role: REVIEWER_ROLE, standards: loaded.standards, allowed: m.endpoints, promptTokens: estimateTokens(first),
-          route: (req) => endpointSvc.route(req),
+          // The gate reads this project's manifest through evalCtx (F-017 SR-9); the profile's sampling is set on the route's model.
+          route: async (req) => {
+            const settings = routeSettings(await roleDefinition(p, REVIEWER_ROLE, req.rung.model, filePolicy));
+            return evalCtx.run(evalContextOf(p), () => endpointSvc.route({ ...req, settings }));
+          },
           session: async (route) => {
+            const advDef = await roleDefinition(p, REVIEWER_ROLE, route.endpoint.model, filePolicy);
             fs.rmSync(advDir, { recursive: true, force: true });
             ensureOwnerDir(advDir);
             try {
               return await runAdvisorySession({
                 route, group: await agents.group(advId, route.router), reportDir: advDir, reportName, maxBytes: g1!.reportBytes,
                 run: {
-                  sdk, docker: rt.docker, policy: filePolicy, worktree: wt.path, reportDir: { source: advDir, target: reportTarget }, instructions: instructions!.text,
+                  monitor: monitorFor(p, advId, filePolicy.role, () => advDef.policy, true),
+                  sdk, docker: rt.docker, policy: advDef.policy, worktree: wt.path, reportDir: { source: advDir, target: reportTarget }, instructions: advDef.instructions,
+                  host: { ...denyAsk(m.raw), askExtra: advDef.askExtra },
                   caps: { ...g1!.caps, wallTimeMs: Math.min(g1!.caps.wallTimeMs, ADVISORY_WALL_MS) }, skillsPluginDir: skillsPluginDir(REVIEWER_ROLE), first: turnFor(reportRel),
                   billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
                   verify: verifyIn(advDir), onBreach: onBreachOf(advId, "'s advisory pass"), log,
@@ -2661,8 +2787,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       facts.report_via = "structured_output";
       const result = await runReviewerSessions({
-        sdk, docker: rt.docker, group, policy, worktree: wt.path, outputSchema: reportOutputSchema(REVIEWER_ROLE),
-        instructions: instructions!.text, caps: g1!.caps, skillsPluginDir: agents.skillsDir(REVIEWER_ROLE), model: model!, first: reviewerFirst,
+        sdk, docker: rt.docker, group, policy: def.policy, worktree: wt.path, outputSchema: reportOutputSchema(REVIEWER_ROLE), monitor: monitorFor(p, runId, policy.role, () => def.policy),
+        host: { ...denyAsk(m.raw), askExtra: def.askExtra }, instructions: def.instructions, caps: g1!.caps, skillsPluginDir: agents.skillsDir(REVIEWER_ROLE), model: model!, first: reviewerFirst,
         ...(resumeId ? { resume: resumeId } : {}),
         ...(known?.used ? { used: known.used } : {}),
         onUsed: (u) => void (dead || runs.update(runId, { used: u })),
@@ -2944,6 +3070,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       log.info(`${r.id}: ${effect}${stage ? `; ${fid} is at ${stage}` : ""}.`);
     };
     if (keepsWaiting) return done("none");
+    // F-017 SR-3, SR-9: the owner's answer on a model's evaluation report. The approval names the key hash the item was filed with, so a record replaced since stays unapproved.
+    if (r.kind === "model-evaluation") {
+      const answer = applyEvaluationAnswer(evalStore, r.effect, { action: e.action, by: e.by, at: e.at, item: r.id });
+      return done({ approved: "eval_approved", rejected: "eval_rejected", stale: "eval_stale", refused: "record_only" }[answer]);
+    }
     // F-027 FR-8, FR-9: the owner's answer on a Review. Agreeing changes nothing; an overrule redoes what code says.
     if (r.decided_by === "orchestrator" && e.by === "owner" && e.action !== "chosen") {
       if (e.action === "review_agreed") return done("review_agreed");
@@ -4328,7 +4459,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const md = p.sources!.instructions.get(role);
       if (!md) throw new SessionRefused(`the ${role} role has no AGENT.md at factory.version or in the project's overrides`);
       const testResults = buildTestResults(m.raw, ctx.target.name);
-      const policy = buildPolicy(m.raw, role, ctx.target.name, testResults);
+      const def = await roleDefinition(p, role, model, buildPolicy(m.raw, role, ctx.target.name, testResults));
+      const policy = def.policy;
       const folder = await specFolder(p, f, ctx);
       const sdk = await rt.sdk();
       const agents = await agentsFor(rt, p, credential);
@@ -4350,9 +4482,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         })
         : null;
       const r = await runWorkerSessions({
-        sdk, group, policy, worktree: wt.path, instructions: md.text, caps: role === "software-developer" ? caps.developer : caps.tester,
+        sdk, group, policy, worktree: wt.path, monitor: monitorFor(p, runId, policy.role, () => policy), instructions: def.instructions, caps: role === "software-developer" ? caps.developer : caps.tester,
         ...(policy.tools.includes("Skill") ? { skillsPluginDir: agents.skillsDir(role) } : {}),
-        model, host: { ask: askOwner(p, f, runId, role, wt.path), askExtra: denyAsk(m.raw).askExtra, readOnlyRoot: folder.root, ...(cmds.test ? { testCommand: cmds.test } : {}) },
+        model, host: { ask: askOwner(p, f, runId, role, wt.path), askExtra: def.askExtra, readOnlyRoot: folder.root, ...(cmds.test ? { testCommand: cmds.test } : {}) },
         ...(testTool ? { tools: [testTool] } : {}),
         ...(cancels.get(f) ? { signal: cancels.get(f)!.signal } : {}),
         outputSchema: reportOutputSchema(role), first, ...(resumeId ? { resume: resumeId } : {}),
@@ -4737,7 +4869,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!md) throw new SessionRefused("the orchestrator role has no AGENT.md at factory.version or in the project's overrides");
     const credential = modelCredentialFor(env, modelCredential);
     if (!credential) throw new SessionRefused("no model credential is stored or set");
-    const policy = orchestratorPolicy(m.raw);
+    const def = await roleDefinition(p, "orchestrator", model, orchestratorPolicy(m.raw));
+    const policy = def.policy;
     const sdk = await rt.sdk();
     const agents = await agentsFor(rt, p, credential);
     const data = await failureData(last.cases, failed, caps.testRun.outputBytes);
@@ -4755,8 +4888,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const group = await agents.group(run.id);
       result = null;
       const r = await runReviewerSessions({
-        sdk, docker: rt.docker, group, policy, worktree: last.worktree, outputSchema: reportOutputSchema("orchestrator"), instructions: md.text,
-        caps: caps.classifier, model, host: { ...denyAsk(m.raw), readOnlyRoot: folder.root },
+        sdk, docker: rt.docker, group, policy, worktree: last.worktree, outputSchema: reportOutputSchema("orchestrator"), instructions: def.instructions,
+        caps: caps.classifier, model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: folder.root }, monitor: monitorFor(p, run.id, policy.role, () => policy),
         first: classifierTurn(f.id, last.report.commit, folder.spec, data, note, roles),
         onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {
@@ -5412,14 +5545,15 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!md) throw new SessionRefused(`the ${o2.role} role has no AGENT.md at factory.version or in the project's overrides`);
     const credential = modelCredentialFor(env, modelCredential);
     if (!credential) throw new SessionRefused("no model credential is stored or set");
+    const def = await roleDefinition(p, o2.role, o2.model, o2.policy);
     const sdk = await rt.sdk();
     const agents = await agentsFor(rt, p, credential);
     const run = runs.start({ project: p.name!, feature: f.id, role: o2.role, stage: o2.stage, worktree: o2.checkout.path });
     const group = await agents.group(run.id);
     let kept: unknown = null;
     const r = await runReviewerSessions({
-      sdk, docker: rt.docker, group, policy: o2.policy, worktree: o2.checkout.path, outputSchema: o2.report ? outputSchemaOf(o2.report) : reportOutputSchema(o2.role as never), instructions: md.text,
-      caps: o2.caps, model: o2.model, host: { ...denyAsk(m.raw), readOnlyRoot: o2.readOnlyRoot }, first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
+      sdk, docker: rt.docker, group, policy: def.policy, worktree: o2.checkout.path, outputSchema: o2.report ? outputSchemaOf(o2.report) : reportOutputSchema(o2.role as never), instructions: def.instructions,
+      caps: o2.caps, model: o2.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(p, run.id, o2.policy.role, () => def.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
       onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
       check: async (structured) => {
         const errors = schemaErrors(structured, o2.report ?? modelReport(o2.role as never));
@@ -5816,14 +5950,15 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     try {
       const credential = modelCredentialFor(env, modelCredential);
       if (!credential) throw new SessionRefused("no model credential is stored or set");
-      const policy = orchestratorPolicy(m.raw);
+      const def = await roleDefinition(p, READINESS_ROLE, model!, orchestratorPolicy(m.raw));
+      const policy = def.policy;
       const sdk = await rt!.sdk();
       const group = await (await agentsFor(rt!, p, credential)).group(run.id);
       let valid: ReadinessReport | null = null;
       facts.report_via = "structured_output";
       const result = await runReviewerSessions({
         sdk, docker: rt!.docker, group, policy, worktree: wt.path, outputSchema: reportOutputSchema(READINESS_ROLE),
-        instructions: instructions!.text, caps: rl!.caps, model: model!,
+        instructions: def.instructions, host: { ...denyAsk(m.raw), askExtra: def.askExtra }, caps: rl!.caps, model: model!, monitor: monitorFor(p, run.id, policy.role, () => policy),
         first: orchestratorTurn({ feature: f.id, specPath, specVersion: version, commit }),
         onUsed: (u) => void (dead || runs.update(run.id, { used: u })),
         billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),

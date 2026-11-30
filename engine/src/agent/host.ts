@@ -286,6 +286,12 @@ export class HostGroup implements AgentGroup {
     return a;
   }
 
+  /** The loopback gateway address the session's own environment holds (`hostEnv`), for Part 2 of the evaluation (F-017 FR-5). */
+  gatewayUrl(a: AgentContainer): string {
+    if (!this.proxy || !this.agents.has(a.name)) throw new HostError("no such session");
+    return `http://127.0.0.1:${this.port}/gw/${a.cred}`;
+  }
+
   fetch(a: AgentContainer, url: string): ReturnType<ProxyClient["fetch"]> {
     if (!this.proxy || !this.agents.has(a.name)) throw new HostError("no such session");
     return this.proxy.fetch(a.cred, url);

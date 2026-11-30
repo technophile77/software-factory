@@ -8,7 +8,7 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^[DTHSMN]-\\d{4,}$"
+      "pattern": "^[DTHSMNE]-\\d{4,}$"
     },
     "n": {
       "type": "integer",

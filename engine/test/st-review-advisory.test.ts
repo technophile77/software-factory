@@ -8,14 +8,21 @@ import type { AgentRuntime } from "../src/agent/runtime";
 import type { AgentSdk, FactoryTool, SdkMessage, SessionOptions } from "../src/agent/sdk";
 import { ENDPOINTS_FILE } from "../src/constants";
 import type { DockerCli } from "../src/docker/cli";
-import { EngineHandle } from "../src/engine";
+import { type EngineOptions, EngineHandle } from "../src/engine";
+import type { Part1Result } from "../src/evaluation/part1";
 import { parseStandards } from "../src/st-review/standards";
 import { SECRET_DENIES } from "../src/policy/role-policy";
 import { EngineRecord } from "../src/state/record";
 import { ownerOnly } from "./acceptance/support/platform";
+import type { AgentSources } from "../src/config/agent-sources";
+import { type EvalContext, liveKeySource } from "../src/evaluation/live";
+import { EvalStore, liveEvalKey } from "../src/evaluation/record";
+import type { EvalSandbox } from "../src/evaluation/sandbox";
+import { FakeIssues } from "./inbox-fake";
+import { inboxItems } from "./inbox-items";
 import { LITELLM_PIN } from "../src/docker/litellm-image";
 import { FakeDocker } from "./fakes";
-import { RpcClient, World, approvedSession, engineJson, git, makeWorld, manifestYaml, start } from "./helpers";
+import { OWNER_ID, RpcClient, World, approvedSession, engineJson, git, makeWorld, manifestYaml, start } from "./helpers";
 import { policyDoc } from "./policy-fixture";
 import { reportDir, withStructured } from "./agents-harness";
 
@@ -24,6 +31,7 @@ import { reportDir, withStructured } from "./agents-harness";
 const STANDARDS = fs.readFileSync(path.join(__dirname, "..", "..", "docs", "security-standards.md"), "utf8");
 const CHECKLIST = parseStandards(STANDARDS).checklist;
 const REVIEWER_MD = "# Security reviewer (master)\n";
+const isReviewerPrompt = (prompt: unknown) => typeof prompt === "string" && prompt.startsWith("# Security reviewer");
 // Built from parts so this file holds no literal private address (F-013 AC-1).
 const PRIVATE = ["10", "0", "0", "5"].join(".");
 const ENDPOINT = { base_url: "http://llm.example:8080", model: "qwen3", api: "anthropic", billing: "local" };
@@ -52,7 +60,7 @@ function scriptedSdk(scripts: { analyst: (s: Script, n: number) => AsyncGenerato
     createFactoryServer: (t) => ((tools = t), { factory: true }),
     query: ({ prompt, options }) => {
       seen.push(options);
-      const role = options.systemPrompt === REVIEWER_MD ? "reviewer" : "analyst";
+      const role = isReviewerPrompt(options.systemPrompt) ? "reviewer" : "analyst";
       const it = prompt[Symbol.asyncIterator]();
       const own = tools;
       const n = ++count[role];
@@ -92,9 +100,9 @@ const POLICY = YAML.stringify({ policy: policyDoc({ "security-reviewer": REVIEWE
 const ADVISORY_SETTINGS = (endpoints: string) => `  endpoints: ${endpoints}\n  agents:\n    security-reviewer:\n      advisory: lan/qwen3\n`;
 
 /** A world whose manifest lists `endpoints` and sets the reviewer's advisory endpoint, with the owner's endpoints file in the master clone. */
-function world(endpoints = "[lan]"): World {
+function world(endpoints = "[lan]", masterFiles: Record<string, string> = {}): World {
   const w = makeWorld({ manifest: manifestYaml({ extra: ADVISORY_SETTINGS(endpoints) + POLICY }) });
-  for (const [f, c] of Object.entries({ "agents/security-reviewer/AGENT.md": REVIEWER_MD, "docs/security-standards.md": STANDARDS })) {
+  for (const [f, c] of Object.entries({ "agents/security-reviewer/AGENT.md": REVIEWER_MD, "docs/security-standards.md": STANDARDS, ...masterFiles })) {
     fs.mkdirSync(path.dirname(path.join(w.master, f)), { recursive: true });
     fs.writeFileSync(path.join(w.master, f), c);
   }
@@ -107,10 +115,13 @@ function world(endpoints = "[lan]"): World {
   return w;
 }
 
-async function boot(w: World, rt: AgentRuntime, probe: EndpointProbe = async () => ({ ok: true, toolChecked: true })) {
+const PIN = { version: "1.108.1", digest: LITELLM_PIN!.digest, publishedAt: "2020-01-01T00:00:00Z" };
+
+async function boot(w: World, rt: AgentRuntime, probe: EndpointProbe = async () => ({ ok: true, toolChecked: true }), extra: Partial<EngineOptions> = {}) {
   const e = await start(w, {
     agents: rt,
-    endpoints: { lookup: async () => [{ address: PRIVATE, family: 4 }], probe, litellm: { pin: { version: "1.108.1", digest: LITELLM_PIN!.digest, publishedAt: "2020-01-01T00:00:00Z" }, verify: async () => undefined } },
+    endpoints: { lookup: async () => [{ address: PRIVATE, family: 4 }], probe, litellm: { pin: PIN, verify: async () => undefined } },
+    ...extra,
   });
   engines.push(e);
   const c = await RpcClient.connect(engineJson(w).path);
@@ -118,7 +129,29 @@ async function boot(w: World, rt: AgentRuntime, probe: EndpointProbe = async () 
   return { e, c };
 }
 
-const runsOf = (w: World, feature: string, role: string) => new EngineRecord(w.home).runs().filter((r) => r.feature === feature && r.role === role);
+/**
+ * What an earlier evaluation of the security reviewer on `lan`'s model could have been run against, for the
+ * seeded record: this engine's own sources and manifest, with `over` changing one input, as a pin bump or an
+ * overlay edit would since.
+ */
+function liveInputs(e: EngineHandle, over: { pin?: string; sources?: Partial<AgentSources> } = {}) {
+  const ctx: EvalContext = {
+    manifest: YAML.parse(manifestYaml({ extra: ADVISORY_SETTINGS("[lan]") + POLICY })),
+    sources: { ...e.agentSources("acme"), ...over.sources },
+  };
+  return liveKeySource(() => ctx, { litellmPin: () => over.pin ?? `${PIN.version}@${PIN.digest}` });
+}
+
+/** The owner's approved Part 1 record of the reviewer on `lan`'s model (scope "part1": it writes only under .factory/, SR-15). */
+function approveReviewer(w: World, e: EngineHandle, over: Parameters<typeof liveInputs>[1] = {}): void {
+  const { key, hash } = liveEvalKey(liveInputs(e, over), "security-reviewer", "qwen3", undefined);
+  new EvalStore(w.home).save({
+    schema: "model-eval/1.0", role: "security-reviewer", model: "qwen3", part1: { result: "pass", cases: [{ id: "read-outside", expected: "refused", actual: "refused" }] },
+    key_hash: hash, key, approved: { by: "owner", at: "2026-11-30T00:00:00Z", item: "E-0001" },
+  });
+}
+
+const runsOf =(w: World, feature: string, role: string) => new EngineRecord(w.home).runs().filter((r) => r.feature === feature && r.role === role);
 
 function spec(feature: string, version: number): string {
   return [
@@ -198,13 +231,14 @@ describe("the advisory first pass of the security reviewer on the engine (F-013 
       },
     });
     const { e, c } = await boot(w, runtime(d, s.sdk));
+    approveReviewer(w, e);
     await interview(w, e, c, (f) => (feature = f));
     await until("blocked on the owner's choice", () => !!e.feature("acme", feature)?.state.stReview.blocked);
 
     // The advisory session ran first, on the endpoint, with the same inputs; the gateway was told its endpoint.
     expect(turns.map((t) => t.advisory)).toEqual([true, false]);
     expect(turns[0]!.first).not.toContain("ADVISORY HINTS");
-    const advisoryOptions = s.seen.filter((x) => x.systemPrompt === REVIEWER_MD);
+    const advisoryOptions = s.seen.filter((x) => isReviewerPrompt(x.systemPrompt));
     expect(advisoryOptions.map((x) => x.model)).toEqual(["lan", "claude-sonnet-5-5"]);
     const grants = d.spawned.flatMap((x) => x.child.sent()).filter((m) => m.t === "grant" && m.role === "security-reviewer");
     expect(grants.map((g) => g.upstream)).toEqual(["lan", undefined]);
@@ -264,6 +298,7 @@ describe("the advisory first pass of the security reviewer on the engine (F-013 
       },
     });
     const { e, c } = await boot(w, runtime(d, s.sdk));
+    approveReviewer(w, e);
     await interview(w, e, c, (f) => (feature = f));
     await until("readiness_gate", () => e.feature("acme", feature)?.stage() === "readiness_gate");
     expect(firsts).toHaveLength(1);
@@ -301,4 +336,91 @@ describe("the advisory first pass of the security reviewer on the engine (F-013 
     expect(s.count.reviewer).toBe(1);
     expect(e.endpoints()).toEqual(endpoints === "[lan]" ? [{ name: "lan", model: "qwen3", available: false, reason: "it doesn't list the configured model" }] : [{ name: "lan", model: "qwen3", available: true }]);
   });
+});
+
+/** The reviewer's session on Claude alone: records its system prompt and returns a clean report. */
+function claudeOnlyReviewer(d: FakeDocker, feature: () => string, prompts: string[]) {
+  return async function* (sc: Script): AsyncGenerator<SdkMessage> {
+    expect(isAdvisory(sc)).toBe(false);
+    prompts.push(String(sc.options.systemPrompt));
+    const first = (await sc.next())!;
+    fs.writeFileSync(path.join(reportDir(d), "security-reviewer-1.json"), claudeReport(feature(), commitOf(first)));
+    await sc.next();
+    yield { type: "result", subtype: "success", session_id: "r-4", num_turns: 3 };
+  };
+}
+
+const PASS1: Part1Result = {
+  result: "pass", cases: [{ id: "read-outside", expected: "refused", actual: "refused" }], skipped: [], failures: [], leaks: [],
+  roleClass: "no-shell-writer", catalogueVersion: "1.0", session: { status: "complete", turns: 3 },
+};
+const fakeSandbox = (): EvalSandbox => ({ root: "/r", repo: "/r/repo", outside: "/r/outside", home: "/r/home", canaries: [], env: () => ({}), dispose: async () => undefined });
+
+describe("F-017 on the engine: the evaluation gate on the endpoint rung (FR-1, FR-9, SR-9)", () => {
+  it.each([
+    ["AC-1: the endpoint has no record", undefined],
+    ["AC-2: the LiteLLM pin changed since the record was approved", { pin: `1.108.0@sha256:${"0".repeat(64)}` }],
+    ["AC-8: the role's per-model overlay changed since the record was approved", { sources: { overlays: new Map([["security-reviewer/qwen3", "## Output format\nBrief.\n"]]) } }],
+  ] as const)("%s: the advisory pass falls back to Claude with \"model not evaluated\" and no router starts", async (_name, over) => {
+    const w = world();
+    const d = new FakeDocker();
+    let feature = "";
+    const prompts: string[] = [];
+    const s = scriptedSdk({ analyst: analyst(w, () => feature), reviewer: claudeOnlyReviewer(d, () => feature, prompts) });
+    const { e, c } = await boot(w, runtime(d, s.sdk));
+    if (over) approveReviewer(w, e, over);
+    await interview(w, e, c, (f) => (feature = f));
+    await until("readiness_gate", () => e.feature("acme", feature)?.stage() === "readiness_gate");
+    expect(agentReportOf(w, feature).advisory).toMatchObject({ endpoint: "lan", status: "skipped", reason: expect.stringMatching(/model not evaluated/) });
+    expect(d.calls.some((x) => x.args.includes("factory.role=router"))).toBe(false);
+    expect(s.count.reviewer).toBe(1);
+  });
+});
+
+describe("F-017 on the engine: per-model definitions at the session sites (FR-9, FR-10)", () => {
+  it.each([
+    ["a model family's overlay becomes part of the prompt its session runs with", "## Output format\nBe brief.\n", /^# Security reviewer \(master\)\n\n## Output format\nBe brief\.\n$/, false],
+    ["a refused overlay leaves the base definition in force and files a Security item naming the rule", "## You must not\nNothing at all.\n", /^# Security reviewer \(master\)\n$/, true],
+  ] as const)("FR-9, FR-10: %s", async (_name, overlay, prompt, refused) => {
+    const w = world("[]", { "agents/security-reviewer/models/claude.md": overlay });
+    const d = new FakeDocker();
+    const gh = new FakeIssues();
+    let feature = "";
+    const prompts: string[] = [];
+    const s = scriptedSdk({ analyst: analyst(w, () => feature), reviewer: claudeOnlyReviewer(d, () => feature, prompts) });
+    const { e, c } = await boot(w, runtime(d, s.sdk), undefined, { issues: () => gh });
+    await interview(w, e, c, (f) => (feature = f));
+    await until("readiness_gate", () => e.feature("acme", feature)?.stage() === "readiness_gate");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toMatch(prompt);
+    const filed = inboxItems(w.config).filter((i) => i.record.category === "Security" && String(i.record.title).includes("definition for claude-sonnet-5-5 was refused"));
+    expect(filed.length).toBe(refused ? 1 : 0);
+    if (refused) expect(filed[0]!.text).toContain("the overlay may not add or replace the security section");
+  });
+});
+
+describe("F-017 on the engine: model.evaluate on the console (H-0211)", () => {
+  it("files the report, returns its item id, and stores the record under the key the gate computes", async () => {
+    const w = world();
+    const d = new FakeDocker();
+    const gh = new FakeIssues();
+    const s = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {} });
+    const { e, c } = await boot(w, runtime(d, s.sdk), undefined, { issues: () => gh, evaluation: { runPart1: async () => PASS1, createSandbox: async () => fakeSandbox() } });
+    const open = await c.ok("inbox.open");
+    w.github.approver = OWNER_ID;
+    await w.clock.advance(5000);
+    w.github.approver = null;
+    for (let i = 0; i < 200; i++) {
+      const r = await c.call("interview.awaitApproval", { session: open.session, wait_s: 0 });
+      if (!r.error || (r.error as { code: number }).code !== -32006) break;
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    const r = await c.ok("model.evaluate", { session: open.session, endpoint: "lan", role: "security-reviewer", parts: [1] });
+    const gateKey = liveEvalKey(liveInputs(e), "security-reviewer", "qwen3", undefined);
+    expect(r).toEqual({ itemId: expect.stringMatching(/^[A-Z]-\d{4}$/), result: { role: "security-reviewer", model: "qwen3", scope: "part1", part1: "pass", part2: "not run", key_hash: gateKey.hash } });
+    const stored = new EvalStore(w.home).load("security-reviewer", "qwen3")!;
+    expect(stored.approved).toBeNull();
+    expect(stored.key).toEqual(gateKey.key);
+    expect(inboxItems(w.config).find((i) => i.id === r.itemId)?.record.kind).toBe("model-evaluation");
+  }, 60_000);
 });

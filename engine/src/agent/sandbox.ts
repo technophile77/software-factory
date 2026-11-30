@@ -15,7 +15,7 @@ import type { RolePolicy } from "../policy/role-policy";
 import type { FromProxy, ProxyStart, ToProxy } from "../proxy/main";
 import { PROXY_PORT } from "../proxy/port";
 import type { GrantDeadline, ModelCredential, PinnedEndpoint } from "../proxy/server";
-import { ROUTER_ALIAS, ROUTER_PORT, litellmConfig, litellmEnv } from "./litellm";
+import { ROUTER_ALIAS, ROUTER_PORT, type RouteSettings, litellmConfig, litellmEnv } from "./litellm";
 import type { SpawnOptions, SpawnedProcess } from "./sdk";
 import { AGENT_USER, CONTAINER_FLAGS, WORKSPACE, containerSpawn } from "./session";
 
@@ -65,6 +65,8 @@ export interface RouterConfig {
   readyTimeoutMs?: number;
   /** The measured speeds the gateway holds each of the session's requests to (F-013 FR-12); absent while none is known. */
   deadline?: GrantDeadline;
+  /** The model profile's sampling and token cap for the route (F-017 H-0212). */
+  settings?: RouteSettings;
 }
 
 const ROUTER_CONFIG_TARGET = "/app/config.yaml";
@@ -113,6 +115,12 @@ export interface AgentGroup {
   stopAgent(a: AgentContainer): Promise<void>;
   close(): Promise<void>;
   deadlineHit(): boolean;
+  /**
+   * The model gateway's address for a session on the owner's PC, which a process the engine starts itself
+   * (the evaluation's Part 2) points Claude Code at. Absent on a container group: its gateway is on a network
+   * only the containers join, so nothing on the PC can reach it.
+   */
+  gatewayUrl?(a: AgentContainer): string;
   /** F-021 FR-18: where the run's sessions report what they say and do; set by the engine. */
   transcript?(kind: EntryKind, text: string): void;
 }
@@ -352,7 +360,7 @@ export class SessionGroup implements AgentGroup {
       ensureOwnerDir(r.workDir);
       this.routerDir = fs.mkdtempSync(path.join(r.workDir, "router-"));
       const file = path.join(this.routerDir, "config.yaml");
-      fs.writeFileSync(file, litellmConfig(r.endpoints, r.pins), { mode: 0o644 });
+      fs.writeFileSync(file, litellmConfig(r.endpoints, r.pins, r.settings), { mode: 0o644 });
       const spec: ContainerSpec = {
         name,
         imageId: r.image.id,

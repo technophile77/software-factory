@@ -7,9 +7,11 @@ import { type LitellmImage, NoLitellmPinError } from "../docker/litellm-image";
 import type { ContainerLimits } from "../docker/plan";
 import { type Clock } from "../clock";
 import { ensureOwnerDir, writeFileAtomic } from "../fsutil";
+import { type EvalScope, type EvalStore, type LiveKeySource, liveEvalKey } from "../evaluation/record";
 import type { Logger } from "../log";
 import { type CredentialStore, SecretError, endpointKeyName } from "../secrets";
 import type { EndpointProbe, ModelIdentity } from "./endpoint-check";
+import type { RouteSettings } from "./litellm";
 import { type BandRow, type Billing, DEFAULT_SLOT_WAIT_MS, EndpointSlots, type Lease, PlanCounter, type PlanCounterState, type RateSample, RateTracker, costFor, ratesOf } from "./endpoint-usage";
 import type { RouterConfig } from "./sandbox";
 
@@ -98,6 +100,8 @@ export interface RouteRequest {
   allowed: readonly string[];
   /** Estimated size of the first turn (see `estimateTokens`), for the fallback record. */
   promptTokens: number;
+  /** The model profile's sampling and token cap, set on the route's model (F-017 H-0212). */
+  settings?: RouteSettings;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 150_000;
@@ -130,6 +134,12 @@ export interface EndpointServiceOptions {
   probeTimeoutMs?: number;
   /** Called with the endpoint's name when its model changed (SR-11), so whoever keeps the advisory match-rate history can reset it. */
   onModelChanged?: (endpoint: string) => void;
+  /**
+   * The evaluation gate (F-017 FR-1): an endpoint rung used for a role whose
+   * `scopeOf` isn't "none" is unavailable without a passing, approved record
+   * for the live key. Absent, no rung is gated (the engine wires it in later).
+   */
+  evaluation?: { store: EvalStore; scopeOf(role: string): EvalScope; live: LiveKeySource };
 }
 
 function sameIdentity(a: ModelIdentity, b: ModelIdentity): boolean {
@@ -218,19 +228,38 @@ export class EndpointService {
     return this.endpoints.map((e) => ({ ...this.status.get(e.name)!, ...(this.changed.has(e.name) ? { notice: this.changed.get(e.name)! } : {}) }));
   }
 
+  /** The model the endpoint serves and the identity its last passing check reported (undefined before one); for the evaluation's key (F-017 SR-9). Null for an unknown endpoint. */
+  modelOf(endpoint: string): { model: string; identity: ModelIdentity | undefined } | null {
+    const e = this.endpoints.find((x) => x.name === endpoint);
+    return e ? { model: e.model, identity: this.identities[e.name]?.identity } : null;
+  }
+
   /** Why the endpoints file as a whole was refused, or null. */
   fileProblem(): string | null {
     return this.problem;
   }
 
-  /** Null when `r` can be used on this PC, else a plain reason; the planner's `unavailable` callback. */
-  unavailable(r: RungRef): string | null {
+  /**
+   * Null when `r` can be used on this PC, else a plain reason; the planner's `unavailable` callback.
+   * With `role`, the evaluation gate applies too (FR-1, AC-1, AC-2): "model not evaluated"
+   * unless a passing record matches the live key. Without it only `route`'s own check (which has the role) gates.
+   */
+  unavailable(r: RungRef, role?: string): string | null {
     if (this.problem) return `the endpoints file was refused: ${this.problem}`;
     const e = this.endpoints.find((x) => x.name === r.endpoint);
     if (!e) return "this PC has no endpoint of that name";
     if (e.model !== r.model) return "the endpoint serves a different model than the rung names";
     const st = this.status.get(e.name)!;
-    return st.available ? null : `unavailable since the engine started: ${st.reason}`;
+    if (!st.available) return `unavailable since the engine started: ${st.reason}`;
+    return role !== undefined && !this.evaluated(e, role) ? "model not evaluated" : null;
+  }
+
+  /** True when the role needs no evaluation here, or a record passes for the key computed now from live values (SR-9). */
+  private evaluated(e: Endpoint, role: string): boolean {
+    const ev = this.o.evaluation;
+    if (!ev || ev.scopeOf(role) === "none") return true;
+    const { hash } = liveEvalKey(ev.live, role, e.model, this.identities[e.name]?.identity);
+    return ev.store.findPassing(role, e.model, hash, ev.scopeOf(role)) !== null;
   }
 
   /**
@@ -246,7 +275,7 @@ export class EndpointService {
       return { fallback: f };
     };
     if (!req.allowed.includes(req.rung.endpoint)) return fallback("the project's manifest doesn't list this endpoint (settings.endpoints)");
-    const why = this.unavailable(req.rung);
+    const why = this.unavailable(req.rung, req.role);
     if (why) return fallback(why);
     const e = this.endpoints.find((x) => x.name === req.rung.endpoint)!;
     if (!this.o.image) return fallback("the engine has no Docker to run the model router");
@@ -288,7 +317,7 @@ export class EndpointService {
         this.o.log.info(`${req.role} runs on Claude instead of endpoint ${e.name}: ${reason}.`);
         return { endpoint: e.name, reason, waited_s: waitedS, prompt_tokens: req.promptTokens };
       },
-      router: { image, limits: this.o.routerLimits ?? ROUTER_LIMITS, endpoints: [e], pins: [pin], keys, workDir: this.o.workDir, ...(promptRate !== null && genRate !== null ? { deadline: { promptTps: promptRate, genTps: genRate, marginS: e.deadline.margin_s } } : {}) },
+      router: { image, limits: this.o.routerLimits ?? ROUTER_LIMITS, endpoints: [e], pins: [pin], keys, workDir: this.o.workDir, ...(req.settings ? { settings: req.settings } : {}),...(promptRate !== null && genRate !== null ? { deadline: { promptTps: promptRate, genTps: genRate, marginS: e.deadline.margin_s } } : {}) },
       finish: (u) => {
         const cost = costFor(billingOf(e), { inputTokens: u.inputTokens, outputTokens: u.outputTokens, requests: u.requests });
         if (!done) {

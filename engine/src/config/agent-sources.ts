@@ -12,10 +12,14 @@ const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const DECISION_RE = /^D-\d{4,}$/;
 // Bounds on what one project can put into an image or a prompt; the engine's own guard, not owner limits.
 const AGENT_MD_MAX = 256 * 1024;
+const PROFILE_MAX = 64 * 1024;
+/** F-017 H-0212: the model profiles; JSON, not the spec's .yaml, per docs/architecture.md § Data formats. */
+export const PROFILES_DIR = "engine/config/model-profiles";
+const FAMILY_FILE_RE = /^([a-z0-9-]{1,64})\.(md|json)$/;
 const SKILL_BOUNDS = { files: 100, bytes: 2 * 1024 * 1024 };
 
 /** What the engine reads from the master commit at every start: agent sources, the limit defaults and the models. */
-export const MASTER_SOURCE_PATHS = ["skills", "agents", LIMITS_FILE, MODELS_FILE];
+export const MASTER_SOURCE_PATHS = ["skills", "agents", LIMITS_FILE, MODELS_FILE, PROFILES_DIR];
 
 export type SourceOrigin = "master" | "project";
 
@@ -43,6 +47,10 @@ export interface AgentSources {
   skills: Map<string, ResolvedSkill[]>;
   /** Over every role's skill files: part of the image's label and tag. */
   skillsDigest: string;
+  /** F-017 H-0212: master `agents/<role>/models/<family>.md` overlays, keyed `<role>/<family>`; checked by `definitionFor`. */
+  overlays?: Map<string, string>;
+  /** F-017 H-0212: master model profile texts, keyed by family; parsed and checked by `definitionFor`. */
+  profiles?: Map<string, string>;
 }
 
 interface Entry {
@@ -180,6 +188,7 @@ export async function resolveAgentSources(i: {
   }
   const blobs = await tree.blobs([...masterInstructions.map(([, , sha]) => sha), ...[...masterSkillFiles.values()].flat().map(([, sha]) => sha)]);
   for (const [role, p, sha] of masterInstructions) instructions.set(role, { text: blobs.get(sha)!.toString("utf8"), from: "master", path: p });
+  const { overlays, profiles } = await readModelFiles(tree, [...masterAgents]);
   const master = new Map<string, ResolvedSkill>();
   for (const [n, files] of masterSkillFiles) {
     master.set(n, { name: n, from: "master", path: `skills/${n}`, files: new Map(files.map(([rel, sha, executable]) => [rel, { content: blobs.get(sha)!, executable }])) });
@@ -200,5 +209,31 @@ export async function resolveAgentSources(i: {
       }
     }
   }
-  return { masterCommit: i.masterCommit, configCommit: i.configCommit, instructions, skills, skillsDigest: h.digest("hex") };
+  return { masterCommit: i.masterCommit, configCommit: i.configCommit, instructions, skills, skillsDigest: h.digest("hex"), overlays, profiles };
+}
+
+/**
+ * Reads the per-model overlays and profiles from the master listing, so they
+ * come from the same commit as the base `AGENT.md` (F-017 FR-9). Only the
+ * file names and sizes are checked here; the contents are refused or accepted
+ * by `definitionFor`, because only it knows which role and model are in play.
+ */
+async function readModelFiles(tree: TreeSnapshot, roles: string[]): Promise<{ overlays: Map<string, string>; profiles: Map<string, string> }> {
+  const found: Array<[kind: "overlay" | "profile", key: string, sha: string]> = [];
+  const list = (dir: string, ext: "md" | "json", max: number, keyOf: (family: string) => string, kind: "overlay" | "profile") => {
+    if (!tree.has(dir)) return;
+    for (const [rel, sha] of tree.dirFiles(dir, { files: 100, bytes: 4 * 1024 * 1024 }, `master ${kind}`)) {
+      const m = FAMILY_FILE_RE.exec(rel);
+      if (!m || m[2] !== ext) throw new SourceError(`master ${dir}/${rel} is not a <family>.${ext} file.`);
+      tree.fileSha(`${dir}/${rel}`, max, `master ${kind}`);
+      found.push([kind, keyOf(m[1]!), sha]);
+    }
+  };
+  for (const role of roles) list(`agents/${role}/models`, "md", AGENT_MD_MAX, (f) => `${role}/${f}`, "overlay");
+  list(PROFILES_DIR, "json", PROFILE_MAX, (f) => f, "profile");
+  const blobs = await tree.blobs(found.map(([, , sha]) => sha));
+  const overlays = new Map<string, string>();
+  const profiles = new Map<string, string>();
+  for (const [kind, key, sha] of found) (kind === "overlay" ? overlays : profiles).set(key, blobs.get(sha)!.toString("utf8"));
+  return { overlays, profiles };
 }
