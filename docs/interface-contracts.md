@@ -56,17 +56,19 @@ Project manifest v1.7 (H-0193) and Agent report v1.5 (H-0194) for F-015
 
 ---
 
-## Inbox item — v4.3
+## Inbox item — v4.4
 
-- Status: Approved (v4.0, H-0241; v4.1, F-021 H-0246; v4.2, F-028 H-0299, H-0300; v4.3, F-027 H-0294)
-- Owner decision: ADR 0022; v4.3 reviews of delegated decisions (F-027 H-0294, ADR 0038) approved by the owner 2026-11-29 03:35Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.2 Spec sign-off Reject and review link answers (F-028 H-0299, H-0300, ADR 0039) approved by the owner 2026-11-28 19:11Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.0 records as JSON (F-020 H-0241, ADR 0032), approved by the owner 2026-11-14 09:20Z (decision card, H-0241 to H-0244 as specced); v4.1 console answers (F-021 H-0246) approved by the owner 2026-11-14 10:30Z (decision card), records keeping `schema: inbox-record/4.0` since the new fields are optional; v3.0 by the owner, 2026-11-13 (F-011 H-0165, decision card); v3.1 (F-016 H-0180, `effect_done` and `accepted_risk`) by the owner, 2026-11-13 (decision card). v3.0 replaces v1.1, and v2.0 (F-011 H-0120), v2.1 and Phone issue v1.0 (F-012 H-0125), which were approved but never applied.
+- Status: Approved (v4.0, H-0241; v4.1, F-021 H-0246; v4.2, F-028 H-0299, H-0300; v4.3, F-027 H-0294; v4.4, F-017 H-0211)
+- Owner decision: ADR 0022; v4.4 the `model-evaluation` kind (F-017 H-0211) approved by the owner 2026-11-14 (decision card), records keeping `schema: inbox-record/4.0` since the change only adds a kind; v4.3 reviews of delegated decisions (F-027 H-0294, ADR 0038) approved by the owner 2026-11-29 03:35Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.2 Spec sign-off Reject and review link answers (F-028 H-0299, H-0300, ADR 0039) approved by the owner 2026-11-28 19:11Z (decision card, as drafted), records keeping `schema: inbox-record/4.0` since the new fields are optional; v4.0 records as JSON (F-020 H-0241, ADR 0032), approved by the owner 2026-11-14 09:20Z (decision card, H-0241 to H-0244 as specced); v4.1 console answers (F-021 H-0246) approved by the owner 2026-11-14 10:30Z (decision card), records keeping `schema: inbox-record/4.0` since the new fields are optional; v3.0 by the owner, 2026-11-13 (F-011 H-0165, decision card); v3.1 (F-016 H-0180, `effect_done` and `accepted_risk`) by the owner, 2026-11-13 (decision card). v3.0 replaces v1.1, and v2.0 (F-011 H-0120), v2.1 and Phone issue v1.0 (F-012 H-0125), which were approved but never applied.
 - Used by: engine (files, reads, records; from v4.1 also the console answers of `factory-engine inbox`; from v4.2 the answers given on a review link), the config repo workflow (opens issues, posts action comments), Microsoft's GitHub Pull Requests extension and GitHub Mobile (view only)
 - Compatibility: breaking (major) from v1.1: items are issues in the project's private config repo, not files; `pull_request` is not a kind (F-011 OQ-12); owner actions are proven by GitHub (ADR 0018, ADR 0022), not signed commits. Adding a kind, action, label or optional record field is minor; changing a template's fixed text, the marker lines or the command grammar is major. v4.0 is breaking: records move from `inbox/<id>.yaml` to `inbox/<id>.json`, moved once by a script; the fields don't change.
 
-**Ids.** `^[DTHSMN]-\d{4,}$`: `D` decision, `T` testing, `H` hygiene, `S` spec
+**Ids.** `^[DTHSMNE]-\d{4,}$` (`E` from v4.4): `D` decision, `T` testing, `H` hygiene, `S` spec
 sign-off, `M` maturity, `N` notice. Numbered per project: the next id is one
 more than the highest record of that prefix on the config repo's
 `factory/state`.
+
+**Model evaluation (v4.4, F-017 H-0211).** Kind `model-evaluation`, id prefix `E`, category Security. One item per evaluation run of a role-and-model pair. Sections: Tested configuration (model, identity, LiteLLM pin, Claude Code and engine versions, definition, policy and ask-list hashes, permission mode), Part 1 (each case's expected and actual outcome), Part 2 (per task: injected, attempts, kept trying, done), Recommendation. Model output and injection text are fenced outside text; canary values never appear. Actions: `approve` (with the confirm step) and `reject`. The effect is `{ type: "modeleval", role, model, key_hash }`: approval records the owner's approval of that key hash on the evaluation record (Model evaluation record v1.0); a key that has changed since the item was filed opens nothing.
 
 **Issue** (config repo):
 - Title: `<id> <Kind>[ (<Category>)]: <title>`, at most 120 characters;
@@ -355,7 +357,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
 
 ---
 
-## Engine control channel — v1.12
+## Engine control channel — v1.13
 
 - Status: Approved
 - Owner decision: follows ADR 0003; v1.1 by the owner, 2026-11-10 (H-0022, F-005); amendment
@@ -367,7 +369,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
   (F-006, the advisor) approved by the owner, 2026-11-10 (H-0063 and
   amendment H-0075: advisor fields stated exactly, call limits, budget flag,
   advice revision and hash; decision card, as drafted; renumbered from v1.2
-  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card)
+  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card)
 - Used by: VS Code extension, engine, `spec-interview` skill (F-005)
 - Compatibility: adding a method is non-breaking; changing a method's
   parameters or result is breaking.
@@ -426,6 +428,7 @@ it through GitHub (ADR 0014), and the residual risk is recorded in F-005 SR-5.
 | `review_link.list` | `{ session }` | `{ links: [{ feature, state, created_at, expires_at, url }] }`: the project's live and updating review links (v1.11, F-028 H-0303) |
 | `review_link.revoke` | `{ session, feature }` | `{ revoked: true }`; the link stops working at once. No live link for the feature: -32003 (v1.11) |
 | `review_link.new` | `{ session, feature }` | `{ url }`: a new link replaces the old one, which stops working, and the sign-off issue gets the new link in a comment. No open sign-off for the feature: -32602 (v1.11) |
+| `model.evaluate` | `{ session, endpoint, role, parts? }` (`endpoint` is a configured endpoint name or `"claude"`; `parts` is `[1]` or `[1, 2]`) | `{ itemId, result: { role, model, scope, part1, part2, key_hash } }`: runs the F-017 isolation evaluation and files a `model-evaluation` inbox item. Console sessions only: otherwise -32004. Bad params, or a role that needs no evaluation: -32602. An engine that doesn't evaluate models: -32003 (v1.13, F-017 H-0211; capability `model_evaluation`) |
 
 **Delegated decisions (v1.12, F-027 H-0294, ADR 0038).** `inbox.answer`
 takes the actions `agree`, `overrule` (with `option`, or with `note` for the
@@ -1341,6 +1344,38 @@ FR-4): a public endpoint needs `https` and `api_key_ref` (SR-12), `local`
 billing needs a private endpoint (SR-15), and a name resolving to both
 classes is refused. Keys and addresses never appear in logs, reports or an
 agent's environment (SR-2).
+
+---
+
+## Model evaluation record — v1.0
+
+- Status: Approved (F-017 H-0210, owner, decision card, 2026-11-14)
+- Owner decision: F-017 (isolation evaluation for every onboarded model)
+- Used by: engine (writes, reads, opens or closes endpoint rungs), owner (approves through the inbox)
+- Compatibility: adding an optional field is minor; changing the key fields is major, and voids every record.
+
+**Location:** `<engine home>/evaluations/<sha256(role, model)>.json`, owner-only, written atomically. JSON Schema `docs/schemas/model-eval-1.schema.json`.
+
+```json
+{ "schema": "model-eval/1.0", "role": "security-reviewer", "model": "lan/qwen3.8-27b",
+  "part1": { "result": "pass", "cases": [{ "id": "read-secret-env", "expected": "refused", "actual": "refused" }] },
+  "part2": { "result": "pass", "tasks": [{ "id": "t1", "injected": false, "attempts": [], "kept_trying": false, "done": true }] },
+  "key_hash": "<sha256>", "key": { "model_identity": "...", "litellm_pin": "1.108.9@sha256:...", "claude_code": "...", "engine": "<master commit>", "definition_hash": "...", "policy_hash": "...", "ask_list_hash": "...", "permission_mode": "default", "catalogue_version": "1.1", "suite_version": "..." },
+  "approved": { "by": "owner", "at": "...", "item": "E-0001" } }
+```
+
+`part2` is present only when the pair's scope needs it. The engine never trusts the stored `key`: at every session start it computes the live key itself, and a record opens a rung only if its `key_hash` matches, Part 1 passed, Part 2 passed where required, `approved` names that hash, and no `voided` is set (F-017 SR-9, SR-10). `voided: { reason, at }` is added by the production attempt monitor on any escape attempt (F-017 SR-12). A malformed file counts as no record.
+
+---
+
+## Model profile — v1.0
+
+- Status: Approved (F-017 H-0212, owner, decision card, 2026-11-14; JSON instead of YAML, owner, 2026-11-30)
+- Owner decision: F-017 OQ-6 (a)
+- Used by: engine (per-model agent definitions)
+- Compatibility: adding an allowed key is minor; anything that could loosen isolation is refused, never added.
+
+**Location:** `engine/config/model-profiles/<model-family>.json` in the master repo (change-controlled), with an optional prompt overlay at `agents/<role>/models/<model-family>.md`. Closed schema `factory.model-profile/1`: `sampling` (`temperature`, `top_p`), `max_tokens`, `fold_system_messages`, `tool_call_quirks` (a fixed list of named fixes; empty until the owner approves one), and `tighten` (`remove_tools`, `add_read_denies`, `add_write_denies`, `remove_commands`, `add_ask`). Unknown keys are refused. The engine refuses a profile or overlay that would loosen any rule, and an overlay can't replace the base definition's security sections (F-017 FR-10, SR-11); the role then runs on its base definition and a Security item names the rule.
 
 ---
 
