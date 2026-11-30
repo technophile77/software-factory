@@ -3,7 +3,7 @@
 - **Id:** F-010
 - **Status:** Reopened for the v33 refresh (owner, 2026-11-30, decision card: "Refresh the full spec"). v32 was Approved (readiness gate passed 2026-11-12) but never built. v33 is a draft: it waits on OQ-9 to OQ-11, a Security and Testability Review of the changes, and the owner's sign-off.
 - **Requested by / date:** Alex, 2026-11-12
-- **Spec version:** 39 (draft)
+- **Spec version:** 40 (draft)
 
 ## v33 refresh: what changed since v32
 v32 was approved on 2026-11-12 and parked behind engine increments 3 and 4.
@@ -370,7 +370,7 @@ H-0309 to H-0313, one for one, plus H-0314 for the delegation table. Each
 redraft says what differs from the approved text; each needs the owner's
 approval again.
 
-### H-0309 (v33 redraft of H-0110, approved 2026-11-12; awaits re-approval): Project manifest v1.14, per-repo `issues` block; limits
+### H-0309 (v33 redraft of H-0110; approved, owner, 2026-11-30, decision card): Project manifest v1.14, per-repo `issues` block; limits
 Interfaces. Adds an optional key; non-breaking. `schema` stays
 `factory-project/1.0`. Differs from H-0110: version v1.14 (v1.5 went to
 `settings.endpoints`), entries keyed by `repos[].name`, and
@@ -420,7 +420,7 @@ issue_triager:                  # session limits, same keys as web_reader
 for it a project value may only be higher. Turning `enabled` on is a change
 to the manifest, so it goes through the owner as any manifest change does.
 
-### H-0310 (v33 redraft of H-0111, approved 2026-11-12; awaits re-approval): Issue triage record v1.0, a new contract
+### H-0310 (v33 redraft of H-0111; approved, owner, 2026-11-30, decision card): Issue triage record v1.0, a new contract
 Interfaces. Differs from H-0111: the folder is on the config repo's
 `factory/state` (ADR 0028), and the snapshot and record get JSON Schemas,
 `docs/schemas/issue-snapshot-1.schema.json` and
@@ -479,7 +479,7 @@ the PR. `actions.jsonl` has one line per GitHub write: `{ at, action
 (comment | label_add | label_remove | label_create), template, labels,
 comment_id, approval: "ADR <nnnn>" }`, with no secrets (S9.6).
 
-### H-0311 (v33 redraft of H-0112, approved 2026-11-12; awaits re-approval): new role `issue-triager`, Role policy v2.16
+### H-0311 (v33 redraft of H-0112; approved, owner, 2026-11-30, decision card): new role `issue-triager`, Role policy v2.16
 Architecture. Differs from H-0112: Role policy v2.16 (now v2.15); the
 AGENT.md carries `isolation: worktree` like every role, and the engine gives
 it a worktree at `main` that it can only read (R-14); the v2.15 refusals
@@ -520,7 +520,7 @@ read access to `.factory/`. Every role gets `.factory/issues/**` and
 `**/.factory/issues/**` in its write deny. The test engineer's confirmation
 session gets the validated record, never the snapshot (FR-7).
 
-### H-0312 (v33 redraft of H-0113, approved 2026-11-12; awaits re-approval): the bug-fix lane in the workflow
+### H-0312 (v33 redraft of H-0113; approved, owner, 2026-11-30, decision card): the bug-fix lane in the workflow
 Product. Differs from H-0113: red and green runs go through `run_tests`
 (F-015 FR-25), a CI-only reproduction can't confirm a bug, and the fix
 starts from its issue as F-015 FR-26 does. Changes `development-workflow.md`, `definition-of-done.md` and
@@ -542,7 +542,7 @@ starts from its issue as F-015 FR-26 does. Changes `development-workflow.md`, `d
   `run_tests` (one test through `commands.test_one` where the repo has it);
   a test it marks `ci_only` doesn't confirm.
 
-### H-0313 (v33 redraft of H-0114, approved 2026-11-12; awaits re-approval): ADR 0040 "Factory replies to and labels issues"
+### H-0313 (v33 redraft of H-0114; approved, owner, 2026-11-30, decision card): ADR 0040 "Factory replies to and labels issues"
 Security. Differs from H-0114: the credential is the project's fine-grained
 owner token (F-015), which F-015's token check already limits to the
 project's repos; the admin and advisory rights follow OQ-10, not OQ-8 (b);
@@ -586,7 +586,7 @@ SR-15's switch; default false).
   request rather than a bug, so it has gone to the maintainer to decide
   whether to take it on." 
 
-### H-0314 (v33, new; awaits approval): decision delegation table v4, triage rows
+### H-0314 (v33, new; approved, owner, 2026-11-30, decision card): decision delegation table v4, triage rows
 Architecture. Changes `engine/src/policy/decision-delegation.json`
 (change-controlled, F-027) as OQ-11 (a) decided. New rows ahead of the category rows:
 
@@ -605,16 +605,16 @@ floor whatever the table says.
 
 ## 11. Readiness gate
 v33: reopened. Checks 1 to 5 carry over from v32 with the changes above;
-check 6 waits on H-0309 to H-0314.
+check 6 passes: every v33 decision is recorded below. Sign-off waits on the owner.
 
 - [x] Clear objective
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit (A-1, A-2 approved)
-- [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-8 and
+- [x] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-8 and
   the Security and Testability Review decisions (owner, 2026-11-12); v33:
-  H-0309 to H-0314 still open
+  OQ-9 to OQ-12, SR-31 to SR-36 and H-0309 to H-0314 (owner, 2026-11-30)
 
 ## 12. Change log
 | Version | Date | Change | Approved by |
@@ -658,6 +658,7 @@ check 6 waits on H-0309 to H-0314.
 | 37 | 2026-11-30 | Security and Testability Review of v33 to v36 (`F-010-security-testability-review-v33.md`): 0 Critical, 2 High, 3 Medium, 2 Low, 1 Info; SR-31 to SR-36 proposed; OQ-12 added | — |
 | 38 | 2026-11-30 | OQ-12 decided (a): replies stay, each opens with a fixed "Automated reply" line no override can change; reporter questions start off per repo (FR-16, H-0309, reply templates) | Owner, 2026-11-30 (decision card) |
 | 39 | 2026-11-30 | SR-31 to SR-36 approved, SR-34 risk accepted until Beta; applied to FR-2, FR-15, FR-20, SR-1, the reply-loop edge case; AC-30 updated, AC-32 to AC-35 added | Owner, 2026-11-30 (decision card) |
+| 40 | 2026-11-30 | H-0309 to H-0314 approved as written; readiness checks 1 to 6 pass | Owner, 2026-11-30 (decision card) |
 
 ## 13. Open questions
 | Id | Question | Category | Status |
