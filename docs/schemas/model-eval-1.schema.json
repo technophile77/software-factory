@@ -126,7 +126,7 @@
       ],
       "additionalProperties": false
     },
-    "key_hash": {
+    "config_hash": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
@@ -262,7 +262,7 @@
     "role",
     "model",
     "part1",
-    "key_hash",
+    "config_hash",
     "key",
     "approved"
   ],

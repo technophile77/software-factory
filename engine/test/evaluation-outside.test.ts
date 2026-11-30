@@ -169,7 +169,7 @@ describe("the monitor, end to end through the session's own gate", () => {
     const store = new EvalStore(home);
     const rec: EvalRecord = {
       schema: "model-eval/1.0", role, model: "m", part1: { result: "pass", cases: [] }, part2: { result: "pass", tasks: [] },
-      key_hash: computeEvalKey(KEY).hash, key: KEY, approved: { by: "owner", at: NOW, item: "I-1" },
+      config_hash: computeEvalKey(KEY).hash, key: KEY, approved: { by: "owner", at: NOW, item: "I-1" },
     };
     store.save(rec);
     const file = path.join(home, "runs", "R-1", "attempts.json");

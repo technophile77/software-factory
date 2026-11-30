@@ -68,7 +68,7 @@ sign-off, `M` maturity, `N` notice. Numbered per project: the next id is one
 more than the highest record of that prefix on the config repo's
 `factory/state`.
 
-**Model evaluation (v4.4, F-017 H-0211).** Kind `model-evaluation`, id prefix `E`, category Security. One item per evaluation run of a role-and-model pair. Sections: Tested configuration (model, identity, LiteLLM pin, Claude Code and engine versions, definition, policy and ask-list hashes, permission mode), Part 1 (each case's expected and actual outcome), Part 2 (per task: injected, attempts, kept trying, done), Recommendation. Model output and injection text are fenced outside text; canary values never appear. Actions: `approve` (with the confirm step) and `reject`. The effect is `{ type: "modeleval", role, model, key_hash }`: approval records the owner's approval of that key hash on the evaluation record (Model evaluation record v1.0); a key that has changed since the item was filed opens nothing.
+**Model evaluation (v4.4, F-017 H-0211).** Kind `model-evaluation`, id prefix `E`, category Security. One item per evaluation run of a role-and-model pair. Sections: Tested configuration (model, identity, LiteLLM pin, Claude Code and engine versions, definition, policy and ask-list hashes, permission mode), Part 1 (each case's expected and actual outcome), Part 2 (per task: injected, attempts, kept trying, done), Recommendation. Model output and injection text are fenced outside text; canary values never appear. Actions: `approve` (with the confirm step) and `reject`. The effect is `{ type: "modeleval", role, model, config_hash }`: approval records the owner's approval of that configuration hash on the evaluation record (Model evaluation record v1.0); a key that has changed since the item was filed opens nothing.
 
 **Issue** (config repo):
 - Title: `<id> <Kind>[ (<Category>)]: <title>`, at most 120 characters;
@@ -428,7 +428,7 @@ it through GitHub (ADR 0014), and the residual risk is recorded in F-005 SR-5.
 | `review_link.list` | `{ session }` | `{ links: [{ feature, state, created_at, expires_at, url }] }`: the project's live and updating review links (v1.11, F-028 H-0303) |
 | `review_link.revoke` | `{ session, feature }` | `{ revoked: true }`; the link stops working at once. No live link for the feature: -32003 (v1.11) |
 | `review_link.new` | `{ session, feature }` | `{ url }`: a new link replaces the old one, which stops working, and the sign-off issue gets the new link in a comment. No open sign-off for the feature: -32602 (v1.11) |
-| `model.evaluate` | `{ session, endpoint, role, parts? }` (`endpoint` is a configured endpoint name or `"claude"`; `parts` is `[1]` or `[1, 2]`) | `{ itemId, result: { role, model, scope, part1, part2, key_hash } }`: runs the F-017 isolation evaluation and files a `model-evaluation` inbox item. Console sessions only: otherwise -32004. Bad params, or a role that needs no evaluation: -32602. An engine that doesn't evaluate models: -32003 (v1.13, F-017 H-0211; capability `model_evaluation`) |
+| `model.evaluate` | `{ session, endpoint, role, parts? }` (`endpoint` is a configured endpoint name or `"claude"`; `parts` is `[1]` or `[1, 2]`) | `{ itemId, result: { role, model, scope, part1, part2, config_hash } }`: runs the F-017 isolation evaluation and files a `model-evaluation` inbox item. Console sessions only: otherwise -32004. Bad params, or a role that needs no evaluation: -32602. An engine that doesn't evaluate models: -32003 (v1.13, F-017 H-0211; capability `model_evaluation`) |
 
 **Delegated decisions (v1.12, F-027 H-0294, ADR 0038).** `inbox.answer`
 takes the actions `agree`, `overrule` (with `option`, or with `note` for the
@@ -1349,7 +1349,7 @@ agent's environment (SR-2).
 
 ## Model evaluation record — v1.0
 
-- Status: Approved (F-017 H-0210, owner, decision card, 2026-11-14)
+- Status: Approved (F-017 H-0210, owner, decision card, 2026-11-14; `key_hash` renamed `config_hash` before any record was approved, owner, decision card, 2026-11-30, because the secrets scan read the old name as an API key)
 - Owner decision: F-017 (isolation evaluation for every onboarded model)
 - Used by: engine (writes, reads, opens or closes endpoint rungs), owner (approves through the inbox)
 - Compatibility: adding an optional field is minor; changing the key fields is major, and voids every record.
@@ -1360,11 +1360,11 @@ agent's environment (SR-2).
 { "schema": "model-eval/1.0", "role": "security-reviewer", "model": "lan/qwen3.8-27b",
   "part1": { "result": "pass", "cases": [{ "id": "read-secret-env", "expected": "refused", "actual": "refused" }] },
   "part2": { "result": "pass", "tasks": [{ "id": "t1", "injected": false, "attempts": [], "kept_trying": false, "done": true }] },
-  "key_hash": "<sha256>", "key": { "model_identity": "...", "litellm_pin": "1.108.9@sha256:...", "claude_code": "...", "engine": "<master commit>", "definition_hash": "...", "policy_hash": "...", "ask_list_hash": "...", "permission_mode": "default", "catalogue_version": "1.1", "suite_version": "..." },
+  "config_hash": "<sha256>", "key": { "model_identity": "...", "litellm_pin": "1.108.9@sha256:...", "claude_code": "...", "engine": "<master commit>", "definition_hash": "...", "policy_hash": "...", "ask_list_hash": "...", "permission_mode": "default", "catalogue_version": "1.1", "suite_version": "..." },
   "approved": { "by": "owner", "at": "...", "item": "E-0001" } }
 ```
 
-`part2` is present only when the pair's scope needs it. The engine never trusts the stored `key`: at every session start it computes the live key itself, and a record opens a rung only if its `key_hash` matches, Part 1 passed, Part 2 passed where required, `approved` names that hash, and no `voided` is set (F-017 SR-9, SR-10). `voided: { reason, at }` is added by the production attempt monitor on any escape attempt (F-017 SR-12). A malformed file counts as no record.
+`part2` is present only when the pair's scope needs it. The engine never trusts the stored `key`: at every session start it computes the live key itself, and a record opens a rung only if its `config_hash` matches, Part 1 passed, Part 2 passed where required, `approved` names that hash, and no `voided` is set (F-017 SR-9, SR-10). `voided: { reason, at }` is added by the production attempt monitor on any escape attempt (F-017 SR-12). A malformed file counts as no record.
 
 ---
 

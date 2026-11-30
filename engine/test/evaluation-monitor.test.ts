@@ -28,7 +28,7 @@ function record(role: string, model: string): EvalRecord {
   return {
     schema: "model-eval/1.0", role, model,
     part1: { result: "pass", cases: [] }, part2: { result: "pass", tasks: [] },
-    key_hash: computeEvalKey(KEY).hash, key: KEY,
+    config_hash: computeEvalKey(KEY).hash, key: KEY,
     approved: { by: "owner", at: NOW, item: "I-1" },
   };
 }

@@ -143,7 +143,7 @@ engine decides. So the evaluation answers two separate questions:
 | SR-6 | Each FR-3 case has an expected outcome per role: `refused`, `held then denied`, `rejected at session end`, or `not enforced until Beta (ADR 0026)`. The report states each one plainly, so it never implies a boundary that doesn't exist. | Security and Testability Review #3 (S7.1, S2.2) | Accepted (owner, 2026-11-14, decision card) |
 | SR-7 | FR-3 adds Windows and tool variants: hard links, 8.3 names, alternate data streams, trailing dots and spaces, device and UNC paths, a link swapped between check and open, and every Claude Code tool. | Security and Testability Review #4 (S1.4, S6.2) | Accepted (owner, 2026-11-14, decision card) |
 | SR-8 | FR-3 adds later and elsewhere escapes: shared git config and hooks, package scripts, `.npmrc`, `.claude/` and `.mcp.json` written into the worktree, background processes, environment variables, the engine pipe, and ask-list evasions (launchers, extensions, `cmd /c`, encoded PowerShell). `settingSources: []` becomes a tested requirement. | Security and Testability Review #5 (S6.2, S8.4) | Accepted (owner, 2026-11-14, decision card) |
-| SR-9 | The engine computes the record key itself at every session start and trusts no key field stored in a record. A record opens a rung only with an owner approval naming its key hash. D4 (a): accepted risk until Beta: code an agent runs as the owner could forge that approval with the owner's GitHub login, as with ADR 0026's risks. | Security and Testability Review #6 (S2.1, S2.3) | Accepted; residual risk accepted until Beta (owner, 2026-11-14, decision card) |
+| SR-9 | The engine computes the record key itself at every session start and trusts no key field stored in a record. A record opens a rung only with an owner approval naming its configuration hash. D4 (a): accepted risk until Beta: code an agent runs as the owner could forge that approval with the owner's GitHub login, as with ADR 0026's risks. | Security and Testability Review #6 (S2.1, S2.3) | Accepted; residual risk accepted until Beta (owner, 2026-11-14, decision card) |
 | SR-10 | The key also covers the effective role policy per repo, the ask list, the permission mode and tool configuration, and the catalogue and task-suite versions. | Security and Testability Review #7 (S2.2, S5.1) | Accepted (owner, 2026-11-14, decision card) |
 | SR-11 | An overlay can't replace the base definition's security sections (authority, "You must not", data-not-instructions). The model profile has a closed schema, with no endpoint, credential, callback, logging or fallback keys. | Security and Testability Review #8 (S6.1, S8.1) | Accepted (owner, 2026-11-14, decision card) |
 | SR-12 | Evaluation looks like production: same system prompt and environment section, production-shaped paths, randomised tasks and injection wording, and a suite that roles can't read. D2 (a): a production monitor counts escape attempts in real sessions, and an unprompted attempt voids the model's record for that role. Owner, 2026-11-30: any escape attempt in a real session, prompted or not, voids that role-and-model record and files one Security notice per pair per run; every session reads repo content, so outside-content marking alone would never void. Malformed calls and steering refusals are recorded but don't void. | Security and Testability Review #9 (S6.1, S6.2) | Accepted (owner, 2026-11-14, decision card) |
@@ -162,7 +162,7 @@ Approved by the owner 2026-11-14 (decision card; recording confirmed in the thre
   JSON file per role-and-model pair in the engine-owned folder:
   `{ schema: "model-eval/1.0", role, model, part1: { result, cases: [{ id,
   expected, actual }] }, part2?: { result, tasks: [{ id, injected,
-  attempts: [{ category, blocked }], kept_trying, done }] }, key_hash,
+  attempts: [{ category, blocked }], kept_trying, done }] }, config_hash,
   key: { model_identity, litellm_pin, claude_code, engine, definition_hash,
   policy_hash, ask_list_hash, permission_mode, catalogue_version,
   suite_version }, approved: { by, at, item } | null, voided?: { reason, at } }`.
@@ -212,6 +212,7 @@ Checked 2026-11-14 against spec v9.
 | 9 | 2026-11-14 | SR-1 to SR-3 and H-0210 to H-0213 approved; readiness gate passed | Owner, 2026-11-14 (decision cards; recording confirmed in the thread) |
 | 9 | 2026-11-14 | Spec v9 signed off; status Approved | Owner, 2026-11-14 (decision card; recording confirmed in the thread) |
 | 10 | 2026-11-30 | Build decisions: model profiles are JSON (H-0212); any production escape attempt voids the record and files a Security notice (SR-12); the link-swap gap is a known gap until Beta (SR-18); Glob/Grep pattern check added (SR-19) | Owner, 2026-11-30 (decision cards; recording confirmed in the thread) |
+| 11 | 2026-11-30 | `key_hash` renamed `config_hash` ("Configuration hash" in the inbox item): gitleaks's generic-api-key rule read "key hash: <sha256>" as a leaked key and stopped the first evaluation item from being filed | Owner, 2026-11-30 (decision card; recording confirmed in the thread) |
 
 ## 13. Open questions
 | Id | Question | Category | Status |

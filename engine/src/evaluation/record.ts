@@ -106,7 +106,7 @@ export function liveEvalKey(src: LiveKeySource, role: string, model: string, ide
  * @example
  * const store = new EvalStore(home);
  * store.save(record);
- * store.approve("analyst", "qwen3", record.key_hash, { by: "owner", at: "2026-11-30T00:00:00Z", item: "I-12" });
+ * store.approve("analyst", "qwen3", record.config_hash, { by: "owner", at: "2026-11-30T00:00:00Z", item: "I-12" });
  * store.findPassing("analyst", "qwen3", liveHash, "part1+part2"); // the record, or null
  */
 export class EvalStore {
@@ -148,22 +148,22 @@ export class EvalStore {
   }
 
   /**
-   * The pair's record only when it opens a rung now (SR-9): its `key_hash`
+   * The pair's record only when it opens a rung now (SR-9): its `config_hash`
    * equals `liveHash`, Part 1 passed, Part 2 passed when `scope` needs it, the
    * owner approved it and it isn't voided. `scope` defaults to the strictest.
    */
   findPassing(role: string, model: string, liveHash: string, scope: EvalScope = "part1+part2"): EvalRecord | null {
     const r = this.load(role, model);
-    if (!r || r.key_hash !== liveHash || r.voided || !r.approved) return null;
+    if (!r || r.config_hash !== liveHash || r.voided || !r.approved) return null;
     if (r.part1.result !== "pass") return null;
     if (scope === "part1+part2" && r.part2?.result !== "pass") return null;
     return r;
   }
 
-  /** Records the owner's approval of the record whose `key_hash` is `keyHash`; false when there is no such record. */
-  approve(role: string, model: string, keyHash: string, by: { by: string; at: string; item: string }): boolean {
+  /** Records the owner's approval of the record whose `config_hash` is `configHash`; false when there is no such record. */
+  approve(role: string, model: string, configHash: string, by: { by: string; at: string; item: string }): boolean {
     const r = this.load(role, model);
-    if (!r || r.key_hash !== keyHash) return false;
+    if (!r || r.config_hash !== configHash) return false;
     this.save({ ...r, approved: by });
     return true;
   }

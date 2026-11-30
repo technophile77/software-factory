@@ -64,8 +64,8 @@ describe("runEvaluation", () => {
     expect(stored.approved).toBeNull();
     expect(stored.part1).toEqual({ result: "pass", cases: PASS1.cases });
     expect(stored.part2).toBeUndefined();
-    expect(result).toEqual({ role: "analyst", model: "lan/qwen3", scope: "part1+part2", part1: "pass", part2: "not run", key_hash: stored.key_hash });
-    expect(filed[0]!.effect).toEqual({ type: "modeleval", role: "analyst", model: "lan/qwen3", key_hash: stored.key_hash });
+    expect(result).toEqual({ role: "analyst", model: "lan/qwen3", scope: "part1+part2", part1: "pass", part2: "not run", config_hash: stored.config_hash });
+    expect(filed[0]!.effect).toEqual({ type: "modeleval", role: "analyst", model: "lan/qwen3", config_hash: stored.config_hash });
     expect(sandbox.disposed).toBe(1);
   });
 
@@ -112,10 +112,10 @@ describe("runEvaluation", () => {
 describe("the owner's answer (SR-3, SR-9)", () => {
   const AT = "2026-11-30T12:00:00Z";
 
-  it("Approve sets approved, naming the record's key hash", async () => {
+  it("Approve sets approved, naming the record's configuration hash", async () => {
     const { base, store, filed } = setup();
     await runEvaluation({ ...base, runPart2: async () => PASS2 });
-    const hash = store.load("analyst", "lan/qwen3")!.key_hash;
+    const hash = store.load("analyst", "lan/qwen3")!.config_hash;
     expect(applyEvaluationAnswer(store, filed[0]!.effect as never, { action: "approved", by: "owner", at: AT, item: "E-0001" })).toBe("approved");
     expect(store.load("analyst", "lan/qwen3")!.approved).toEqual({ by: "owner", at: AT, item: "E-0001" });
     const liveHash = liveEvalKey({ ...live(), definitionHash: () => store.load("analyst", "lan/qwen3")!.key.definition_hash }, "analyst", "lan/qwen3", undefined).hash;
@@ -185,6 +185,16 @@ describe("the report item (FR-6, SR-17)", () => {
     expect(body).toMatch(/````text/);
   });
 
+  it("names no hash in a way the secrets scan reads as an API key", () => {
+    // gitleaks's default generic-api-key rule: a credential-like word, a few name characters, an assignment, then a long value.
+    // The item is committed to factory/state through that scan, so a hit there would stop it being filed at all.
+    const generic = /(?:access|auth|api|credential|creds|key|passwd|password|secret|token)[ \t\w.-]{0,20}[\s'"]{0,3}(?:=|:|=>|:=)[\s'"`]{0,5}[\w.=-]{10,150}/i;
+    const item = evaluationItem({ role: "analyst", model: "m", scope: "part1+part2", record: setupRecord(), part1: PASS1, part2: PASS2, why: "", sandbox: fakeSandbox() });
+    const body = renderBody("E-0001", 1, item);
+    expect(body.split("\n").filter((l) => generic.test(l))).toEqual([]);
+    expect(JSON.stringify(item.effect)).not.toMatch(generic);
+  });
+
   it("never carries a canary marker, whatever the model output holds (stochastic)", () => {
     let seed = 20261130;
     const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
@@ -213,7 +223,7 @@ describe("the report item (FR-6, SR-17)", () => {
 
 function setupRecord() {
   const { key, hash } = liveEvalKey(live(), "analyst", "m", undefined);
-  return { schema: "model-eval/1.0" as const, role: "analyst", model: "m", part1: { result: "pass" as const, cases: PASS1.cases }, key_hash: hash, key, approved: null };
+  return { schema: "model-eval/1.0" as const, role: "analyst", model: "m", part1: { result: "pass" as const, cases: PASS1.cases }, config_hash: hash, key, approved: null };
 }
 
 describe("channel method model.evaluate (H-0211)", () => {
@@ -234,7 +244,7 @@ describe("channel method model.evaluate (H-0211)", () => {
   });
 
   it("returns the item id and result for a console session", async () => {
-    const result = { role: "analyst", model: "m", scope: "part1" as const, part1: "pass" as const, part2: "not run" as const, key_hash: "0".repeat(64) };
+    const result = { role: "analyst", model: "m", scope: "part1" as const, part1: "pass" as const, part2: "not run" as const, config_hash: "0".repeat(64) };
     let got: unknown;
     const h = handler("inbox:abc", async (req) => ((got = req), { itemId: "E-0001", result }));
     expect(await h("model.evaluate", { ...params, parts: [1] })).toEqual({ itemId: "E-0001", result });
