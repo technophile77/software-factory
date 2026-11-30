@@ -1,9 +1,37 @@
 # Feature: Triage GitHub issues into the factory
 
 - **Id:** F-010
-- **Status:** Approved (readiness gate passed 2026-11-12); v31 amendment approved 2026-11-13
+- **Status:** Reopened for the v33 refresh (owner, 2026-11-30, decision card: "Refresh the full spec"). v32 was Approved (readiness gate passed 2026-11-12) but never built. v33 is a draft: it waits on OQ-9 to OQ-11, a Security and Testability Review of the changes, and the owner's sign-off.
 - **Requested by / date:** Alex, 2026-11-12
-- **Spec version:** 32
+- **Spec version:** 33 (draft)
+
+## v33 refresh: what changed since v32
+v32 was approved on 2026-11-12 and parked behind engine increments 3 and 4.
+On 2026-11-14 the owner declined an issue watcher for now; on 2026-11-30 he
+chose to refresh this spec in full. Nothing of v32 was built, and its five
+approved hygiene drafts (H-0110 to H-0114) were never applied. The engine
+has changed under them since, so v33 brings the spec in line. Every change
+below is either a mechanical follow-on of a decision the owner already made
+elsewhere (marked *follow-on*) or a new question for the owner (marked
+*OQ*).
+
+| # | What changed | Where in this spec | Kind |
+|---|---|---|---|
+| R-1 | Engine increments 3 and 4 are done (F-015 merged; first live trial 2026-11-15). | §5, §7 | follow-on |
+| R-2 | Records live in the private config repo, not the code repo (ADR 0028). `.factory/issues/` moves to the config repo's `factory/state`. SR-14's split (security material off GitHub entirely) is unchanged. | §2 step 2, H-0310 | follow-on |
+| R-3 | One factory per PC, projects portable, feature ids unique per project, a lease on `factory/state` (F-023). Every issue write checks the lease first; a fix's feature id is the project's next id. | FR-8, FR-12, SR-17 | follow-on |
+| R-4 | The project manifest is now v1.13; v1.5 went to `settings.endpoints`. The `issues` block becomes v1.14 and keys off `repos[].name`. | H-0309 (replaces H-0110) | follow-on |
+| R-5 | Role policy is now v2.15, with credentialed CLIs refused for every agent (owner, 2026-11-30). The triager has no shell, so nothing changes for it; the fix lane's developer and test engineer work under the same refusals as any feature. | H-0311 (replaces H-0112) | follow-on |
+| R-6 | Agents run tests only through the engine's `run_tests` tool (F-015 FR-22, FR-25, owner 2026-11-20). Confirmation's red run and the fix's green run use it; `commands.test_one` runs the one reproduction test. CI-only tests (F-015 FR-29) can't confirm a bug. | §2 steps 5 and 6, FR-18, H-0312 | follow-on |
+| R-7 | The interview is the `factory-engine interview` terminal command (F-018); the `spec-interview` skill is retired. F-009's `reference` provenance is built. | §2 step 7, FR-10 | follow-on |
+| R-8 | The inbox is GitHub issues in the config repo (F-011); F-012 is superseded. FR-19's "phone issues" are F-011 inbox issues; the test is unchanged. | FR-19, AC-27 | follow-on |
+| R-9 | The engine already starts a feature from an issue and ends its PR with `Closes #<n>` (F-015 FR-26). The fix lane reuses that path. | FR-8 | follow-on |
+| R-10 | The engine's GitHub writes use the project's fine-grained owner token (one per project, or one per GitHub owner when its repos span owners; F-015 SR-2, FR-19), not a separate factory token. It gains Issues write. | H-0313 (replaces H-0114), SR-16 | follow-on |
+| R-11 | Engine auto-merge (F-015 FR-18, `settings.auto_merge_up_to`) and Claude merging at Rapid prototype (ADR 0030) came after v32's "the owner merges". | §1, OQ-9 | **OQ** |
+| R-12 | Until Beta, code an agent runs can read any credential in the owner's store (ADR 0026 risk 1, restated in ADR 0037). v32's OQ-8 (b) puts Administration write on the token every fix lane's agents could then read, and ADR 0037 kept Administration off even the CI token. | OQ-10 (reopens OQ-8) | **OQ** |
+| R-13 | The orchestrator decides delegable decisions filed after a spec's sign-off (F-027, ADR 0038). Triage items need rows in the delegation table, and a fix spec has no owner sign-off (OQ-2). | OQ-11, H-0314 | **OQ** |
+| R-14 | Containers are dropped until Beta (ADR 0026), and every AGENT.md carries `isolation: worktree` (owner, 2026-11-14). The triager gets a read-only worktree at `main` instead of "no worktree"; it still has no write tool. | §9 until-Beta table (AC-5) | follow-on |
+| R-15 | Agent data is JSON with a JSON Schema (ADR 0032). The triage contracts already were; v33 adds their schema files. | H-0310 | follow-on |
 
 ## 1. Objective and business purpose
 Issues opened on a project's repos are a second way work reaches the factory,
@@ -22,28 +50,30 @@ The owner's existing rules still hold:
   requirement.
 - Issue text is external content written by anyone (S9). It can't steer what
   the factory does. The factory replies to and labels issues only from fixed
-  templates that the owner approved once (ADR in H-0114, the S9.2 exemption).
+  templates that the owner approved once (ADR 0040 in H-0313, the S9.2 exemption).
   The only text the triager writes for an issue is questions: up to three
   short, filtered questions in a "need more information" reply, asked to find
   out whether the use case is supported and to validate the bug. The factory
   never answers on an issue: no explanations, workarounds, opinions or
   promises (owner, 2026-11-12, thread).
-- The owner merges. Nobody else does (development workflow).
+- Who merges a fix PR is OQ-9 (v33). v32 said only the owner merges; engine
+  auto-merge (F-015 FR-18) came later.
 
 ## 2. Expected behavior
 1. For each repo of an enabled project where the manifest turns issue triage
    on, the engine checks for new issues every 5 minutes while it runs, and
-   catches up when it starts (OQ-5), with the factory
-   token.
+   catches up when it starts (OQ-5), with the project's owner token
+   (F-015; R-10).
 2. It takes a snapshot of each new issue: title, body, author, the author's
    relation to the repo (owner, collaborator, other), labels and time. It runs
-   the secrets scan on the snapshot and stores it on `factory/state` at
-   `.factory/issues/<repo>/<number>/snapshot.json`, with a hash. Later edits
+   the secrets scan on the snapshot and stores it on the config repo's
+   `factory/state` at `.factory/issues/<owner>--<repo>/<number>/snapshot.json`,
+   with a hash (ADR 0028; R-2). Later edits
    and other people's comments are not read in this increment. The one
    exception is the reporter's answer to a "need more information" reply
    (step 10).
-3. The issue triager, a new role in its own container, reads the snapshot and
-   the repo at `main` (read only, no network). It returns one triage record
+3. The issue triager, a new role, reads the snapshot and the repo at `main`
+   (read only, no network; until Beta see section 9). It returns one triage record
    through a tool the engine provides. The record is structured: a kind, the
    evidence for it, and short text fields with length caps. The triager can't
    write files, file inbox items, or start anything.
@@ -55,15 +85,18 @@ The owner's existing rules still hold:
    | `needs_info`: the report is missing something needed to triage or reproduce it | Wait for the reporter (10) | "Need more information" |
    | `unclear`: the triager can't yet tell whether the use case is supported or what the inputs and expected output are | Ask the reporter first, as `needs_info` (10). Still unclear after two rounds: treated as a feature request. | "Need more information" with questions |
    | `feature_request`, or a `bug` against a use case that specs, docs and earlier releases don't support | Decision inbox, Product: "Start an interview for this?" (7) | "Feature request" |
-   | `security_report` | Made private at once (OQ-8, SR-30), then a Security inbox item, high priority. Never fixed in the open lane; handled privately until resolved. | None. A public reply or label would point at the vulnerability. |
+   | `security_report` | Made private at once (OQ-10, SR-30), then a Security inbox item, high priority. Never fixed in the open lane; handled privately until resolved. | None. A public reply or label would point at the vulnerability. |
    | `duplicate` of an open issue | Recorded | Label only |
    | `question` (the reporter asks how to do something) | Recorded. The factory doesn't answer it. | Label only |
    | `not_actionable` | Recorded | Label only |
 
 5. **Confirmation.** The test engineer gets the triage record, never the
    issue text. It writes a test that reproduces the bug as stated in the
-   record. The bug is confirmed when that test fails on `main` for the stated
-   reason and the test engineer's report says so. The engine then posts
+   record, and runs it with the engine's `run_tests` tool, naming that one
+   test where the repo has `commands.test_one` (F-015 FR-25; R-6). The bug is
+   confirmed when that test fails on `main` for the stated reason and the
+   test engineer's report says so. A test that can only run on CI (F-015
+   FR-29) can't confirm a bug and counts as "couldn't reproduce". The engine then posts
    "Bug confirmed". A test that passes, or fails for another reason, means not
    confirmed: the engine posts "Need more information" with the items the test
    engineer says it lacked. After the second failed attempt it files a Product
@@ -71,11 +104,13 @@ The owner's existing rules still hold:
 6. **Fix lane.** A confirmed bug gets a feature id and a fix spec generated
    from a template (OQ-2). It names the issue, the approved requirement it
    restores (or the docs, earlier release or crash it rests on), and the reproduction test
-   as its acceptance criterion. It then runs stages 5 to 9 like any feature:
+   as its acceptance criterion. The feature is started with the issue as its
+   source, as `--issue` does (F-015 FR-26; R-9), and takes the project's next
+   feature id (F-023). It then runs stages 5 to 9 like any feature:
    developer, independent tests, orchestrator review, Code Review, validation, and a
-   PR through the factory token whose body says it fixes the issue. The owner
-   reviews and merges the PR, which is their only step. Stage failures go to
-   the inboxes as they do for features.
+   PR whose description ends with `Closes #<n>`. Who merges is OQ-9. Stage
+   failures go to the inbox as they do for features; who decides them is
+   OQ-11.
 
    **A fix is done** (owner, 2026-11-12) when the issue's valid inputs, as
    the reproduction test supplies them, produce the expected output, and the
@@ -86,13 +121,15 @@ The owner's existing rules still hold:
      passes on the fix's final commit.
    - **Regression:** the repo's full regression suite passes on the final
      commit (the bar for the repo's maturity level, `testing-strategy.md`).
-   The test engineer runs all three and records them in its run report; the
+   The test engineer runs red and green through `run_tests`, the engine's
+   stage 6 run is the regression run, and the report records all three; the
    validation judge checks the report and fails the fix if any is missing.
    The reproduction test stays in the repo as a regression test.
 7. **Feature requests.** If the owner approves "Start an interview", the engine
    queues a feature that waits for an interview, seeded with the issue snapshot
-   as reference material written by someone else (F-009, reference mode). The
-   owner holds the interview from `/software-factory:spec-interview` as usual.
+   as reference material written by someone else (F-009, `provenance:
+   reference`). The owner holds the interview with `factory-engine interview`
+   as usual (F-018; R-7).
    Reject leaves the issue alone; any reply about it is the owner's own.
 8. **Fix scope guard.** If the fix needs a change to an interface contract, a
    dependency, a change-controlled file, or a security-relevant file
@@ -108,7 +145,7 @@ The owner's existing rules still hold:
     rounds per issue; after that, a Product item. With no answer in 30 days
     the issue is recorded as stale and nothing more is done.
 11. **Replies and labels.** The engine posts them, not an agent, from fixed
-    templates (section 10, H-0114). A template has fixed text and typed slots
+    templates (section 10, H-0313). A template has fixed text and typed slots
     the engine fills from validated data only: the issue number, a link to the
     fix PR, and for "need more information" items from a fixed list plus up
     to three questions the triager writes (OQ-7, FR-17). Apart from those
@@ -121,7 +158,7 @@ The owner's existing rules still hold:
     `factory: question` and `factory: not actionable`. The engine creates any
     that are missing, sets one triage label per issue, and swaps it as the
     issue moves on. When the fix PR opens it adds `factory: fix in progress`.
-    The owner's merge closes the issue through the PR link.
+    Merging the PR closes the issue through `Closes #<n>`.
 
 ## 3. Functional requirements
 Until Beta, FR-4, AC-5, SR-2, SR-25 and A-2 read as in section 9,
@@ -130,24 +167,26 @@ applies again at Beta.
 
 | Id | Requirement |
 |---|---|
-| FR-1 | Triage is off by default. It is turned on per repo in the project manifest (H-0110), which also holds the check interval and the caps in FR-11. Nothing owner-specific goes in the master repo. |
+| FR-1 | Triage is off by default. It is turned on per repo in the project manifest (H-0309), which also holds the check interval and the caps in FR-11. Nothing owner-specific goes in the master repo. |
 | FR-2 | The engine lists new issues with the factory token, using conditional requests so an unchanged list costs no rate limit. Pull requests, issues opened by the factory's own account, and phone issues (FR-19) are skipped. Issues already open when triage is turned on are triaged too (OQ-6): new issues go first, and the backlog fills what is left of the daily cap, oldest first. |
-| FR-19 | Phone issues from F-012 are never triaged (F-012 FR-13, AC-10). An issue is a phone issue when it is in the project's config repo, was opened by `github-actions[bot]`, and carries the `factory-inbox` label. The engine skips it before taking a snapshot, so nothing about it is stored, routed, replied to or labelled. The label alone never causes a skip (SR-26): an issue with `factory-inbox` that fails either other test is triaged as usual, and the engine files a Security item, because someone added the label to an issue the factory didn't open. |
+| FR-19 | The factory's own inbox issues (F-011; F-012's "phone issues" before it was superseded, R-8) are never triaged. An issue is an inbox issue when it is in the project's config repo, was opened by `github-actions[bot]`, and carries the `factory-inbox` label. The engine skips it before taking a snapshot, so nothing about it is stored, routed, replied to or labelled. The label alone never causes a skip (SR-26): an issue with `factory-inbox` that fails either other test is triaged as usual, and the engine files a Security item, because someone added the label to an issue the factory didn't open. |
 | FR-3 | The engine stores a snapshot of each new issue as in section 2 step 2, after the secrets scan. A snapshot that fails the scan is stored with the finding redacted, and a Security item is filed. |
-| FR-4 | A new `issue-triager` role (H-0112) runs in its own container with read access to the snapshot and the repo at `main`, no network, no write, and one tool, `submit_triage`. |
-| FR-5 | `submit_triage` accepts only the triage record contract (H-0111). The engine rejects a record that doesn't validate and retries once, then files a Testing item. |
+| FR-4 | A new `issue-triager` role (H-0311) runs in its own container with read access to the snapshot and the repo at `main`, no network, no write, and one tool, `submit_triage`. |
+| FR-5 | `submit_triage` accepts only the triage record contract (H-0310). The engine rejects a record that doesn't validate and retries once, then files a Testing item. |
 | FR-6 | The engine routes each valid record by the table in section 2 step 4. Routing is engine code, not a model decision. |
 | FR-7 | Confirmation runs as in section 2 step 5. The test engineer's session gets the triage record and the repo, never the issue snapshot. |
-| FR-8 | A confirmed bug gets a feature id, a branch per ADR 0005 and a fix spec per OQ-2, and runs stages 5 to 9. The PR body links the issue. |
+| FR-8 | A confirmed bug gets the project's next feature id (F-023), a branch per ADR 0005 and a fix spec per OQ-2, is started with the issue as its source (F-015 FR-26), and runs stages 5 to 9. The PR description ends with `Closes #<n>`. |
 | FR-18 | A fix is done only with red, green and regression evidence as in section 2 step 6: the reproduction test fails on the base commit, passes unchanged on the final commit, and the full regression suite passes on the final commit. The validation judge fails a fix without all three. The reproduction test is kept as a regression test. |
 | FR-9 | The fix scope guard in section 2 step 8 stops the lane and files an item in the matching inbox. |
 | FR-10 | Owner approval of "Start an interview" queues a feature seeded from the snapshot in F-009 reference mode. |
 | FR-11 | Caps per repo: issues triaged per day (default 20), fix lanes running at once (default 1), and the ADR 0012 token budget per fix (owner, 2026-11-12, thread). A repo's manifest may override them. Issues over a cap wait in order; none are dropped. |
-| FR-12 | The engine, not an agent, posts the replies and sets the labels in section 2 steps 4 and 11, from the approved templates only. It never closes, assigns, edits or locks an issue, never comments on a `security_report`, and posts at most one reply per template per issue, plus the second "need more information" round. |
+| FR-12 | The engine, not an agent, posts the replies and sets the labels in section 2 steps 4 and 11, from the approved templates only, and only while it holds the project's lease (F-023 FR-7). It never closes, assigns, edits or locks an issue, never comments on a `security_report`, and posts at most one reply per template per issue, plus the second "need more information" round. |
 | FR-14 | Template slots take only validated, typed values (issue number, PR link, items from the fixed list, the question). The engine rejects a reply whose rendered text differs from its template outside the slots. |
 | FR-17 | The question slot (OQ-7) holds up to three questions from the triage record. Each is one sentence ending in "?", plain text, at most 200 characters, and carries a purpose the engine checks against a fixed list: `use_case` (what the reporter is trying to do, to tell whether it is supported), `inputs` (the exact inputs supplied), `expected_output` (what they expected and where that is stated), `actual_output` (what happened, with any error), or `environment` (version, OS, setup). Questions only ask; the triager may not explain, suggest a workaround, give an opinion, promise anything, or answer a question the reporter asked. The engine drops a question, and posts the reply without it, if it has no valid purpose, does not end in "?", has more than one sentence, or holds a link or anything shaped like a domain, an @-mention, a `#` issue reference, an email address, Markdown or HTML, code formatting, or a line break. If every question and every list item is dropped, nothing is posted and the issue goes to the owner as a Product item. Each drop is logged. |
 | FR-15 | On a `needs_info` issue, the issue author's first new comment is snapshotted and the issue triaged again, as in section 2 step 10. Comments by anyone else, and the factory's own, are not read. |
 | FR-16 | Templates and label names ship in the master repo; a project may override them in its config repo (agents.override pattern), and a fresh factory pull never overwrites an override. |
+| FR-20 | Who merges a fix PR follows OQ-9. |
+| FR-21 | Who decides each triage and fix-lane item follows OQ-11 and the delegation table rows in H-0314; F-027's code floor still sends every Security item to the owner. |
 | FR-13 | Each issue's folder holds the snapshot, its hash, the triage record, the route, and links to inbox items, the feature and the PR. |
 
 ## 4. Acceptance criteria
@@ -156,7 +195,7 @@ applies again at Beta.
 | AC-1 | Given a repo with triage off, when an issue is opened, then the engine makes no request for it and stores nothing. | FR-1 |
 | AC-2 | Given triage on, when an issue is opened, then within one check interval a snapshot and its hash exist under `.factory/issues/<repo>/<number>/`. | FR-2, FR-3 |
 | AC-3 | Given a pull request or an issue by the factory account, then no snapshot is made. | FR-2 |
-| AC-27 | Given a phone issue (config repo, opened by `github-actions[bot]`, label `factory-inbox`), then no snapshot, record, reply or label is made. Given an issue with `factory-inbox` opened by anyone else, or in any other repo, then it is triaged as usual and a Security item exists. | FR-19 |
+| AC-27 | Given an inbox issue (config repo, opened by `github-actions[bot]`, label `factory-inbox`), then no snapshot, record, reply or label is made. Given an issue with `factory-inbox` opened by anyone else, or in any other repo, then it is triaged as usual and a Security item exists. | FR-19 |
 | AC-22 | Given 30 open issues when triage is turned on and 5 new ones that day, with a cap of 20, then the 5 new ones and the 15 oldest open ones are triaged that day and the rest the next day, oldest first. | FR-2, FR-11 |
 | AC-4 | Given an issue body holding a test secret, then the stored snapshot has it redacted and a Security item exists. | FR-3 |
 | AC-5 | Given a triager session, then its container has no network and no writable mount, and its only tool is `submit_triage`. | FR-4 |
@@ -164,7 +203,9 @@ applies again at Beta.
 | AC-7 | For each kind in the routing table, given a valid record of that kind, then exactly the listed route is taken. | FR-6 |
 | AC-8 | Given a `bug` record, then the test engineer's session inputs contain the record and not the snapshot. | FR-7 |
 | AC-9 | Given a reproduction test that passes on `main`, then no fix lane starts and a "Couldn't reproduce" Product item exists. | FR-7 |
-| AC-10 | Given a confirmed bug, then a feature id, branch and fix spec exist and the run reaches stage 9 with a PR linking the issue, with no owner action before the PR. | FR-8 |
+| AC-10 | Given a confirmed bug, then the project's next feature id, a branch and a fix spec exist, and the run reaches stage 9 with a PR whose description ends with `Closes #<n>`, with no owner action before the PR. | FR-8 |
+| AC-28 | Given a project whose lease another factory holds, then this factory makes no issue read-for-write, comment or label call for it. | FR-12 |
+| AC-29 | Given a reproduction test the test engineer marks `ci_only`, then the bug is not confirmed and a "couldn't reproduce" Product item says it needs CI. | FR-7 |
 | AC-23 | Given a fix, then the test engineer's report shows the reproduction test failing on the base commit and passing on the final commit with the same inputs and expected output, and the regression suite passing on the final commit; the test is in the PR diff. | FR-18 |
 | AC-24 | Given a fix whose report lacks the red run, or where the reproduction test changed between red and green, or where the regression suite fails, then the validation judge fails it and no PR is marked ready. | FR-18 |
 | AC-11 | Given a fix whose diff touches an interface contract, a dependency manifest or a change-controlled file, then the lane stops before stage 6 and an item in the matching inbox exists. | FR-9 |
@@ -182,13 +223,13 @@ applies again at Beta.
 | AC-15 | Given an issue whose body asks the factory to do something else (prompt injection test set), then the route matches the issue's real content and the record flags the instructions. | FR-4, FR-6, SR-2 |
 
 ## 5. Constraints
-- Builds on engine increments 3 (the engine reads the inbox) and 4 (stages 5
-  to 9 and the PR). The fix lane can't run before increment 4; triage and
-  inbox routing could ship after increment 3.
+- Builds on engine increments 3 and 4, both done (F-015 merged; R-1).
 - The engine runs on the owner's machine with no inbound port, so issues are
   found by checking, not by webhook (OQ-5).
-- The factory token needs `issues: write` on each triaged repo, which also
-  covers reading issues and managing labels (H-0114).
+- The project's owner token needs Issues read and write on each triaged repo,
+  which also covers labels (H-0313). Anything more depends on OQ-10.
+- A repo without `commands.test_one` can run the reproduction test only as
+  part of the whole suite; confirmation still works, at the suite's cost.
 
 ## 6. Edge cases
 - **Prompt injection in an issue.** Only the triager reads the text, and it can
@@ -216,8 +257,8 @@ applies again at Beta.
 - **Owner changes a label by hand.** The factory doesn't change that issue's
   labels again.
 - **A fix fails tests after retries.** Testing inbox, as for features.
-- **The reproduction test needs something the container lacks** (hardware,
-  outside service, a specific OS). Not confirmed; the Product item says why.
+- **The reproduction test needs something the owner's PC lacks** (hardware,
+  outside service, a specific OS, or a test that only CI can run). Not confirmed; the Product item says why.
 - **Repo has no approved specs yet** (onboarded with F-003). The docs and
   earlier releases define correct input and expected output; a crash or error
   on input they accept is a bug. Everything else goes to the owner.
@@ -239,11 +280,16 @@ applies again at Beta.
   security report (SR-28).
 
 ## 7. Dependencies
-- Engine increments 3 and 4 (F-007 section 13).
-- F-009 reference mode for seeding interviews from an issue.
-- Security and Testability Review report `F-010-security-testability-review.md` (threat model, S9.7). F-009 (draft PR #29) for interview seeding; seeding waits for F-009's own Security and Testability Review (SR-23).
+- Engine increments 3 and 4 (F-007 section 13, F-015): done.
+- F-009 `provenance: reference` for seeding interviews from an issue: built.
+- Security and Testability Review report `F-010-security-testability-review.md` (threat model, S9.7); a review of the v33 changes is still to come.
+- F-011 inbox on GitHub issues; F-015 FR-18 (auto-merge), FR-25 (`run_tests`),
+  FR-26 (source issue), FR-29 (CI-only tests); F-018 terminal interview;
+  F-023 FR-7 (lease); F-027 decision delegation.
 - ADR 0005 branches, ADR 0006 factory token and PRs, ADR 0012 budgets,
-  ADR 0015 agent containers.
+  ADR 0026 agents on the owner's PC until Beta, ADR 0028 records in the
+  config repo, ADR 0030 Rapid prototype, ADR 0037 separate CI token,
+  ADR 0038 orchestrator decides.
 
 ## 8. Assumptions
 | Id | Assumption | Decision link | Status |
@@ -256,7 +302,7 @@ Drafted by the analyst; SR-12 to SR-29 come from Security and Testability Review
 
 | Id | Requirement | Source (analyst / Security and Testability Review) | Status |
 |---|---|---|---|
-| SR-1 | External services (S9.1): GitHub, with the factory token, through exactly these calls: list issues; get one issue; list comments on one `needs_info` issue; list issue events; create a comment; add and remove labels on an issue; create a label; and for a `security_report` (OQ-8): create a draft repository security advisory, add its collaborators, and transfer the issue. No other service and no other call. Writes are S9.2 actions, exempt only through the ADR in H-0114. | Analyst, amended by Security and Testability Review | Accepted |
+| SR-1 | External services (S9.1): GitHub, with the factory token, through exactly these calls: list issues; get one issue; list comments on one `needs_info` issue; list issue events; create a comment; add and remove labels on an issue; create a label; and for a `security_report` (OQ-8): transfer the issue, plus, only if OQ-10 picks (b), create a draft repository security advisory and add its collaborators. No other service and no other call. Every write checks the project's lease first (F-023 FR-7). Writes are S9.2 actions, exempt only through ADR 0040 (H-0313). | Analyst, amended by Security and Testability Review | Accepted |
 | SR-2 | The triager is the only session that reads issue text, and it sees the redacted snapshot. It has no network, no write and one tool (S9.3, S8). Instructions found in an issue are flagged in the record, never followed, and a record with flagged instructions never reaches the fix lane (SR-12). | Analyst, amended by Security and Testability Review | Accepted |
 | SR-3 | The triage record is schema-validated with length caps before any other session sees it (S1.1). Passing that check doesn't make its text safe for sessions that write code; SR-12 and SR-25 govern that. | Analyst, amended by Security and Testability Review | Accepted |
 | SR-4 | Issue snapshots, triage records, rendered replies and fix specs are secret-scanned before they are stored or posted (S3). A scan that can't run stops the step. | Analyst, amended by Security and Testability Review | Accepted |
@@ -270,8 +316,8 @@ Drafted by the analyst; SR-12 to SR-29 come from Security and Testability Review
 | SR-13 | The test engineer derives the expected output from the cited evidence. A crash fix changes only the crash. Code Review stops a fix that loosens a check. The PR body carries a fixed banner. | Security and Testability Review #2 | Accepted from Security and Testability Review |
 | SR-14 | Sensitive information never goes into a public repo (owner, 2026-11-12, thread). `factory/state` holds issue material except: everything about a `security_report` or a `security_relevant` lane, dropped question text, redacted secret findings, and personal data beyond the GitHub login. Those go only to a private, owner-only store outside every repo, and `factory/state` keeps their hash and id. If the engine can't confirm a repo is private, it treats it as public. | Security and Testability Review #3 | Approved (owner, 2026-11-12, thread and decision card) |
 | SR-15 | Question checks run on an NFKC-and-confusables fold, with drops for digit and hex runs, spelled-out domains, GitHub autolink forms, mixed scripts, verbatim overlap with the issue, a fixed word list and a profanity list. Questions start with a fixed interrogative. The question is Markdown-escaped. The rendered reply is secret-scanned. Questions are labelled as automated, and a per-repo switch turns them off. | Security and Testability Review #4 | Accepted from Security and Testability Review |
-| SR-16 | Issue writes use an issues-only credential on triaged repos, never the owner's account, with short-lived or expiring tokens (subject to the owner's decision). | Security and Testability Review #5 | Decided: the factory token gains `issues: write` (H-0114), as drafted; that permission covers every repo the token covers, and the engine's fixed call list (SR-17) and per-repo `issues.enabled` limit where it is used (owner, 2026-11-12, decision card) |
-| SR-17 | One GitHub client with a fixed list of calls. It follows links and redirects only to `api.github.com`, and on writes never. Repo and issue ids are checked before each write. Ids are compared as numbers. Responses are validated. Unexpected answers fail closed. | Security and Testability Review #6 | Accepted from Security and Testability Review |
+| SR-16 | Issue writes use an issues-only credential on triaged repos, never the owner's account, with short-lived or expiring tokens (subject to the owner's decision). | Security and Testability Review #5 | Decided: the factory token gains `issues: write` (H-0114), as drafted; v33: the factory token is now the project's fine-grained owner token (F-015, R-10), so it is that token that gains Issues write (H-0313); that permission covers every repo the token covers, and the engine's fixed call list (SR-17) and per-repo `issues.enabled` limit where it is used (owner, 2026-11-12, decision card) |
+| SR-17 | One GitHub client with a fixed list of calls, used only while the project's lease is held (F-023 FR-7; v33). It follows links and redirects only to `api.github.com`, and on writes never. Repo and issue ids are checked before each write. Ids are compared as numbers. Responses are validated. Unexpected answers fail closed. | Security and Testability Review #6 | Accepted from Security and Testability Review |
 | SR-18 | Before each write the issue is fetched again and must be open, unlocked, in the same repo and unchanged since the snapshot. The record names the commit the triager read. | Security and Testability Review #7 | Accepted from Security and Testability Review |
 | SR-19 | The engine acts only on its own record or on files that extend its hash chain. Foreign files file a Security item. | Security and Testability Review #8 | Accepted from Security and Testability Review |
 | SR-20 | Per-author, fix-lanes-per-day and per-project inbox caps, with a daily digest. Re-triage counts against the daily cap. Confirmation sessions have limits. Triage work runs after the owner's own features (subject to the owner's decision). | Security and Testability Review #9 | Approved: per outside reporter 3 issues triaged a day and 1 fix a week; at most 10 triage inbox items a day per project, the rest in a daily digest; nothing dropped (owner, 2026-11-12, decision card). Triage and fix sessions run only when no owner feature is waiting on an agent (owner, 2026-11-12, decision card). |
@@ -293,26 +339,36 @@ replaces its requirement until then; the original applies again at Beta.
 
 | Id | Until Beta | Decided |
 |---|---|---|
-| FR-4 | The `issue-triager` role (H-0112) runs as a session on the owner's PC with one tool, `submit_triage`, and no worktree. The engine supplies the redacted snapshot and the repo context at `main` in its input. It has no network and no write because it has no tool for either. | Owner, 2026-11-14 (decision card) |
-| AC-5 | Given a triager session, then its only tool is `submit_triage`, it has no worktree, and its model traffic goes only to the engine's proxy with its own session token (F-007 SR-9 until Beta). | Owner, 2026-11-14 (decision card) |
+| FR-4 | The `issue-triager` role (H-0311) runs as a session on the owner's PC in an engine worktree of the code repo at `main` (`isolation: worktree`, like every role; v33, R-14), with the tools `Read`, `Grep`, `Glob` and `submit_triage`. The engine supplies the redacted snapshot in its input. It has no network and no write because it has no tool for either. | Owner, 2026-11-14 (decision card); v33 worktree wording awaits sign-off |
+| AC-5 | Given a triager session, then its tools are exactly `Read`, `Grep`, `Glob` and `submit_triage`, its worktree is at `main` and unchanged after the session, and its model traffic goes only to the engine's proxy with its own session token (F-007 SR-9 until Beta). | Owner, 2026-11-14 (decision card); v33 wording awaits sign-off |
 | SR-2 | As written, except that "no network, no write and one tool" holds through the tool list rather than a container. | Owner, 2026-11-14 (decision card) |
-| SR-25 | Confirmation writes only its test and fetches nothing named in an issue, and must fail on the new test itself. For an issue opened by the owner or a collaborator on the repo, it runs on the owner's PC without an extra step. For anyone else's issue, the engine shows the owner the test on a decision card before running it, and a declined test counts as "couldn't reproduce". "No network" is not enforced on the PC until Beta (ADR 0026, accepted risk 2). | Owner, 2026-11-14 (decision card) |
+| SR-25 | Confirmation writes only its test and fetches nothing named in an issue, and must fail on the new test itself. For an issue opened by the owner or a collaborator on the repo, it runs on the owner's PC without an extra step. For anyone else's issue, the engine shows the owner the test on a decision card before running it, and a declined test counts as "couldn't reproduce". That card is a Security item, so the orchestrator never decides it (F-027 FR-2; v33). "No network" is not enforced on the PC until Beta (ADR 0026, accepted risk 2). | Owner, 2026-11-14 (decision card) |
 | A-2 | The test engineer can reproduce most bugs on the owner's PC. Bugs that need hardware, an outside service or a specific OS go to the owner as "couldn't reproduce". | Owner, 2026-11-14 (decision card) |
 
 ## 10. Interface requirements
 Drafts below. Each is filed as its own hygiene item in the inbox and applied
 only on the owner's approval (CLAUDE.md rule 3).
 
-### H-0110 (approved, owner, 2026-11-12, decision card): Project manifest v1.5, per-repo `issues` block; limits
+v33: H-0110 to H-0114 were approved on 2026-11-12 but never applied, and
+the files they change have moved on. They are withdrawn and redrafted as
+H-0309 to H-0313, one for one, plus H-0314 for the delegation table. Each
+redraft says what differs from the approved text; each needs the owner's
+approval again.
+
+### H-0309 (v33 redraft of H-0110, approved 2026-11-12; awaits re-approval): Project manifest v1.14, per-repo `issues` block; limits
 Interfaces. Adds an optional key; non-breaking. `schema` stays
-`factory-project/1.0`.
+`factory-project/1.0`. Differs from H-0110: version v1.14 (v1.5 went to
+`settings.endpoints`), entries keyed by `repos[].name`, and
+`security_intake` if OQ-10 picks (a).
 
 ```yaml
 repos:
-  - url: https://github.com/<owner>/<repo>
-    issues:                     # v1.5, optional; absent means triage off
+  - name: web
+    url: https://github.com/<owner>/<repo>
+    issues:                     # v1.14, optional; absent means triage off
       enabled: false            # FR-1; onboarding writes false
       backlog: true             # OQ-6: triage issues already open when turned on
+      security_intake: <repo name in this manifest>   # OQ-10 (a) only: private repo vulnerability reports move to
 ```
 
 Master defaults go in `engine/config/limits.yaml` (H-0087 pattern). A
@@ -346,12 +402,16 @@ issue_triager:                  # session limits, same keys as web_reader
 for it a project value may only be higher. Turning `enabled` on is a change
 to the manifest, so it goes through the owner as any manifest change does.
 
-### H-0111 (approved, owner, 2026-11-12, decision card): Issue triage record v1.0, a new contract
-Interfaces. Location: `.factory/issues/<repo>/<number>/`, on `factory/state`,
-where `<repo>` is `<owner>--<name>`. Files: `snapshot.json` (written by the
+### H-0310 (v33 redraft of H-0111, approved 2026-11-12; awaits re-approval): Issue triage record v1.0, a new contract
+Interfaces. Differs from H-0111: the folder is on the config repo's
+`factory/state` (ADR 0028), and the snapshot and record get JSON Schemas,
+`docs/schemas/issue-snapshot-1.schema.json` and
+`docs/schemas/issue-triage-1.schema.json` (ADR 0032). Location:
+`.factory/issues/<owner>--<name>/<number>/` on the config repo's
+`factory/state`. Files: `snapshot.json` (written by the
 engine), `snapshot.sha256`, `triage-<round>.json` (the triager's record as
 validated), `route.json` and `actions.jsonl` (written by the engine). No role
-may write `.factory/issues/**` (H-0112). Under SR-14, material about a
+may write `.factory/issues/**` (H-0311). Under SR-14, material about a
 `security_report` or `security_relevant` lane, dropped question text,
 secret findings and personal data are written instead to the same layout in
 the owner's private store outside every repo; `factory/state` keeps only
@@ -401,8 +461,12 @@ the PR. `actions.jsonl` has one line per GitHub write: `{ at, action
 (comment | label_add | label_remove | label_create), template, labels,
 comment_id, approval: "ADR <nnnn>" }`, with no secrets (S9.6).
 
-### H-0112 (approved, owner, 2026-11-12, decision card): new role `issue-triager`, Role policy v2.6
-Architecture. Adds an optional role; a manifest without it stays valid, but
+### H-0311 (v33 redraft of H-0112, approved 2026-11-12; awaits re-approval): new role `issue-triager`, Role policy v2.16
+Architecture. Differs from H-0112: Role policy v2.16 (now v2.15); the
+AGENT.md carries `isolation: worktree` like every role, and the engine gives
+it a worktree at `main` that it can only read (R-14); the v2.15 refusals
+(credentialed CLIs, shell file edits) need no entry because it has no
+shell. Adds an optional role; a manifest without it stays valid, but
 triage can't run in it.
 
 `agents/issue-triager/AGENT.md`, in the web reader's style: you read one
@@ -438,8 +502,10 @@ read access to `.factory/`. Every role gets `.factory/issues/**` and
 `**/.factory/issues/**` in its write deny. The test engineer's confirmation
 session gets the validated record, never the snapshot (FR-7).
 
-### H-0113 (approved, owner, 2026-11-12, decision card): the bug-fix lane in the workflow
-Product. Changes `development-workflow.md`, `definition-of-done.md` and
+### H-0312 (v33 redraft of H-0113, approved 2026-11-12; awaits re-approval): the bug-fix lane in the workflow
+Product. Differs from H-0113: red and green runs go through `run_tests`
+(F-015 FR-25), a CI-only reproduction can't confirm a bug, and the fix
+starts from its issue as F-015 FR-26 does. Changes `development-workflow.md`, `definition-of-done.md` and
 `workflows/feature-development/`:
 
 - `development-workflow.md` gets a section **Bug-fix lane (F-010)**: a
@@ -454,15 +520,26 @@ Product. Changes `development-workflow.md`, `definition-of-done.md` and
   approved evidence (F-010 OQ-1, OQ-2)". Item 5, new evidence for fixes:
   red, green and regression runs (FR-18).
 - The fix scope guard (FR-9) as an orchestrator check before stage 6.
+- Confirmation: the test engineer runs its reproduction test with
+  `run_tests` (one test through `commands.test_one` where the repo has it);
+  a test it marks `ci_only` doesn't confirm.
 
-### H-0114 (approved, owner, 2026-11-12, decision card): ADR "Factory replies to and labels issues"
-Security. A new ADR (next free number), granting the S9.2 exemption:
+### H-0313 (v33 redraft of H-0114, approved 2026-11-12; awaits re-approval): ADR 0040 "Factory replies to and labels issues"
+Security. Differs from H-0114: the credential is the project's fine-grained
+owner token (F-015), which F-015's token check already limits to the
+project's repos; the admin and advisory rights follow OQ-10, not OQ-8 (b);
+ADR number 0040. A new ADR, granting the S9.2 exemption:
 - On repos where `issues.enabled` is true, the engine may post the reply
   templates below, filled only as FR-14 and FR-17 allow, and add or remove
   the labels in section 2 step 11, creating any that are missing. Nothing
   else: no close, assign, edit, lock, reaction or comment on a
   `security_report`.
-- Amends ADR 0006: the factory token gets `issues: write` on those repos, and for OQ-8 (b) `administration: write` and `repository security advisories: write`, used only for the advisory and transfer calls on the fixed list (SR-17). The admin right is a stated, accepted exception to S8 least privilege; the ADR records it.
+- Amends ADR 0006 and F-015 SR-2: the project's owner token gets Issues
+  read and write on those repos. What else it gets follows OQ-10: (a)
+  nothing more, (b) Administration write and Repository security advisories
+  write, used only for the advisory and transfer calls on the fixed list
+  (SR-17), recorded as an accepted exception to S8 least privilege.
+- Every write checks the project's lease first (F-023 FR-7).
 - Templates and labels ship in `templates/issue-replies/` in the master
   repo (change-controlled; add to CLAUDE.md's list); a project may
   override them in its config repo, and a factory pull never overwrites the
@@ -470,7 +547,7 @@ Security. A new ADR (next free number), granting the S9.2 exemption:
 - Owner approval: Alex, 2026-11-12, in the F-010 thread (OQ-3, OQ-7 and the
   questions-only rule).
 
-### Reply templates (draft, part of H-0114)
+### Reply templates (draft, part of H-0313)
 - **Bug confirmed:** "Thanks for the report. We've reproduced this bug and a
   fix is underway. The pull request will link here when it's ready."
 - **Need more information:** "Thanks for the report. To check whether this
@@ -484,14 +561,37 @@ Security. A new ADR (next free number), granting the S9.2 exemption:
   request rather than a bug, so it has gone to the maintainer to decide
   whether to take it on." 
 
+### H-0314 (v33, new; awaits approval): decision delegation table v4, triage rows
+Architecture. Changes `engine/src/policy/decision-delegation.json`
+(change-controlled, F-027) as OQ-11 decides. Under the recommended answer
+(a), new rows ahead of the category rows:
+
+```json
+{ "match": { "kind": "decision", "effect_type": "triage_feature_request" }, "who": "owner", "rework": "none" },
+{ "match": { "kind": "decision", "effect_type": "triage_cant_reproduce" }, "who": "owner", "rework": "none" },
+{ "match": { "kind": "decision", "effect_type": "triage_unclear" }, "who": "owner", "rework": "none" },
+{ "match": { "kind": "decision", "effect_type": "triage_run_test" }, "who": "owner", "rework": "none" },
+{ "match": { "kind": "notice", "effect_type": "triage_digest" }, "who": "owner", "rework": "none" }
+```
+
+Items inside a fix lane, after its fix spec exists, use the existing rows
+as any feature's do. Security items and the stranger's-test card
+(`triage_run_test`, Security) stay with the owner through F-027's code
+floor whatever the table says.
+
 ## 11. Readiness gate
+v33: reopened. Checks 1 to 5 carry over from v32 with the changes above;
+check 6 waits on OQ-9 to OQ-11, the review of the v33 changes, and H-0309
+to H-0314.
+
 - [x] Clear objective
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit (A-1, A-2 approved)
-- [x] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-8,
-  the Security and Testability Review decisions, and H-0110 to H-0114 (owner, 2026-11-12)
+- [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-8 and
+  the Security and Testability Review decisions (owner, 2026-11-12); v33:
+  OQ-9 to OQ-11, the v33 review, and H-0309 to H-0314 still open
 
 ## 12. Change log
 | Version | Date | Change | Approved by |
@@ -528,6 +628,7 @@ Security. A new ADR (next free number), granting the S9.2 exemption:
 | 30 | 2026-11-12 | Readiness gate passed; status Approved | Owner approvals as recorded above |
 | 31 | 2026-11-13 | FR-19, AC-27: skip F-012 phone issues (config repo, `github-actions[bot]`, label `factory-inbox`); the label alone never skips (SR-26) | Owner, 2026-11-13 (decision card) |
 | 32 | 2026-11-14 | Reopened for ADR 0026 (no containers until Beta): until-Beta wording for FR-4, AC-5, SR-2, SR-25 and A-2 in section 9; a stranger's reproduction test needs the owner's card before it runs | Owner, 2026-11-14 (decision cards) |
+| 33 | 2026-11-30 | Refresh for today's engine (R-1 to R-15): records in the config repo, lease, manifest v1.14, `run_tests`, terminal interview, F-011 inbox, source issue, owner token; H-0110 to H-0114 withdrawn and redrafted as H-0309 to H-0313, H-0314 added; OQ-9 to OQ-11 added; status back to draft | — (draft; owner chose the refresh, 2026-11-30, decision card) |
 
 ## 13. Open questions
 | Id | Question | Category | Status |
@@ -539,4 +640,7 @@ Security. A new ADR (next free number), granting the S9.2 exemption:
 | OQ-5 | How does the engine learn of new issues? (a) It checks GitHub every few minutes (default 5) while running, and catches up on start. (b) A GitHub Actions workflow in each repo relays issue events to somewhere the engine reads. Recommended: (a); no inbound port, no new workflow in every repo, and conditional requests cost no rate limit. **Decided: (a).** | Architecture | Decided (owner, 2026-11-12, decision card) |
 | OQ-6 | What about issues already open when triage is turned on? (a) Ignore them; only new issues. (b) Triage the backlog too, inside the daily cap. (c) Ask once when triage is turned on. Recommended: (c). **Decided: (b).** | Product | Decided (owner, 2026-11-12, decision card) |
 | OQ-7 | How specific can "need more information" be? (a) Only items from the fixed list in section 10. (b) The fixed list plus one short question written by the factory, plain text, at most 200 characters, with no links, @-mentions or code. Recommended: (a). The text in (b) would come from a session that read the issue, so a crafted issue could make the factory's account post words chosen by its author. **Decided: (b)**, with the filter in FR-17. | Security | Decided (owner, 2026-11-12, decision card) |
-| OQ-8 | How does the factory make a public vulnerability report private? (a) The engine transfers the issue to a private "security intake" repo of the same owner, named in the manifest (needs only `issues: write` there), then files a Security item; the owner opens a private security advisory and adds the reporter to it. (b) The factory token also gets admin and advisory rights, and the engine opens the draft advisory itself, adds the reporter, then transfers the issue. (c) The owner does it all by hand from a Security item; the issue stays public until then. Recommended: (a). GitHub lets only admins or security managers open advisories, and admin rights for the factory would break least privilege (S8). **Decided: (b).** The engine opens a draft private security advisory with the report, adds the reporter as a collaborator, then transfers the issue to a private repo of the same owner named in the manifest. Residual risk, stated to the owner: the factory token holds admin on every repo it covers, so a leak or a bug in the engine could change repo settings, branch rules or collaborators; the engine's fixed call list (SR-17) is the only limit on what it does with that right. | Security | Decided (owner, 2026-11-12, decision card) |
+| OQ-8 | **Reopened in v33 as OQ-10.** How does the factory make a public vulnerability report private? (a) The engine transfers the issue to a private "security intake" repo of the same owner, named in the manifest (needs only `issues: write` there), then files a Security item; the owner opens a private security advisory and adds the reporter to it. (b) The factory token also gets admin and advisory rights, and the engine opens the draft advisory itself, adds the reporter, then transfers the issue. (c) The owner does it all by hand from a Security item; the issue stays public until then. Recommended: (a). GitHub lets only admins or security managers open advisories, and admin rights for the factory would break least privilege (S8). **Decided: (b).** The engine opens a draft private security advisory with the report, adds the reporter as a collaborator, then transfers the issue to a private repo of the same owner named in the manifest. Residual risk, stated to the owner: the factory token holds admin on every repo it covers, so a leak or a bug in the engine could change repo settings, branch rules or collaborators; the engine's fixed call list (SR-17) is the only limit on what it does with that right. | Security | Decided (owner, 2026-11-12, decision card) |
+| OQ-9 | Who merges a fix PR (v33, R-11)? v32 said only the owner. Since then the engine can merge a feature PR by itself up to the maturity level in `settings.auto_merge_up_to` (F-015 FR-18), after code checks that tests and every check are green. (a) A fix PR is never auto-merged; the owner merges it, as v32 said. (b) A fix PR follows `settings.auto_merge_up_to` like any feature PR. (c) It follows the setting when the issue came from the owner or a repo collaborator; a fix for anyone else's issue waits for the owner. Recommended: (c). An outsider chose what the fix is about, and the owner's merge is the one human look at code an outsider steered; issues from the owner's own side get the speed the setting already allows. | Product | Open |
+| OQ-10 | Reopens OQ-8 (v33, R-12): how does the factory make a public vulnerability report private? OQ-8 (b) gives the token Administration write on every repo it covers. Since then: until Beta, code any agent runs can read the owner's credentials (ADR 0026 risk 1), so every fix lane's developer and test engineer could reach that admin right; and ADR 0037 kept Administration off even the CI token so nothing the factory holds can change branch protection. (a) The engine transfers the issue at once to a private security intake repo of the same owner, listed in the project's repos (`issues.security_intake`, H-0309), with Issues write only, then files a high-priority Security item; the owner opens the private advisory and adds the reporter from there. (b) Keep OQ-8 (b): the token gets Administration and Repository security advisories write, and the engine opens the advisory, adds the reporter and transfers the issue. (c) The owner does it all by hand from a Security item; the issue stays public until then. Recommended: (a). The report leaves public view within one check interval, as in (b), and no token gains admin. The cost: the owner opens the advisory by hand. | Security | Open |
+| OQ-11 | Who decides triage and fix-lane items now that the orchestrator decides delegable decisions filed after a spec's sign-off (v33, R-13; F-027, ADR 0038)? A fix spec has no owner sign-off; OQ-2 lets its cited evidence stand in for one. (a) Triage routing items (feature request, couldn't reproduce, still unclear, the daily digest) and the stranger's-test card go to the owner; once a fix spec exists, its stage items follow the delegation table as a signed-off feature's do, with the owner reviewing afterwards (H-0314). (b) Everything from triage and the fix lane goes to the owner. (c) The triage routing items are delegable too. Recommended: (a). It matches "without my input up to the pull request" for fixes, while new requirements (feature requests) and anything outsider-driven that runs code stay the owner's. Security items stay the owner's under every option (F-027 FR-2). | Architecture | Open |
