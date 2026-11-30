@@ -23,6 +23,8 @@ const historyAction = z.enum([
   "chosen", "approved", "rejected", "changes_requested", "research_requested", "deferred", "restored", "dismissed", "step_chosen",
   // v4.3 (F-027 FR-11).
   "delegated", "decided", "review_agreed", "overruled", "rework_started",
+  // v4.5 (F-027 FR-19, H-0309): a repeat decision folded into the open review alike to it.
+  "folded",
 ]);
 const source = z.enum(["reaction", "command"]);
 /** F-021 (H-0246): owner answers may also come from the console, proven by a file in the engine folder. */
@@ -36,6 +38,8 @@ const history = z.strictObject({
   by: z.enum(["engine", "owner"]),
   action: historyAction,
   option: text(3).optional(),
+  /** `folded` only (F-027 FR-19): the open review this item was folded into. */
+  into: id.optional(),
   step: z.number().int().min(1).max(99).optional(),
   rev: z.number().int().min(1).optional(),
   source: answerSource.optional(),
@@ -94,6 +98,8 @@ export const inboxRecord = z.strictObject({
   status,
   /** v4.3 (F-027 FR-6): set on a Review; the decision is never recorded as the owner's. */
   decided_by: z.literal("orchestrator").optional(),
+  /** v4.5 (F-027 FR-19): a Review folded into the open one alike to it, which speaks for both. */
+  folded_into: id.optional(),
   repo: text(200),
   feature: text(40).optional(),
   created_by: text(100),

@@ -767,19 +767,22 @@ export class Inbox {
   async consoleList(): Promise<InboxRecord[]> {
     const rank = (p: string) => PRIORITIES.indexOf(p as (typeof PRIORITIES)[number]);
     const tier = (r: InboxRecord) => (r.blocking ? 0 : r.status === "decided" ? 1 : 2);
-    return (await this.records()).filter((r) => ANSWERABLE.has(r.status))
+    return (await this.records()).filter((r) => ANSWERABLE.has(r.status) && !r.folded_into)
       .sort((a, b) => tier(a) - tier(b) || rank(a.effective_priority) - rank(b.effective_priority) || a.id.localeCompare(b.id));
   }
 
   /** F-027 FR-8, FR-10: the project's Reviews the owner hasn't closed. */
   async openReviews(): Promise<InboxRecord[]> {
-    return (await this.records()).filter((r) => r.status === "decided");
+    return (await this.records()).filter(isOpenReview);
   }
 
   /** The actions the console offers: a Review's also include the owner's own answer, and a revert once the feature's PR has merged. */
-  private consoleActions(r: InboxRecord): ActionId[] {
+  private async consoleActions(r: InboxRecord): Promise<ActionId[]> {
     if (r.status !== "decided") return actionsFor(shape(r));
-    return reviewActions(r.options, decidedOption(r), { answer: true, revert: this.o.review?.canRevert(r) ?? false });
+    const actions = reviewActions(r.options, decidedOption(r), { answer: true, revert: this.o.review?.canRevert(r) ?? false });
+    // FR-19 (b): one Agree for every open review alike to this one.
+    const alike = (await this.alikeReviews(r)).length;
+    return alike ? [actions[0]!, `agree_all:${alike + 1}`, ...actions.slice(1)] : actions;
   }
 
   /**
@@ -808,12 +811,92 @@ export class Inbox {
       r.blocking = false;
       r.title = d.review.title;
       if (d.review.category) r.category = d.review.category;
-      const entry: History = { at, by: "engine", action: "decided", option: d.option, ...(d.reportSha ? { report_sha256: d.reportSha } : {}), rev };
+      const why = reasonsOf(d.review);
+      const entry: History = { at, by: "engine", action: "decided", option: d.option, ...(d.reportSha ? { report_sha256: d.reportSha } : {}), rev, ...(why ? { note: why } : {}) };
       r.history.push({ at, by: "engine", action: "delegated", policy_version: d.policyVersion, rule: d.rule }, entry, { at, by: "engine", action: "revised", rev });
       r.revisions.push({ rev, body_sha256: sha256(normalBody(body)), action_comments: [], dispatched: false });
-      await this.write(r, `decided ${d.option} by the orchestrator`, [{ path: bodyPath(id, rev), content: body }]);
+      // FR-19 (a): a repeat of a decision whose review is still open folds into that review instead of opening another.
+      const primary = (await this.records()).find((x) => x.id !== id && isOpenReview(x) && alikeKey(x) === alikeKey(r));
+      if (primary) {
+        r.folded_into = primary.id;
+        r.history.push({ at, by: "engine", action: "folded", into: primary.id });
+      }
+      await this.write(r, `decided ${d.option} by the orchestrator${primary ? `, folded into ${primary.id}` : ""}`, [{ path: bodyPath(id, rev), content: body }]);
+      if (primary) {
+        await this.reviseFolded(primary, d.review);
+        // Its issue closes now: the owner answers the open review, which speaks for it.
+        if (this.c && r.issue !== undefined) {
+          await this.reply(r, `Folded into ${primary.id}, an open review of the same choice; answer it there (F-027 FR-19).`).catch(() => undefined);
+          await this.api.updateIssue(this.repo, r.issue, { state: "closed" }).catch(() => undefined);
+          r.revisions[r.revisions.length - 1]!.dispatched = true;
+          await this.write(r, "folded issue closed").catch(() => undefined);
+        }
+      }
       return { id, record: r, entry };
     });
+  }
+
+  /**
+   * FR-19 (a): the open review speaks for every item folded into it: its
+   * title counts them, and its body lists each with when it was decided and
+   * the orchestrator's reasons. The latest review's text is the body's base.
+   */
+  private async reviseFolded(primary: InboxRecord, latest: ItemInput): Promise<void> {
+    const all = await this.records();
+    const folded = all.filter((x) => x.folded_into === primary.id).sort((a, b) => a.id.localeCompare(b.id));
+    const line = (x: InboxRecord) => {
+      const e = [...x.history].reverse().find((h) => h.action === "decided");
+      return `${x.id}, decided ${e?.at ?? "?"}${e?.note ? `: ${e.note}` : ": its reasons are in its own record on factory/state."}`;
+    };
+    const n = folded.length + 1;
+    const review: ItemInput = {
+      ...latest,
+      title: `${latest.title.replace(/ \(×\d+\)$/, "")} (×${n})`.slice(0, 200),
+      sections: {
+        ...latest.sections,
+        Context: [
+          { engine: `The orchestrator made this same choice ${n} times. Agreeing with or overruling this review covers all of them (F-027 FR-19).` },
+          { outside: [primary, ...folded].map(line).join("\n"), author: "the orchestrator's reasons, as recorded" },
+          ...(latest.sections.Context ?? []),
+        ],
+      },
+    };
+    checkItem(review);
+    const rev = currentRevision(primary).rev + 1;
+    await this.keepPrivate(primary.id, rev, review);
+    const body = renderBody(primary.id, rev, this.withPrivateLine(primary.id, review));
+    primary.title = review.title;
+    primary.history.push({ at: iso(this.o.clock.now()), by: "engine", action: "revised", rev });
+    primary.revisions.push({ rev, body_sha256: sha256(normalBody(body)), action_comments: [], dispatched: false });
+    await this.write(primary, `${folded.length} repeat${folded.length === 1 ? "" : "s"} folded into ${primary.id}`, [{ path: bodyPath(primary.id, rev), content: body }]);
+  }
+
+  /** FR-19: the open reviews alike to this one, itself excluded. */
+  async alikeReviews(r: InboxRecord): Promise<InboxRecord[]> {
+    if (!isOpenReview(r)) return [];
+    const key = alikeKey(r);
+    return (await this.records()).filter((x) => x.id !== r.id && isOpenReview(x) && alikeKey(x) === key);
+  }
+
+  /**
+   * FR-19 (a): once the owner has agreed with or overruled a review, the
+   * items folded into it close with it; their issues close too.
+   */
+  async closeFolded(primaryId: string): Promise<void> {
+    for (const x of (await this.records()).filter((y) => y.folded_into === primaryId && y.status === "decided")) {
+      await this.exclusive(async () => {
+        const r = await this.read(x.id);
+        if (!r || r.status !== "decided") return;
+        r.status = "closed";
+        r.history.push({ at: iso(this.o.clock.now()), by: "engine", action: "closed", ref: primaryId });
+        await this.write(r, `closed with ${primaryId}`);
+        if (this.c && r.issue !== undefined) {
+          await this.reply(r, `Closed with ${primaryId}, which this repeat was folded into (F-027 FR-19).`).catch(() => undefined);
+          await this.api.updateIssue(this.repo, r.issue, { state: "closed" }).catch(() => undefined);
+          await this.write(r, "folded issue closed").catch(() => undefined);
+        }
+      });
+    }
   }
 
   /** FR-3: the current revision's body as the issue shows it, the private detail, and the actions in order. */
@@ -822,7 +905,7 @@ export class Inbox {
     if (!r) return null;
     const rev = currentRevision(r).rev;
     const body = (await this.o.state.read(bodyPath(id, rev)))?.toString("utf8") ?? "";
-    const actions = this.consoleActions(r).map((a) => ({ action: a, label: actionLabel(r, a) }));
+    const actions = (await this.consoleActions(r)).map((a) => ({ action: a, label: actionLabel(r, a) }));
     return { record: r, rev, body, private: this.o.local?.readPrivate(id, rev) ?? null, actions };
   }
 
@@ -838,7 +921,7 @@ export class Inbox {
       const gate = this.consoleGate(r, a.rev);
       if (gate) return gate;
       if (!this.o.local) return { refused: "no console" };
-      if (!this.consoleActions(r!).includes(a.action)) return { refused: "not allowed" };
+      if (!(await this.consoleActions(r!)).includes(a.action)) return { refused: "not allowed" };
       const note = noteOf(r!, a.action, a.note);
       if (note === null) return { refused: "not allowed" };
       if (note !== undefined && note.length > MAX_NOTE_CHARS) return { refused: "note too long" };
@@ -849,6 +932,13 @@ export class Inbox {
         const at = this.o.clock.now();
         this.confirms.set(a.id, { action: a.action, ...(note !== undefined ? { note } : {}), code, rev: a.rev, at, session: a.session });
         return { confirm: { words: `Confirm: ${actionWords(r!, a.action)} ${confirmTarget(r!, a.action, this.o.review)}.`, code, expires_at: iso(at + CONFIRM_MS) } };
+      }
+      if (a.action.startsWith("agree_all:")) {
+        // FR-19 (b): Agree on this review and on each open review alike to it, one recorded answer each.
+        const others = await this.alikeReviews(r!);
+        const first = await this.recordConsole(r!, "agree", undefined, a.session, a.signedIn, false);
+        for (const x of others) await this.recordConsole(x, "agree", undefined, a.session, a.signedIn, false);
+        return { recorded: first };
       }
       return { recorded: await this.recordConsole(r!, a.action, note, a.session, a.signedIn, false) };
     });
@@ -1035,6 +1125,25 @@ function recordsFor(r: InboxRecord, verb: string): { action: History["action"]; 
 }
 
 /** The orchestrator's option on a Review: its last `decided` entry. */
+/** F-027 FR-10, FR-19: a Review the owner hasn't closed and that wasn't folded into another. */
+function isOpenReview(r: InboxRecord): boolean {
+  return r.status === "decided" && !r.folded_into;
+}
+
+/** F-027 FR-19: reviews are alike when feature, decision source, title as filed and chosen option all match. */
+function alikeKey(r: InboxRecord): string {
+  const title = r.title.replace(/ \(×\d+\)$/, "");
+  return JSON.stringify([r.feature ?? "", r.kind, r.effect?.type ?? "", r.category ?? "", title, decidedOption(r) ?? ""]);
+}
+
+/** The orchestrator's reasons as a Review shows them, for the folded list (FR-19 a); private reasons stay private. */
+function reasonsOf(review: ItemInput): string {
+  const parts = (review.sections.Context ?? []).filter((x): x is { outside: string; author: string } => "outside" in x && x.author === "the orchestrator");
+  const first = (review.sections.Context ?? [])[0];
+  const fallback = review.private?.length ? "its reasons are in the console's private detail" : first && "engine" in first ? first.engine : "";
+  return (parts.length ? parts.map((x) => x.outside).join("\n") : fallback).slice(0, 4000);
+}
+
 export function decidedOption(r: InboxRecord): string | undefined {
   return [...r.history].reverse().find((h) => h.action === "decided")?.option;
 }

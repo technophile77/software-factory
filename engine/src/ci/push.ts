@@ -1,4 +1,6 @@
 import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import type { Git } from "../git";
 import { GitHubError } from "../github";
 import { HttpMerge, type MergeApi, autoMergeHygiene, type AutoMerge } from "../inbox/auto-merge";
 import { checkRepo } from "../inbox/github-issues";
@@ -8,8 +10,9 @@ import { type CiChange, filesDiff } from "./item";
 /**
  * F-026 FR-8, SR-2, SR-5, SR-9: the only module that reads the CI token
  * (OQ-1 A: one fine-grained token per GitHub owner of a project, with
- * Workflows write). It pushes exactly the files the owner approved, on the
- * item's own branch, and merges them through `autoMergeHygiene`. A test
+ * Workflows write). Exactly the files the owner approved land as one commit
+ * on the feature's branch; only a cancelled feature's removals (SR-12) still
+ * go through the item's own branch, merged by `autoMergeHygiene`. A test
  * fails if the token's store name is read anywhere else.
  */
 
@@ -92,6 +95,68 @@ export async function landCiChange(api: CiChangeApi, o: { itemId: string; change
   const res: AutoMerge = await autoMergeHygiene(api, { itemId: o.itemId, repo, pr: pr.number, approvedDiff: o.approvedDiff });
   if (res.merged) return { state: "merged", pr: pr.number, sha: res.sha };
   return res.commented ? { state: "refused", why: res.why } : { state: "waiting", pr: pr.number, why: res.why };
+}
+
+/** SR-2: the only files a CI commit may change. */
+const FACTORY_FILE = /^\.github\/workflows\/factory-[a-z][a-z0-9-]{0,31}\.yml$/;
+
+/** Whether every file is on `commit` exactly as approved (a removal: absent). */
+async function holds(git: Git, dir: string, commit: string, files: CiChange["files"]): Promise<boolean> {
+  for (const f of files) {
+    const blob = await git.readBlob(dir, commit, f.path);
+    if ((blob === null ? null : blob.toString("utf8")) !== f.content) return false;
+  }
+  return true;
+}
+
+export type Committed = { state: "committed"; sha: string; from: string; already: boolean } | { state: "refused"; why: string };
+
+/**
+ * FR-8, SR-2, v5: the approved files as one commit on the feature branch in
+ * the engine's local clone, on top of the head the engine pushed, so the
+ * engine's own later pushes carry it. The commit changes only the item's
+ * factory-*.yml files; a branch that already holds them gets no commit.
+ */
+export async function commitCiFiles(git: Git, dir: string, o: { itemId: string; change: CiChange; approvedDiff: string; branch: string; head: string; indexFile: string; identity?: { name: string; email: string } }): Promise<Committed> {
+  const { change } = o;
+  if (filesDiff(change.files) !== o.approvedDiff || change.diff !== o.approvedDiff) return { state: "refused", why: `the change record for ${o.itemId} doesn't match what was approved` };
+  const outside = change.files.filter((f) => !FACTORY_FILE.test(f.path)).map((f) => f.path);
+  if (outside.length) return { state: "refused", why: `${o.itemId} names files outside .github/workflows/factory-*.yml (${outside.slice(0, 5).join(", ")})` };
+  const tip = await git.revParse(dir, `refs/heads/${o.branch}`);
+  if (tip !== o.head) return { state: "refused", why: `the branch ${o.branch} is at ${tip ?? "nothing"}, not the ${o.head} the engine pushed` };
+  if (await holds(git, dir, tip, change.files)) return { state: "committed", sha: tip, from: tip, already: true };
+  fs.rmSync(o.indexFile, { force: true });
+  try {
+    await git.run(dir, ["read-tree", tip], { indexFile: o.indexFile });
+    for (const f of change.files) {
+      if (f.content === null) {
+        await git.run(dir, ["update-index", "--force-remove", "--", f.path], { indexFile: o.indexFile });
+        continue;
+      }
+      const blob = await git.out(dir, ["hash-object", "--no-filters", "-w", "--stdin"], { input: f.content });
+      await git.run(dir, ["update-index", "--add", "--cacheinfo", `100644,${blob},${f.path}`], { indexFile: o.indexFile });
+    }
+    const tree = await git.out(dir, ["write-tree"], { indexFile: o.indexFile });
+    const jobs = change.jobs.map((j) => j.job).join(", ");
+    const message = `CI jobs ${jobs} for ${change.feature}\n\nRendered by the software factory engine from its reviewed CI templates and approved by the owner in ${o.itemId} (F-026).`;
+    const sha = await git.out(dir, ["commit-tree", tree, "-p", tip, "-m", message], { identity: o.identity });
+    const changed = (await git.out(dir, ["diff-tree", "--no-commit-id", "--name-only", "-r", tip, sha])).split("\n").filter(Boolean);
+    const allowed = new Set(change.files.map((f) => f.path));
+    if (changed.some((x) => !allowed.has(x)) || !(await holds(git, dir, sha, change.files))) return { state: "refused", why: `the commit for ${o.itemId} didn't change exactly the approved files` };
+    await git.run(dir, ["update-ref", `refs/heads/${o.branch}`, sha, tip]);
+    return { state: "committed", sha, from: tip, already: false };
+  } finally {
+    fs.rmSync(o.indexFile, { force: true });
+  }
+}
+
+/** v5: an item approved before v5 may have a `hygiene/<item>` PR open; its files went to the feature branch instead. */
+export async function closeOldCiPull(api: Pick<MergeApi, "findPull" | "comment" | "closePull">, o: { itemId: string; repo: string; feature: string; branch: string }): Promise<number | null> {
+  const pr = await api.findPull(checkRepo(o.repo), ciBranch(o.itemId));
+  if (!pr || pr.state !== "open" || pr.merged) return null;
+  await api.comment(o.repo, pr.number, `The files approved in ${o.itemId} were committed to ${o.feature}'s branch \`${o.branch}\` instead, so its CI jobs run on that pull request and reach main when it merges (F-026 v5, FR-8). This pull request is no longer needed.`);
+  await api.closePull(o.repo, pr.number);
+  return pr.number;
 }
 
 const SHA_RE = /^[0-9a-f]{40}$/;

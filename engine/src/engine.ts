@@ -43,10 +43,10 @@ import { type BuildRole, type FixFrom, buildPolicy, buildTestResults, buildTurn,
 import { HttpPulls, type Pull, type PullsApi } from "./build/pulls";
 import { HttpTokenCheck, type TokenCheckApi, tokenProblems, tokensToCheck } from "./build/token-check";
 import { HttpMerge, type MergeApi, autoMergeFeature, autoMergeHygiene } from "./inbox/auto-merge";
-import { type CiChange, changeRecord, ciChange, ciJobsItem } from "./ci/item";
-import { type CiItem, ciHold, ciOnlyCovered } from "./ci/hold";
+import { type CiChange, changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "./ci/item";
+import { type CiItem, ciHold, ciOnlyCovered, pushedHead, testedHead } from "./ci/hold";
 import { type MainView, impostorChecks, planJobs } from "./ci/plan";
-import { CI_TOKEN_MAX_DAYS, CI_TOKEN_RENEW_DAYS, type CiChangeApi, HttpCiChange, ciTokenProblems, daysLeft, landCiChange, loadCiToken } from "./ci/push";
+import { CI_TOKEN_MAX_DAYS, CI_TOKEN_RENEW_DAYS, type CiChangeApi, HttpCiChange, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange, loadCiToken } from "./ci/push";
 import { readHeader } from "./ci/render";
 import { autoMergeBlockers, autoMergeCovers, orchestratorApproves } from "./build/automerge";
 import { RESOLVE_CYCLES, conflictOwners, hasConflictMarkers, nextResolveStep } from "./build/conflicts";
@@ -3078,6 +3078,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     // F-027 FR-8, FR-9: the owner's answer on a Review. Agreeing changes nothing; an overrule redoes what code says.
     if (r.decided_by === "orchestrator" && e.by === "owner" && e.action !== "chosen") {
+      // F-027 FR-19 (a): the repeats folded into this review close with it.
+      if (e.action === "review_agreed" || e.action === "overruled") await p.inbox!.closeFolded(r.id).catch((err) => log.warn(`${r.id}: its folded repeats weren't closed (${(err as Error).message}).`));
       if (e.action === "review_agreed") return done("review_agreed");
       if (e.action === "research_requested") return moreDetail(p, r, done);
       if (e.action === "overruled") {
@@ -3099,7 +3101,13 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       // SR-12: after a feature is cancelled, only the removal of its jobs still lands.
       if (f?.state.cancelled && rec.jobs.some((j) => j.action !== "remove")) return done("feature_cancelled");
       await done("ci_jobs_approved");
-      await landCi(p, r.id, rec, diff).catch((err) => log.warn(`${r.id}: the CI jobs didn't land yet (${engineWords(err)}); the engine tries again while the pull request waits.`));
+      if (rec.jobs.every((j) => j.action === "remove")) {
+        await landCi(p, r.id, rec, diff).catch((err) => log.warn(`${r.id}: the CI jobs didn't land yet (${engineWords(err)}); the engine tries again while the pull request waits.`));
+        return;
+      }
+      // v5: the files go onto the feature branch from the feature's own build, which owns that branch, while its PR waits.
+      const owner = f ?? p.features.get(rec.feature);
+      if (owner && isBuildStage(owner.stage()) && machineState(owner) === "ci_wait") startBuild(p, owner);
       return;
     }
 
@@ -4955,6 +4963,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
 
   const CI_WRITES = ["pushFiles", "createPull", "markReady", "merge", "comment", "workflowWriteAllowed"] as const;
   const ciMergedPath = (fid: string, id: string) => `ci/${fid}/${id}.merged.json`;
+  /** v5: where the engine notes an item's files committed to the feature branch. */
+  const ciCommittedPath = (fid: string, id: string) => `ci/${fid}/${id}.committed.json`;
 
   /** What main holds for the planner: its workflow files, the checks on its head, and its required checks. */
   async function ciMainView(p: Project, ctx: Awaited<ReturnType<typeof buildContext>>): Promise<{ view: MainView; main: string }> {
@@ -4980,14 +4990,21 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
   }
 
-  /** The feature's CI job items, each with its change record and whether its PR merged. */
-  async function ciItems(p: Project, f: FeatureInterview): Promise<Array<CiItem & { diff: string }>> {
-    const out: Array<CiItem & { diff: string }> = [];
+  /** The feature's CI job items, each with its change record and whether it landed. */
+  async function ciItems(p: Project, f: FeatureInterview): Promise<Array<CiItem & { diff: string; merged: boolean }>> {
+    const out: Array<CiItem & { diff: string; merged: boolean }> = [];
     for (const r of await p.inbox!.records()) {
       if (r.effect?.type !== "ci_jobs" || r.effect.feature !== f.id) continue;
       const change = await readCiChange(p, String(r.effect.record ?? ""));
+      // Only a merged item's jobs are on main; committed ones reach it when the feature's PR merges.
       const merged = !!(await p.state_repo!.read(ciMergedPath(f.id, r.id)).catch(() => null));
-      out.push({ id: r.id, status: r.status, change, merged, diff: String(r.effect.diff ?? "") });
+      const landed = merged || !!(await p.state_repo!.read(ciCommittedPath(f.id, r.id)).catch(() => null));
+      out.push({ id: r.id, status: r.status, change, landed, merged, diff: String(r.effect.diff ?? "") });
+    }
+    // v5: an approved item waits on the feature's PR to land, so a newer request for the repo replaces it as it would an open one.
+    const num = (id: string) => Number(id.replace(/\D/g, ""));
+    for (const i of out) {
+      if (i.status === "approved" && !i.landed && out.some((x) => x.change?.repo === i.change?.repo && num(x.id) > num(i.id))) i.status = "replaced";
     }
     return out;
   }
@@ -5031,8 +5048,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
   }
 
-  /** FR-8, SR-9: lands an approved CI change with the CI token; safe to call again while its PR's checks run. */
-  async function landCi(p: Project, id: string, rec: CiChange, approvedDiff: string): Promise<void> {
+  /** SR-3, SR-5, SR-9: the CI token for the item's repo, checked once per token; null after asking the owner to fix it. */
+  async function ciTokenFor(p: Project, id: string, rec: CiChange): Promise<{ token: string; name: string; api: CiChangeApi } | null> {
     const owner = rec.repo.split("/")[0]!;
     const { token, name } = await loadCiToken(credentials, p.manifest!.name, owner);
     if (!token) {
@@ -5042,7 +5059,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         impact: `The CI jobs in ${id} don't land, and ${rec.feature}'s pull request waits for them.`,
         confirm: "The token is stored: carry on", hold: "Leave the CI jobs unlanded", recommendation: "A",
       });
-      return;
+      return null;
     }
     const api = leased(p, o.ciChange ? o.ciChange(token) : new HttpCiChange(token, log, GITHUB_API_BASE), CI_WRITES);
     const tokenKey = sha256Hex(`${p.real}\0ci\0${token}`);
@@ -5056,7 +5073,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           impact: `The CI jobs in ${id} don't land until the token is fixed.`,
           confirm: "The token is fixed: carry on", hold: "Leave the CI jobs unlanded", recommendation: "A",
         });
-        return;
+        return null;
       }
       const left = daysLeft(await api.tokenExpiry(), new Date());
       if (left !== null && left <= CI_TOKEN_RENEW_DAYS) {
@@ -5069,6 +5086,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       tokenChecked.add(tokenKey);
     }
+    return { token, name, api };
+  }
+
+  /** SR-12: a cancelled feature's removals land through their own PR, merged with the CI token; safe to call again while its checks run. */
+  async function landCi(p: Project, id: string, rec: CiChange, approvedDiff: string): Promise<void> {
+    const t = await ciTokenFor(p, id, rec);
+    if (!t) return;
+    const { api } = t;
     const jobs = rec.jobs.map((j) => j.job).join(", ");
     const res = await landCiChange(api, {
       itemId: id, change: rec, approvedDiff,
@@ -5091,6 +5116,89 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
   }
 
+  /** FR-16: the CI job requests in the test engineer's reports for a feature, newest first. */
+  async function ciRequests(p: Project, fid: string): Promise<unknown[][]> {
+    const n = (x: string) => Number(/-(\d+)\.json$/.exec(x)?.[1] ?? 0);
+    const reports = (await p.state_repo!.list(`runs/${fid}`).catch(() => [])).filter((e) => /\/test-engineer-\d+\.json$/.test(e.path)).sort((a, b) => n(b.path) - n(a.path));
+    const out: unknown[][] = [];
+    for (const e of reports) {
+      const raw = await p.state_repo!.read(e.path).catch(() => null);
+      try {
+        const jobs = (JSON.parse(raw?.toString("utf8") ?? "{}") as { body?: { ci_jobs?: unknown } }).body?.ci_jobs;
+        if (Array.isArray(jobs) && jobs.length) out.push(jobs);
+      } catch {
+        // A report that doesn't parse names no requests.
+      }
+    }
+    return out;
+  }
+
+  /**
+   * FR-8, FR-16, v5: an approved item's files as one commit on the feature
+   * branch, pushed with the CI token, from the feature's own build while its
+   * PR waits. A render that changed since the approval is asked again.
+   */
+  async function landCiOnFeature(p: Project, f: FeatureInterview, i: CiItem & { diff: string }): Promise<"landed" | "revised" | "waiting"> {
+    const rec = i.change!;
+    const ctx = await buildContext(p, f);
+    const { view, main } = await ciMainView(p, ctx);
+    const again = rerender(rec, await ciRequests(p, f.id), ctx.target.name, view);
+    if (again && filesDiff(again.map((j) => j.file)) !== i.diff) {
+      const next = changeRecord(f.id, rec.repo, main, again);
+      const ref = `ci/${f.id}/${next.diff.slice(0, 16)}.json`;
+      await p.state_repo!.commit([{ path: ref, content: JSON.stringify(next, null, 2) + "\n" }], `${i.id}: CI jobs rendered again (F-026 FR-16)`);
+      await p.inbox!.reopen(i.id);
+      await p.inbox!.revise(i.id, ciJobsItem({ feature: f.id, repo: rec.repo, jobs: again, record: ref, diff: next.diff, key: `cijobs:${f.id}:${rec.repo}:${next.diff}`, again: true }));
+      await pushState(p);
+      log.info(`${i.id}: the CI jobs render differently now, so the owner is asked again (F-026 FR-16).`);
+      return "revised";
+    }
+    const t = await ciTokenFor(p, i.id, rec);
+    if (!t) return "waiting";
+    await ctx.repo.init();
+    const branch = ctx.branches.feature;
+    const head = pushedHead(f.state.build.events);
+    fs.mkdirSync(path.join(buildRoot(p), f.id), { recursive: true });
+    const c = await commitCiFiles(git, ctx.repo.localDir, { itemId: i.id, change: rec, approvedDiff: i.diff, branch, head, indexFile: path.join(buildRoot(p), f.id, "ci-commit.index"), identity: await ownerIdentity(p) });
+    if (c.state === "refused") {
+      await alert(p, `cirefused-land:${i.id}:${head}`, {
+        title: `The engine didn't commit the CI jobs approved in ${i.id}`, feature: f.id,
+        context: `${c.why} (F-026 FR-8). Nothing was pushed.`,
+        impact: `${f.id}'s pull request waits for these jobs.`,
+        confirm: "Try again", hold: "Leave it", recommendation: "A",
+      });
+      return "waiting";
+    }
+    if (!c.already) {
+      if (!(await leaseFresh(p))) throw new SessionRefused(`${p.name} is served by another factory; the CI jobs weren't pushed (F-023 FR-7)`);
+      try {
+        await ctx.repo.pushFeature(branch, c.sha, t.token);
+      } catch (e) {
+        // The branch goes back to what GitHub has, so the next try starts from the pushed head again.
+        await git.run(ctx.repo.localDir, ["update-ref", `refs/heads/${branch}`, c.from, c.sha]).catch(() => undefined);
+        if (!PUSH_REFUSED.test((e as Error).message)) throw e;
+        await alert(p, `cipush:${i.id}:${head}`, {
+          title: `GitHub refused the CI jobs approved in ${i.id}`, feature: f.id, category: "Security",
+          context: `GitHub refused the push of ${branch} with the CI token ${t.name}. It needs Contents and Workflows set to Read and write on ${rec.repo} (F-026 FR-8, SR-9).`,
+          impact: `${f.id}'s pull request waits for these jobs.`,
+          confirm: "The token is fixed: carry on", hold: "Leave the CI jobs unlanded", recommendation: "A",
+        });
+        return "waiting";
+      }
+      log.action({ agent: "engine", action: "git.push_ci_commit", target: `${rec.repo} ${branch} ${c.sha} ${i.id}`, outcome: "ok" });
+      await recordBuild(f, "ci_committed", { item: i.id, head: c.sha, from: c.from, pushed_at: new Date(clock.now()).toISOString() });
+    }
+    await p.state_repo!.commit([{ path: ciCommittedPath(f.id, i.id), content: JSON.stringify({ item: i.id, repo: rec.repo, branch, sha: c.sha }, null, 2) + "\n" }], `${i.id}: CI jobs committed to ${branch}`);
+    await pushState(p);
+    log.info(`${i.id}: committed CI jobs ${rec.jobs.map((j) => j.job).join(", ")} to ${rec.repo} ${branch} at ${c.sha} (F-026 v5).`);
+    const old = await closeOldCiPull(pullsFor(p, rec.repo), { itemId: i.id, repo: rec.repo, feature: f.id, branch }).catch((e) => {
+      log.warn(`${i.id}: its old hygiene pull request wasn't closed (${engineWords(e)}).`);
+      return null;
+    });
+    if (old) log.info(`${i.id}: closed ${rec.repo}#${old}, whose files went to ${branch} (F-026 v5).`);
+    return "landed";
+  }
+
   /**
    * FR-9, FR-11, OQ-3 A: "wait" when the PR waits on its CI jobs. Approved
    * changes are landed from here as the PR is polled; a dead end is put to
@@ -5102,8 +5210,22 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const items = await ciItems(p, f);
     const specJobs = specCiJobs(ctx.spec, ctx.target.name);
     if (!items.length && !specJobs.length) return "none";
-    for (const i of items.filter((x) => x.status === "approved" && !x.merged && x.change)) {
-      await landCi(p, i.id, i.change!, i.diff).catch((e) => log.warn(`${i.id}: the CI jobs didn't land (${engineWords(e)}).`));
+    let moved = false;
+    for (const i of items.filter((x) => x.status === "approved" && !x.landed && x.change)) {
+      if (i.change!.jobs.every((j) => j.action === "remove")) {
+        await landCi(p, i.id, i.change!, i.diff).catch((e) => log.warn(`${i.id}: the CI jobs didn't land (${engineWords(e)}).`));
+        continue;
+      }
+      const res = await landCiOnFeature(p, f, i).catch((e) => {
+        log.warn(`${i.id}: the CI jobs didn't land (${engineWords(e)}).`);
+        return "waiting" as const;
+      });
+      if (res === "landed") moved = true;
+    }
+    // The PR's head moved, so the wait starts again from the new head's checks.
+    if (moved) {
+      buildLater(p, f, o.prPollMs ?? 60_000);
+      return "wait";
     }
     const fresh = await ciItems(p, f);
     const { view } = await ciMainView(p, ctx);
@@ -5140,7 +5262,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         await p.inbox.file({
           kind: "notice", key, title: `${f.id}: mark ${hold.checks.join(", ")} required on main in ${repo}`, priority: "medium", blocking: true, created_by: "engine", feature: f.id, repo,
           links: [{ kind: "url", ref: `https://github.com/${repo}/settings/branches` }],
-          sections: { Details: [{ engine: `The CI jobs merged, and ${hold.why} (F-026 OQ-3). Add ${hold.checks.map((c) => `\`${c}\``).join(", ")} to main's required status checks in ${repo}'s branch protection or ruleset, at https://github.com/${repo}/settings/branches. The engine looks again every few minutes and marks the pull request ready once the checks are required and green.` }] },
+          sections: { Details: [{ engine: `The CI jobs are on the feature branch, and ${hold.why} (F-026 OQ-3). Add ${hold.checks.map((c) => `\`${c}\``).join(", ")} to main's required status checks in ${repo}'s branch protection or ruleset, at https://github.com/${repo}/settings/branches. The engine looks again every few minutes and marks the pull request ready once the checks are required and green.` }] },
         });
         await pushState(p);
       }
@@ -5195,7 +5317,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       { n: 2, label: "Assumptions approved", met: !!f.state.readiness.signedOff },
       { n: 3, label: "Security requirements addressed", met: !!f.state.readiness.signedOff },
       { n: 4, label: "Implementation complete", met: ev.some((e) => e.action === "done") },
-      { n: 5, label: "Independent tests passed", met: passed?.commit === head, ref: passed ? `runs/${f.id}/test_run/test-engineer-${passed.run}.json` : undefined },
+      { n: 5, label: "Independent tests passed", met: testedHead(ev) === head, ref: passed ? `runs/${f.id}/test_run/test-engineer-${passed.run}.json` : undefined },
       { n: 6, label: "Orchestrator review complete", met: !!passed },
       { n: 7, label: "Final security review passed", met: !!clean, ref: typeof clean?.report === "string" ? clean.report : undefined },
       { n: 8, label: passLabel, met: !!pass, ref: typeof pass?.report === "string" ? pass.report : undefined },
@@ -5330,7 +5452,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const opened = [...f.state.build.events].reverse().find((e) => e.action === "opened")!;
     const repo = String(opened.repo);
     const n = Number(opened.pr);
-    const head = String(opened.head);
+    // v5: a CI commit the engine pushed on top moves the head, and the CI wait starts again from it.
+    const head = pushedHead(f.state.build.events);
+    const pushed = [...f.state.build.events].reverse().find((e) => e.action === "opened" || e.action === "ci_committed")!;
+    const pushedAt = String(pushed.action === "opened" ? pushed.opened_at : pushed.pushed_at);
     const api = pullsFor(p, repo);
     const pr = await api.pull(repo, n);
     if (pr.state !== "open" || pr.head.sha !== head) {
@@ -5344,7 +5469,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const caps = buildLimitsOrStop(p);
     if (v.state !== "green" && (await mainMoved(p, f))) return;
     if (v.state === "pending") {
-      if (clock.now() - Date.parse(String(opened.opened_at)) > caps.testRun.ciWaitMs) {
+      if (clock.now() - Date.parse(pushedAt) > caps.testRun.ciWaitMs) {
         await prRefused(p, f, `ciwait:${head}`, `CI didn't finish for ${f.id}`, `the required checks ${v.waiting.slice(0, 5).join(", ")} didn't finish within ${Math.round(caps.testRun.ciWaitMs / 60_000)} minutes`);
         return;
       }
@@ -5435,8 +5560,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const pr = await api.pull(a.repo, a.n);
       const sha = pr.head.sha;
       return autoMergeBlockers({
-        pr, pushed: String([...ev].reverse().find((e) => e.action === "opened")?.head ?? ""),
-        testsPassedAt: ((x) => (typeof x?.commit === "string" ? x.commit : null))([...ev].reverse().find((e) => e.action === "passed")),
+        pr, pushed: pushedHead(ev),
+        testsPassedAt: testedHead(ev),
         required: await api.requiredChecks(a.repo, "main"), runs: await api.checkRuns(a.repo, sha),
         status: api.commitStatus ? await api.commitStatus(a.repo, sha) : { state: "success", count: 0 },
         unmet: doneItems(p, f, sha).filter((i) => !i.met).map((i) => i.n), ownerHeld: a.held,

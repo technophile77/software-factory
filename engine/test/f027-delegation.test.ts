@@ -13,7 +13,7 @@ import { checkDecide } from "../src/delegation/report";
 import { reworkPlan, reworkWords } from "../src/delegation/rework";
 import { Git } from "../src/git";
 import { InboxLocal } from "../src/inbox/local";
-import { actionsFor, isRisky, itemChoices, stepOfChoice, type ItemInput } from "../src/inbox/model";
+import { actionsFor, currentRevision, isRisky, itemChoices, stepOfChoice, type ItemInput } from "../src/inbox/model";
 import { parseCommand } from "../src/inbox/commands";
 import { renderLabels } from "../src/inbox/render";
 import { Inbox } from "../src/inbox/store";
@@ -369,6 +369,73 @@ describe("F-027 reviews in the inbox (FR-6, FR-8, FR-10, FR-11)", () => {
     });
     return inbox.decide(id, { option: "B", reportSha: "f".repeat(64), policyVersion: table.version, rule: 0, review });
   };
+
+  const decideAs = async (id: string, option: "A" | "B" | "C") => {
+    const r = (await inbox.read(id))!;
+    const review = reviewItem(r, {
+      option, body: { gate: "decide", choice: option, reasons: [{ text: `Choice ${option} for ${id}.`, source: "item.md" }], agrees_with_recommendation: option === "A", precedents: [], flags: noFlags, ...(option === "A" ? {} : { disagreement: "No." }) },
+      why: "", reportRef: "runs/F-001/decide/orchestrator-1.json", redo: "the feature goes back", private: [], flags: [],
+    });
+    return inbox.decide(id, { option, reportSha: "f".repeat(64), policyVersion: table.version, rule: 0, review });
+  };
+
+  it("AC-16, FR-19 (a): a repeat of an open review's choice folds into it; agreeing the review closes both; another choice opens its own review", async () => {
+    const one = await inbox.file(item());
+    await inbox.poll();
+    await inbox.poll();
+    await decideAs(one, "B");
+    const two = await inbox.file(item());
+    await inbox.poll();
+    await inbox.poll();
+    await decideAs(two, "B");
+    const second = (await inbox.read(two))!;
+    expect(second).toMatchObject({ status: "decided", folded_into: one });
+    expect(second.history.map((h) => h.action)).toContain("folded");
+    expect(gh.issues.get(second.issue!)!.state).toBe("closed");
+    const first = (await inbox.read(one))!;
+    expect(first.title).toMatch(/ \(×2\)$/);
+    const shown = (await inbox.consoleShow(one))!;
+    expect(shown.body).toContain(`${one}, decided`);
+    expect(shown.body).toContain(`${two}, decided`);
+    expect(shown.body).toContain(`Choice B for ${two}.`);
+    expect((await inbox.consoleList()).map((r) => r.id)).toEqual([one]);
+    expect((await inbox.openReviews()).map((r) => r.id)).toEqual([one]);
+    // The folded item's choice is still carried out like any decision.
+    expect((await inbox.pendingEffects()).map((x) => x.record.id).sort()).toEqual([one, two].sort());
+
+    const three = await inbox.file(item());
+    await decideAs(three, "C");
+    expect((await inbox.read(three))!.folded_into).toBeUndefined();
+    expect((await inbox.openReviews()).map((r) => r.id).sort()).toEqual([one, three].sort());
+
+    await inbox.consoleAnswer({ id: one, rev: currentRevision(first).rev, action: "agree", session: 1, signedIn: false });
+    await inbox.closeFolded(one);
+    expect((await inbox.read(two))!.status).toBe("closed");
+    expect((await inbox.openReviews()).map((r) => r.id)).toEqual([three]);
+  });
+
+  it("AC-16, FR-19 (b): alike open reviews from before folding each offer Agree with all, which agrees them and no other", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push(await inbox.file(item()));
+    // As filed before FR-19: three alike reviews, each open on its own, and one with another choice.
+    for (const id of ids.slice(0, 3)) {
+      await decideAs(id, "B");
+      const r = (await inbox.read(id))!;
+      if (r.folded_into) {
+        delete r.folded_into;
+        r.history = r.history.filter((h) => h.action !== "folded");
+        await (inbox as unknown as { write(r: unknown, m: string): Promise<void> }).write(r, "as before FR-19");
+      }
+    }
+    await decideAs(ids[3]!, "C");
+    const shown = (await inbox.consoleShow(ids[0]!))!;
+    expect(shown.actions.map((a) => a.action)).toContain("agree_all:3");
+    expect(shown.actions.find((a) => a.action === "agree_all:3")!.label).toBe("Agree with all 3 like this");
+    await inbox.consoleAnswer({ id: ids[0]!, rev: shown.rev, action: "agree_all:3", session: 1, signedIn: false });
+    for (const id of ids.slice(0, 3)) expect((await inbox.read(id))!.history.some((h) => h.by === "owner" && h.action === "review_agreed")).toBe(true);
+    expect((await inbox.read(ids[3]!))!.status).toBe("decided");
+    expect((await inbox.consoleShow(ids[3]!))!.actions.map((a) => a.action)).not.toContain("agree_all:1");
+  });
 
   it("FR-4: each filed item is handed to the engine once it is committed", async () => {
     const id = await inbox.file(item());

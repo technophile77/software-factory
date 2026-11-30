@@ -227,6 +227,16 @@ The engine never reads its own comments as commands (F-011 SR-17).
   (console only, a merged PR), `detail`, `later`.
 - Records keep `schema: inbox-record/4.0`: every new field is optional.
 
+**Repeat reviews (F-027 FR-19, H-0309, v4.5).**
+- Optional `folded_into` (an item id): a Review folded into the open Review
+  of the same feature, decision source, title and chosen option. Its issue is
+  closed with a comment naming that Review, and it closes with it.
+- History action `folded` (`into`); the `decided` entry may carry the
+  orchestrator's reasons in `note`; a folded item's `closed` entry names the
+  Review in `ref`.
+- Console action id `agree_all:<n>` ("Agree with all <n> like this"), on a
+  Review with open Reviews alike to it: records `review_agreed` on each.
+
 **Advisor (from v1.1, F-006).** `advisor_reason` is set only by the orchestrator when filing; `advice` entries are written only by the engine, with the advice file at `.factory/advice/<call>.json` on `factory/state` (from v4.0, an Advisor answer v1.0; `.md` before) and the sha256 of its exact bytes (F-020 SR-9); the issue shows it under an **Advisor** heading, rendered as untrusted text (F-011 SR-10), with the advisor's options named "Advisor option 1" and so on, which are never the item's options or `/choose` targets (F-020 SR-8).
 
 ---

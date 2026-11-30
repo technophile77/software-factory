@@ -88,6 +88,8 @@ export function actionLabel(item: Pick<ItemInput, "options" | "steps">, action: 
     case "dismiss": return "Dismiss";
     // F-027 FR-8: a Review's actions.
     case "agree": return "Agree";
+    // F-027 FR-19 (b): console only.
+    case "agree_all": return `Agree with all ${arg} like this`;
     case "overrule": {
       if (arg === undefined) return "Overrule with your own answer";
       const o = item.options?.find((x) => x.id === arg);

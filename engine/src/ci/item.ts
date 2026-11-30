@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ItemInput, Part } from "../inbox/model";
 import catalog from "./catalog.json";
 import { diffHash } from "../inbox/auto-merge";
-import { type PlannedFile, type PlannedJob, prFiles } from "./plan";
+import { type MainView, type PlannedFile, type PlannedJob, planJobs, prFiles } from "./plan";
 import { checkName } from "./render";
 
 /**
@@ -42,7 +42,40 @@ export function changeRecord(feature: string, repo: string, base: string, jobs: 
 const AUTHOR = "the test engineer";
 const RENDERED = "the engine, from the test engineer's request";
 
-export function ciJobsItem(o: { feature: string; repo: string; jobs: readonly PlannedJob[]; record: string; diff: string; key: string }): ItemInput {
+/** Lines in one file set and not the other, by path: how far a new render is from the approved one. */
+function distance(a: CiChange["files"], b: readonly PlannedFile[]): number {
+  const lines = (x: string | null | undefined) => new Set((x ?? "").split("\n"));
+  let n = 0;
+  for (const path of new Set([...a.map((f) => f.path), ...b.map((f) => f.path)])) {
+    const x = lines(a.find((f) => f.path === path)?.content);
+    const y = lines(b.find((f) => f.path === path)?.content);
+    for (const l of x) if (!y.has(l)) n++;
+    for (const l of y) if (!x.has(l)) n++;
+  }
+  return n;
+}
+
+/**
+ * FR-16: the item's jobs rendered again with today's templates and catalog,
+ * from the test engineer's requests (newest first). The request that
+ * renders the approved diff, or else the one closest to it, is the item's;
+ * null when no request names the same jobs.
+ */
+export function rerender(rec: CiChange, requests: ReadonlyArray<readonly unknown[]>, repo: string, view: MainView): PlannedJob[] | null {
+  const key = (xs: ReadonlyArray<{ job: string; action: string }>) => xs.map((x) => `${x.action} ${x.job}`).sort().join("\n");
+  const want = key(rec.jobs);
+  let best: { jobs: PlannedJob[]; d: number } | null = null;
+  for (const raw of requests) {
+    const jobs = planJobs(raw, repo, view).jobs.filter((j) => rec.jobs.some((r) => r.job === j.request.job));
+    if (key(jobs.map((j) => ({ job: j.request.job, action: j.request.action }))) !== want) continue;
+    if (filesDiff(jobs.map((j) => j.file)) === rec.diff) return jobs;
+    const d = distance(rec.files, jobs.map((j) => j.file));
+    if (!best || d < best.d) best = { jobs, d };
+  }
+  return best?.jobs ?? null;
+}
+
+export function ciJobsItem(o: { feature: string; repo: string; jobs: readonly PlannedJob[]; record: string; diff: string; key: string; again?: boolean }): ItemInput {
   const names = o.jobs.map((j) => j.request.job);
   const flagged = o.jobs.filter((j) => j.flags.length);
   const file: Part[] = o.jobs.map((j) => ({ engine: `- \`${j.file.path}\`: ${j.request.action} job \`${j.request.job}\`, check \`${checkName(j.request.job)}\`${j.request.action !== "remove" && "template" in j.request ? `, template \`${j.request.template}\`` : ""}.` }));
@@ -68,7 +101,9 @@ export function ciJobsItem(o: { feature: string; repo: string; jobs: readonly Pl
   ];
   const recommendation: Part[] = flagged.length
     ? [{ engine: `Reject: ${flagged.map((j) => `\`${j.request.job}\``).join(", ")} ${flagged.length > 1 ? "have" : "has"} a flagged command (F-026 SR-6). Rejecting sends your note to the test engineer.` }]
-    : [{ engine: `Approve. The engine then pushes these files on their own branch with the CI token, opens a pull request and merges it once its required checks pass and its files are exactly these. Then mark ${o.jobs.filter((j) => j.request.action !== "remove").map((j) => `\`${checkName(j.request.job)}\``).join(", ") || "nothing new"} required on main in GitHub's branch settings if ${o.feature} relies on ${o.jobs.length > 1 ? "them" : "it"}.` }];
+    : o.jobs.every((j) => j.request.action === "remove")
+    ? [{ engine: `Approve. The engine then pushes these files on their own branch with the CI token, opens a pull request and merges it once its required checks pass and its files are exactly these.` }]
+    : [{ engine: `Approve. The engine then commits these files to ${o.feature}'s branch with the CI token, so the jobs run on ${o.feature}'s pull request and reach main when you merge it. Then mark ${o.jobs.filter((j) => j.request.action !== "remove").map((j) => `\`${checkName(j.request.job)}\``).join(", ") || "nothing new"} required on main in GitHub's branch settings if ${o.feature} relies on ${o.jobs.length > 1 ? "them" : "it"}.` }];
   return {
     kind: "hygiene",
     title: `CI jobs for ${o.feature} in ${o.repo}: ${names.join(", ")}`.slice(0, 200),
@@ -81,7 +116,10 @@ export function ciJobsItem(o: { feature: string; repo: string; jobs: readonly Pl
     effect: { type: "ci_jobs", feature: o.feature, repo: o.repo, record: o.record, diff: o.diff },
     links: [{ kind: "file", ref: o.record }, { kind: "url", ref: `https://github.com/${o.repo}/settings/branches` }],
     sections: {
-      File: file,
+      File: [
+        ...(o.again ? [{ engine: `You approved an earlier version of these files. The engine's CI templates or catalog changed since, so it rendered the same requests again before landing them, and the files changed. These are the files that would land now; your approval is asked again because it was for the files you were shown (F-026 FR-16).` }] : []),
+        ...file,
+      ],
       Reason: o.jobs.map((j) => ({ outside: `${j.request.job}: ${j.request.reason}${j.request.covers.length ? `\nCovers: ${j.request.covers.join(", ")}` : ""}`, author: AUTHOR })),
       Diff: diff,
       Benefits: [{ engine: `${o.feature}'s tests and checks run in ${o.repo}'s CI on every pull request, so tests that can't run on your PC are still run before a merge.` }],
