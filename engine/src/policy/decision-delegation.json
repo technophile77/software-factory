@@ -1,6 +1,6 @@
 {
   "schema": "decision-delegation/1.0",
-  "version": 2,
+  "version": 3,
   "sources": [
     { "match": { "kind": "decision", "effect_type": "builddecision" }, "who": "delegable", "rework": "build" },
     { "match": { "kind": "decision", "effect_type": "whatnext" }, "who": "delegable", "rework": "build" },
@@ -18,7 +18,7 @@
     { "match": { "kind": "decision", "effect_type": "st_review_risk" }, "who": "owner", "rework": "none" },
     { "match": { "kind": "decision", "effect_type": "st_review_choice" }, "who": "owner", "rework": "none" },
     { "match": { "kind": "decision", "effect_type": "pins" }, "who": "owner", "rework": "none" },
-    { "match": { "kind": "testing" }, "who": "owner", "rework": "none" },
+    { "match": { "kind": "testing" }, "who": "delegable", "rework": "build" },
     { "match": { "kind": "hygiene" }, "who": "owner", "rework": "none" },
     { "match": { "kind": "spec" }, "who": "owner", "rework": "none" },
     { "match": { "kind": "maturity" }, "who": "owner", "rework": "none" },

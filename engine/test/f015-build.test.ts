@@ -424,6 +424,10 @@ process.exit(1);
     // AC-7: the classifier sees the failure; the developer's fix turn carries it too.
     expect(turns.classify).toContain("test/export.test.js#May");
     expect(turns.classify).toContain("expected 3 rows, got 1");
+    // FR-34: the cause names a role, so the classifier sees what each role may write, and that CI jobs are the test engineer's.
+    expect(turns.classify).toMatch(/Choose product_code only when the fix is in files the developer may write/);
+    expect(turns.classify).toMatch(/The write rules, as data \(glob patterns; deny wins\): \{"software-developer":\{"allow":/);
+    expect(turns.classify).toMatch(/a test that checks CI workflows or jobs fails for test_code/);
     expect(turns.fix).toContain("Tests fail because of the product code");
     expect(turns.fix).toContain("expected 3 rows, got 1");
     // AC-6: both runs' logs and reports are on factory/state; the engine, not an agent, ran the tests.
@@ -854,7 +858,7 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
     expect(item.record).toMatchObject({ status: "decided", decided_by: "orchestrator", blocking: false, category: "Product" });
     const actions = item.record.history.map((h: { action: string }) => h.action);
     expect(actions).toEqual(expect.arrayContaining(["delegated", "decided", "effect_done"]));
-    expect(item.record.history.find((h: { action: string }) => h.action === "delegated")).toMatchObject({ policy_version: 2 });
+    expect(item.record.history.find((h: { action: string }) => h.action === "delegated")).toMatchObject({ policy_version: 3 });
     const decided = item.record.history.find((h: { action: string }) => h.action === "decided");
     expect(decided).toMatchObject({ by: "engine", option: "C", report_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(item.record.history.some((h: { by: string }) => h.by === "owner")).toBe(false);

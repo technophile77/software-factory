@@ -67,6 +67,22 @@ export interface ItemInput {
   private?: Array<{ name: string; text: string }>;
 }
 
+/**
+ * F-027 FR-18: what can be chosen on an item, as options. A Testing item's
+ * steps become options A, B, ... in order, so the orchestrator can decide it
+ * and the owner can overrule it like any decision.
+ */
+export function itemChoices(r: Pick<ItemInput, "options" | "steps">): Array<{ id: string; label: string }> {
+  if (r.options) return r.options;
+  return (r.steps ?? []).slice(0, 4).map((label, i) => ({ id: "ABCD"[i]!, label }));
+}
+
+/** The step a choice on a Testing item stands for, numbered from 1; undefined when it is none. */
+export function stepOfChoice(option: string | undefined): number | undefined {
+  const i = option ? "ABCD".indexOf(option) : -1;
+  return i >= 0 && option!.length === 1 ? i + 1 : undefined;
+}
+
 /** An action's id, as the marker of its action comment names it: `choose:A`, `step:2`, `approve`, ... */
 export type ActionId = string;
 
