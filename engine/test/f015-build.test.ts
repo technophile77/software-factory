@@ -1050,6 +1050,8 @@ describe("F-015 FR-35: a Testing item can send the spec back to the analyst", ()
     await until("the interview again", () => stageOf(two.e, feature) === "requirements_interview", 30_000);
     const back = two.e.feature("acme", feature)!.state.returns.at(-1);
     expect(back).toMatchObject({ why: "owner_note", item: "T-0001" });
+    // The analyst sees what failed (owner, 2026-11-30 14:52Z: "the interviewer is blind to what failed").
+    expect(back!.evidence).toContain("19 failed.");
   }, 150_000);
 });
 

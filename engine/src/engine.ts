@@ -3046,8 +3046,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         : itemChoices(r).find((x) => x.id === chosen)?.label;
       if (label === SPEC_BACK && f.chainIntact) {
         // F-015 FR-35: the spec can't be met as written, so the analyst revises it with the owner and it is signed off again.
+        // The item's body goes with it, so the analyst sees what failed and why (owner, 2026-11-30 14:52Z).
+        const filed = [(await p.inbox!.consoleShow(r.id).catch(() => null))?.body ?? "", await latestAgentReports(p, f.id)].filter(Boolean).join("\n\n");
         await done("spec_rework", [
-          { type: "returned", return: { why: "owner_note", item: r.id, note: `The owner sent the spec back from ${r.id} (${r.title}): the build can't meet it as written. Ask the owner what to change, revise the spec, and keep what the build has already done where the spec still holds.` } },
+          { type: "returned", return: { why: "owner_note", item: r.id, note: `The owner sent the spec back from ${r.id} (${r.title}): the build can't meet it as written. Ask the owner what to change, revise the spec, and keep what the build has already done where the spec still holds.`, ...(filed ? { evidence: filed.slice(0, SPEC_BACK_EVIDENCE) } : {}) } },
           { type: "build_rework", cycle: f.state.build.cycle ?? 0, respec: true, item: r.id },
         ], INTERVIEW_STAGE);
         launchAnalyst(p, f);
@@ -3928,6 +3930,33 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     await done("reverted", [{ type: "reverted", item: r.id, repo, pr: pr.number, branch, commit: sha }], undefined, before);
     notify(`Factory: ${f.id} revert ready`, `A pull request reverting ${f.id} waits for you in ${repo}.`);
   }
+
+  /** FR-35: the developer's and test engineer's latest reports in brief, so the analyst sees what each said it couldn't do. */
+  async function latestAgentReports(p: Project, fid: string): Promise<string> {
+    const out: string[] = [];
+    for (const role of ["software-developer", "test-engineer"]) {
+      let best: { path: string; n: number } | null = null;
+      // Fix cycles report under orchestrator_review, so a report there is newer than the first build's.
+      for (const stage of ["build_and_test_prep", "orchestrator_review"]) {
+        for (const e of await p.state_repo!.list(`runs/${fid}/${stage}`).catch(() => [])) {
+          const m = new RegExp(`/${role}-(\\d+)\\.json$`).exec(e.path);
+          if (m && (!best || stage === "orchestrator_review" || Number(m[1]) > best.n)) best = { path: e.path, n: Number(m[1]) };
+        }
+      }
+      if (!best) continue;
+      try {
+        const rep = JSON.parse((await p.state_repo!.read(best.path))!.toString("utf8")) as { outcome?: string; summary?: string; body?: { not_done?: unknown } };
+        const notDone = Array.isArray(rep.body?.not_done) ? (rep.body!.not_done as unknown[]).map(String).slice(0, 10) : [];
+        out.push(`The ${role}'s latest report (${best.path}, ${rep.outcome ?? "?"}): ${String(rep.summary ?? "").slice(0, 2000)}${notDone.length ? `\nNot done: ${notDone.join("; ")}` : ""}`);
+      } catch {
+        continue;
+      }
+    }
+    return out.join("\n\n");
+  }
+
+  /** How much of a Testing item's body goes back to the analyst with the spec (FR-35): the failures, root cause and logs. */
+  const SPEC_BACK_EVIDENCE = 12_000;
 
   /** F-015 FR-7: what each Testing item step does, by its label, so items filed with fewer steps still map. */
   const TESTING_ACTIONS: Record<string, BuildAction> = {
