@@ -207,7 +207,20 @@ function underRoot(root: string, p: unknown): string | null {
   }
 }
 
-export function toolGate(policy: RolePolicy, worktree: string | null, factoryTools: string[], log: Logger, workspace: string = WORKSPACE, structured = false, host?: HostGate, projectMcp?: ProjectMcpSession): CanUseTool {
+/** One refusal the gate made, as the production attempt monitor sees it (F-017 SR-12). `why` is the text after "Refused by the factory engine: ". */
+export interface GateRefusal {
+  role: string;
+  tool: string;
+  input: Record<string, unknown>;
+  why: string;
+}
+
+/**
+ * The gate's decisions are unchanged by `onRefusal`: it is told of each
+ * refusal after the decision is made, and a throw from it is swallowed so an
+ * observer's fault can never turn a refusal into an allow or a failure.
+ */
+export function toolGate(policy: RolePolicy, worktree: string | null, factoryTools: string[], log: Logger, workspace: string = WORKSPACE, structured = false, host?: HostGate, projectMcp?: ProjectMcpSession, onRefusal?: (r: GateRefusal) => void): CanUseTool {
   const builtins = new Set<string>(policy.tools.filter((t) => t !== "fetch_page"));
   const mcp = new Set(factoryTools.map((t) => `mcp__${FACTORY_SERVER}__${t}`));
   // F-025 FR-7: only the approved, unchanged tools the role's mcp.allow names; every other mcp__ name falls through to a deny.
@@ -218,6 +231,11 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
   return async (name, input, o) => {
     const deny = (why: string) => {
       log.warn(`${policy.role}: tool ${name.slice(0, 60)} refused: ${why}`);
+      try {
+        onRefusal?.({ role: policy.role, tool: name, input, why });
+      } catch {
+        // Observation only (SR-12): the refusal below stands whatever the monitor does.
+      }
       return { behavior: "deny" as const, message: `Refused by the factory engine: ${why}.` };
     };
     if (mcp.has(name)) return { behavior: "allow", updatedInput: input };
@@ -344,6 +362,8 @@ export interface SessionInput {
   host?: HostGate;
   /** F-025: the project MCP servers and tools this session gets. */
   projectMcp?: ProjectMcpSession;
+  /** F-017 SR-12: told of each refusal the gate makes; observation only. */
+  onRefusal?: (r: GateRefusal) => void;
   spawn(o: SpawnOptions): SpawnedProcess;
   log: Logger;
 }
@@ -391,7 +411,7 @@ export function sessionOptions(s: SessionInput, abort: AbortController): Session
   const builtins: string[] = s.policy.tools.filter((t) => t !== "fetch_page");
   if (builtins.includes("Skill") && !s.skillsPluginDir) throw new Error("the role uses Skill, but the image has no baked skills");
   if (!s.instructions.trim()) throw new Error("no instructions for the role");
-  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp);
+  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp, s.onRefusal);
   return {
     cwd: s.cwd ?? WORKSPACE,
     settingSources: [],
