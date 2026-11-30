@@ -144,15 +144,14 @@ describe("litellmPinProblem (SR-17, OQ-12 (a))", () => {
 });
 
 describe("the pinned LiteLLM image", () => {
-  it("is the owner's OQ-12 exception 1.106.4, by the index digest, and passes the pin rule from 8 Nov 2026 (14 days after publication)", () => {
+  it("is 1.108.9 LTS by the index digest, with no exception, and passes the pin rule from 28 Nov 2026 (14 days after publication)", () => {
     expect(LITELLM_PIN).toEqual({
-      version: "1.106.4",
-      digest: "sha256:ee5cb38e33c8be6d6774f7db922396b6b04d1cd962e77521b6c892b8f1c70fd8",
-      publishedAt: "2026-10-25T09:39:15Z",
-      exception: "OQ-12: owner pinned non-LTS 1.106.4, 2026-11-13",
+      version: "1.108.9",
+      digest: "sha256:49164609b06c4c579ea2f277177061a3339c10f26268ec7baf27ce104c1bce13",
+      publishedAt: "2026-11-14T22:00:02Z",
     });
-    expect(litellmPinProblem(LITELLM_PIN!, Date.parse("2026-11-13T00:00:00Z"))).toBeNull();
-    expect(litellmPinProblem(LITELLM_PIN!, Date.parse("2026-11-08T09:39:14Z"))).toMatch(/less than 14 days/);
+    expect(litellmPinProblem(LITELLM_PIN!, Date.parse("2026-11-30T00:00:00Z"))).toBeNull();
+    expect(litellmPinProblem(LITELLM_PIN!, Date.parse("2026-11-28T22:00:01Z"))).toMatch(/less than 14 days/);
   });
 
   it("refuses to run with no release pinned, before any docker call", async () => {

@@ -27,15 +27,16 @@ export const LITELLM_QUARANTINE_DAYS = 14;
  *
  * SR-17 rule (owner decision OQ-12 (a)): the factory runs only a 1.108.x LTS
  * release that is at least 14 days old. The owner then changed OQ-12 on
- * 13 Nov 2026 and approved 1.106.4 now, as a recorded exception to the LTS
- * line (no 1.108.x release was 14 days old yet); the quarantine still holds.
+ * 13 Nov 2026 and approved 1.106.4 as a recorded exception to the LTS line,
+ * until a 1.108.x release was 14 days old (SR-19). 1.108.9 (LTS, published
+ * 14 Nov 2026) replaced it on 30 Nov 2026, so no exception is needed.
  * A hygiene item changes the pin, on one line in the form
  * `{ version: "1.108.N", digest: "sha256:...", publishedAt: "2026-.." }` (plus
  * `exception: "..."` for a release off the LTS line); `litellmPinProblem` and
  * CI both refuse a pin that breaks the rule, and the CI image scan reads the
  * digest from this line, so it must stay on one line.
  */
-export const LITELLM_PIN: LitellmPin | null = { version: "1.106.4", digest: "sha256:ee5cb38e33c8be6d6774f7db922396b6b04d1cd962e77521b6c892b8f1c70fd8", publishedAt: "2026-10-25T09:39:15Z", exception: "OQ-12: owner pinned non-LTS 1.106.4, 2026-11-13" };
+export const LITELLM_PIN: LitellmPin | null = { version: "1.108.9", digest: "sha256:49164609b06c4c579ea2f277177061a3339c10f26268ec7baf27ce104c1bce13", publishedAt: "2026-11-14T22:00:02Z" };
 
 /** The pinned image by digest. @throws DockerError when `pin` is null. */
 export function litellmImageRef(pin: LitellmPin | null): string {
