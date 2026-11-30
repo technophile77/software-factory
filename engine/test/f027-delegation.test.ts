@@ -131,7 +131,7 @@ describe("F-027 held commands (FR-13, FR-15)", () => {
     expect(classifyHeld("gh pr create")?.list).toBe("denied");
     expect(classifyHeld("ssh host uptime")?.list).toBe("denied");
     expect(classifyHeld("aws s3 ls")?.list).toBe("denied");
-    expect(classifyHeld("echo `whoami`")?.list).toBe("owner");
+    expect(classifyHeld("echo `whoami`")?.list).toBe("denied");
     expect(classifyHeld("docker build .")).toMatchObject({ list: "orchestrator", program: "docker", subcommand: "build" });
     expect(classifyHeld("git remote -v")).toMatchObject({ list: "orchestrator", program: "git", subcommand: "remote" });
     expect(classifyHeld("stripe charges list", ["stripe"])).toMatchObject({ list: "orchestrator", program: "stripe", subcommand: "charges" });
@@ -156,7 +156,7 @@ describe("F-027 held commands (FR-13, FR-15)", () => {
     expect(asked).toEqual([]);
     expect((await gate("Bash", { command: "echo `whoami`" }, sig)).behavior).toBe("deny");
     expect((await gate("Bash", { command: "docker build ." }, sig)).behavior).toBe("deny");
-    expect(asked).toEqual([{ cmd: "echo `whoami`", list: "owner" }, { cmd: "docker build .", list: "orchestrator" }]);
+    expect(asked).toEqual([{ cmd: "docker build .", list: "orchestrator" }]);
   });
 
   it("AC-12: an overruled `docker push` denies the next one by code; another subcommand isn't matched", () => {

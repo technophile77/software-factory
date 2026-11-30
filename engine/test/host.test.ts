@@ -124,10 +124,12 @@ describe("the tool gate for sessions on the owner's PC", () => {
 
   it("a refused command the engine can't split tells the agent to use the file tools", async () => {
     const wt = tmpdir();
-    const { gate } = gateOf("test-engineer", wt);
+    const { gate, asked } = gateOf("test-engineer", wt);
     const r = await gate("Bash", { command: "cd fix && cat $(ls tests/*.py | head -1)" }, sig);
     expect(r.behavior).toBe("deny");
     expect((r as { message: string }).message).toMatch(/not done\. Read files with Read, search them with Grep, and change them with Edit or Write/);
+    // Owner, 2026-11-30: refused at once, never held for the owner.
+    expect(asked).toEqual([]);
     const plain = await gate("Bash", { command: "gh pr create" }, sig);
     expect((plain as { message: string }).message).not.toMatch(/Edit or Write/);
   });
@@ -188,11 +190,11 @@ describe("the tool gate for sessions on the owner's PC", () => {
   it("holds a listed command for the owner once, though Claude Code checks it twice, and runs it only on approval", async () => {
     const wt = tmpdir();
     const denied = gateOf("software-developer", wt);
-    const r1 = await denied.gate("Bash", { command: "echo `whoami`" }, sig);
-    const r2 = await denied.gate("Bash", { command: "echo `whoami`" }, sig);
+    const r1 = await denied.gate("Bash", { command: "docker build ." }, sig);
+    const r2 = await denied.gate("Bash", { command: "docker build ." }, sig);
     expect(r1.behavior).toBe("deny");
     expect(r2.behavior).toBe("deny");
-    expect(denied.asked).toEqual(["echo `whoami`"]);
+    expect(denied.asked).toEqual(["docker build ."]);
     expect((r1 as { message: string }).message).toMatch(/not done/);
 
     let n = 0;
