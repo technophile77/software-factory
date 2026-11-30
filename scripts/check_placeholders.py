@@ -36,6 +36,7 @@ ADDRESS_ALLOWED = (
     "engine/test/agent.test.ts",  # fake docker subnets
     "engine/test/endpoint-address.test.ts",  # classifier cases, including the refused ranges
     "engine/test/endpoints.test.ts",  # endpoint file fixtures with made-up LAN addresses
+    "engine/test/evaluation-record.test.ts",  # F-017 gate fixtures resolving a made-up LAN endpoint
     "engine/test/fakes.ts",  # fake docker's network subnets and container addresses
     "engine/test/litellm.test.ts",  # router config fixtures with made-up LAN addresses
     "engine/test/proxy.test.ts",  # fixtures that prove the proxy refuses private ranges
