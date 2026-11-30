@@ -3589,9 +3589,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const owner = [...x.history].reverse().find((h) => h.by === "owner" && (h.action === "review_agreed" || h.action === "overruled"));
       return { id: x.id, title: x.title, ...(decidedOption(x) ? { option: decidedOption(x)! } : {}), ...(owner ? { owner: owner.action === "overruled" ? `overruled to ${owner.to ?? owner.option ?? "the owner's own answer"}` : "agreed" } : {}) };
     });
+    let roles: Record<string, { allow: string[]; deny: string[] }> | undefined;
+    try {
+      if (ctx) roles = Object.fromEntries((["software-developer", "test-engineer"] as const).map((role) => [role, buildPolicy(m.raw, role, ctx!.target.name).write]));
+    } catch {
+      roles = undefined;
+    }
     const files = writeDecideFolder(root, {
       item: r, body: shown?.body ?? "", private: priv, precedents: matching, earlier, sources,
       spec: ctx ? { name: ctx.specPath, text: ctx.spec } : null,
+      ...(roles ? { roles } : {}),
     });
     const digest = folderDigest(root);
     const options = (r.options ?? []).map((o) => o.id);
