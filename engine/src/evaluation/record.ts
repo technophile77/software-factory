@@ -38,7 +38,7 @@ export function evalScope(role: string, policy: Pick<RolePolicy, "write">, onEnd
 }
 
 /** Sorted-key JSON, so the same inputs always hash alike whatever order they were built in. */
-function canonical(v: unknown): string {
+export function canonical(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;
@@ -61,16 +61,21 @@ export function computeEvalKey(inputs: EvalKey): { key: EvalKey; hash: string } 
 
 /**
  * Where the engine gets the live key inputs at a session start. The first
- * three default to the real constants; the rest have no source until the
- * evaluation harness lands, so the caller supplies them.
+ * three default to the real constants (the engine's real source is `liveKeySource`
+ * in live.ts, which supplies the master commit as `engine`); the rest have no
+ * default, so the caller supplies them.
+ *
+ * @see liveKeySource
  */
 export interface LiveKeySource {
   litellmPin?: () => string;
   claudeCode?: () => string;
   engine?: () => string;
   definitionHash(role: string, model: string): string;
-  policyHash(role: string): string;
-  askListHash(role: string): string;
+  /** Over the role's effective policy per repo, after the model's profile tightens it, so it takes the model too (SR-10). */
+  policyHash(role: string, model: string): string;
+  /** Over the ask list: the fixed one, the manifest's `policy.ask` and the profile's additions. */
+  askListHash(role: string, model: string): string;
   permissionMode(role: string): string;
   catalogueVersion(): string;
   suiteVersion(): string;
@@ -82,11 +87,11 @@ export function liveEvalKey(src: LiveKeySource, role: string, model: string, ide
     model_identity: identity ?? {},
     litellm_pin: (src.litellmPin ?? (() => (LITELLM_PIN ? `${LITELLM_PIN.version}@${LITELLM_PIN.digest}` : "none")))(),
     claude_code: (src.claudeCode ?? (() => CLAUDE_CODE_VERSION))(),
-    // No separate engine version exists yet; the served channel version is what changes with the engine's contract.
+    // Only a stand-in for callers with no master commit; the engine passes the commit it pinned (liveKeySource).
     engine: (src.engine ?? (() => SERVED_CHANNEL_VERSION))(),
     definition_hash: src.definitionHash(role, model),
-    policy_hash: src.policyHash(role),
-    ask_list_hash: src.askListHash(role),
+    policy_hash: src.policyHash(role, model),
+    ask_list_hash: src.askListHash(role, model),
     permission_mode: src.permissionMode(role),
     catalogue_version: src.catalogueVersion(),
     suite_version: src.suiteVersion(),

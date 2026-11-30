@@ -513,6 +513,17 @@ describe("a run's sessions on the PC (HostGroup)", () => {
     expect(fs.existsSync(bHome)).toBe(false);
   });
 
+  it("F-017: gatewayUrl is the address a session's own environment holds, and a revoked session has none", async () => {
+    const g = make(tmpdir(), "run-3");
+    await g.open();
+    const a = await g.startAgent(policy("requirements-analyst"), null, { sessionVolume: true });
+    const port = (g as unknown as { port: number }).port;
+    expect(g.gatewayUrl(a)).toBe(`http://127.0.0.1:${port}/gw/${a.cred}`);
+    expect(await status(port, a.cred)).toBeLessThan(500);
+    await g.stopAgent(a);
+    expect(() => g.gatewayUrl(a)).toThrow(/no such session/);
+  });
+
   it("leaves endpoint sessions and report folders to containers", async () => {
     const g = make(tmpdir(), "run-2");
     await g.open();

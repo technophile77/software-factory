@@ -29,6 +29,11 @@ export interface AnalystRunInput {
   /** The manifest as read from the config repo's main commit; its `policy` gives the roles. */
   manifest: unknown;
   repoName?: string;
+  /**
+   * F-017 FR-10: replaces a role's policy with the one its model's profile tightens it to. The
+   * analyst's policy is built here from the manifest, so the engine can only tighten it through this hook.
+   */
+  tighten?(policy: RolePolicy): RolePolicy;
   worktree: string;
   instructions: { analyst: string; reader?: string };
   limits: AgentLimitsConfig;
@@ -71,6 +76,10 @@ export async function runAnalystSession(i: AnalystRunInput): Promise<{ outcome: 
     analyst = effectiveRole(i.manifest, "requirements-analyst", i.repoName);
     const roles = (i.manifest as { policy?: { roles?: Record<string, unknown> } }).policy?.roles ?? {};
     if (Object.prototype.hasOwnProperty.call(roles, "web-reader")) reader = effectiveRole(i.manifest, "web-reader", i.repoName);
+    if (i.tighten) {
+      analyst = i.tighten(analyst);
+      if (reader) reader = i.tighten(reader);
+    }
   } catch (e) {
     throw new SessionRefused(e instanceof PolicyError ? `Role policy: ${e.message}` : "the Role policy couldn't be read");
   }

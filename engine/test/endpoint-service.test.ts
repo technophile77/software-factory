@@ -138,6 +138,27 @@ describe("EndpointService.route (FR-4, FR-7, FR-13)", () => {
     got.abandon();
   });
 
+  it("F-017 H-0212: a profile's settings go to the granted router config, and a request without them leaves it unchanged", async () => {
+    const r = await rig({ endpoints: endpoints() });
+    const plain = await r.svc.route(req);
+    if (!("router" in plain)) throw new Error("expected a route");
+    expect(plain.router.settings).toBeUndefined();
+    plain.abandon();
+    const set = await r.svc.route({ ...req, settings: { temperature: 0.2, max_tokens: 2048 } });
+    if (!("router" in set)) throw new Error("expected a route");
+    expect(set.router.settings).toEqual({ temperature: 0.2, max_tokens: 2048 });
+    set.abandon();
+  });
+
+  it("F-017 SR-9: modelOf gives the endpoint's model and the identity its check reported, and null for an unknown endpoint", async () => {
+    const identity: ModelIdentity = { name: "qwen3", params: 8, quant: "q4" };
+    const r = await rig({ endpoints: endpoints() }, { probe: async () => ({ ok: true, toolChecked: true, identity }) });
+    expect(r.svc.modelOf("lan")).toEqual({ model: "qwen3", identity });
+    expect(r.svc.modelOf("other")).toBeNull();
+    const none = await rig({ endpoints: endpoints() });
+    expect(none.svc.modelOf("lan")).toEqual({ model: "qwen3", identity: undefined });
+  });
+
   it("AC-13: an endpoint the project's manifest doesn't list falls back with that reason, before anything is reserved", async () => {
     const r = await rig({ endpoints: endpoints() });
     const got = await r.svc.route({ ...req, allowed: [] });

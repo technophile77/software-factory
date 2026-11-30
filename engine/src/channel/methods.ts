@@ -14,6 +14,7 @@ import type { PrivateDetail } from "../inbox/local";
 import { CONSOLE_PREFIX, SessionManager } from "./sessions";
 import { EvaluationNotNeeded, type EvalParts, type EvaluationSummary } from "../evaluation/evaluate";
 import { ENDPOINT_NAME_RE } from "../config/models";
+import { ModelDefinitionError } from "../config/model-definition";
 import { ROLE_RE } from "../policy/role-policy";
 import type { LiveAgent, LiveEntry } from "../agent/live-transcript";
 
@@ -431,7 +432,8 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
         try {
           return await project.evaluate({ target, role: p.role, parts: parts as EvalParts });
         } catch (e) {
-          if (e instanceof EvaluationNotNeeded) throw new RpcError(RPC.invalidParams, e.message);
+          // A refused overlay or profile (F-017 FR-10) is the owner's to fix, not an engine fault.
+          if (e instanceof EvaluationNotNeeded || e instanceof ModelDefinitionError) throw new RpcError(RPC.invalidParams, e.message);
           throw e;
         }
       }

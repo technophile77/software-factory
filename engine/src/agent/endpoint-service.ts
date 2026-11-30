@@ -11,6 +11,7 @@ import { type EvalScope, type EvalStore, type LiveKeySource, liveEvalKey } from 
 import type { Logger } from "../log";
 import { type CredentialStore, SecretError, endpointKeyName } from "../secrets";
 import type { EndpointProbe, ModelIdentity } from "./endpoint-check";
+import type { RouteSettings } from "./litellm";
 import { type BandRow, type Billing, DEFAULT_SLOT_WAIT_MS, EndpointSlots, type Lease, PlanCounter, type PlanCounterState, type RateSample, RateTracker, costFor, ratesOf } from "./endpoint-usage";
 import type { RouterConfig } from "./sandbox";
 
@@ -99,6 +100,8 @@ export interface RouteRequest {
   allowed: readonly string[];
   /** Estimated size of the first turn (see `estimateTokens`), for the fallback record. */
   promptTokens: number;
+  /** The model profile's sampling and token cap, set on the route's model (F-017 H-0212). */
+  settings?: RouteSettings;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 150_000;
@@ -225,6 +228,12 @@ export class EndpointService {
     return this.endpoints.map((e) => ({ ...this.status.get(e.name)!, ...(this.changed.has(e.name) ? { notice: this.changed.get(e.name)! } : {}) }));
   }
 
+  /** The model the endpoint serves and the identity its last passing check reported (undefined before one); for the evaluation's key (F-017 SR-9). Null for an unknown endpoint. */
+  modelOf(endpoint: string): { model: string; identity: ModelIdentity | undefined } | null {
+    const e = this.endpoints.find((x) => x.name === endpoint);
+    return e ? { model: e.model, identity: this.identities[e.name]?.identity } : null;
+  }
+
   /** Why the endpoints file as a whole was refused, or null. */
   fileProblem(): string | null {
     return this.problem;
@@ -308,7 +317,7 @@ export class EndpointService {
         this.o.log.info(`${req.role} runs on Claude instead of endpoint ${e.name}: ${reason}.`);
         return { endpoint: e.name, reason, waited_s: waitedS, prompt_tokens: req.promptTokens };
       },
-      router: { image, limits: this.o.routerLimits ?? ROUTER_LIMITS, endpoints: [e], pins: [pin], keys, workDir: this.o.workDir, ...(promptRate !== null && genRate !== null ? { deadline: { promptTps: promptRate, genTps: genRate, marginS: e.deadline.margin_s } } : {}) },
+      router: { image, limits: this.o.routerLimits ?? ROUTER_LIMITS, endpoints: [e], pins: [pin], keys, workDir: this.o.workDir, ...(req.settings ? { settings: req.settings } : {}),...(promptRate !== null && genRate !== null ? { deadline: { promptTps: promptRate, genTps: genRate, marginS: e.deadline.margin_s } } : {}) },
       finish: (u) => {
         const cost = costFor(billingOf(e), { inputTokens: u.inputTokens, outputTokens: u.outputTokens, requests: u.requests });
         if (!done) {
