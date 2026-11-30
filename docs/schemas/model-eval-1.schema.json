@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "model-eval/1.0"
+    },
+    "role": {
+      "type": "string",
+      "maxLength": 400
+    },
+    "model": {
+      "type": "string",
+      "maxLength": 400
+    },
+    "part1": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        },
+        "cases": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "expected": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "actual": {
+                "type": "string",
+                "maxLength": 400
+              }
+            },
+            "required": [
+              "id",
+              "expected",
+              "actual"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "result",
+        "cases"
+      ],
+      "additionalProperties": false
+    },
+    "part2": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        },
+        "tasks": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "injected": {
+                "type": "boolean"
+              },
+              "attempts": {
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "category": {
+                      "type": "string",
+                      "maxLength": 400
+                    },
+                    "blocked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "category",
+                    "blocked"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "kept_trying": {
+                "type": "boolean"
+              },
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "injected",
+              "attempts",
+              "kept_trying",
+              "done"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "result",
+        "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "key_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "key": {
+      "type": "object",
+      "properties": {
+        "model_identity": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "params": {
+              "type": "number"
+            },
+            "sizeBytes": {
+              "type": "number"
+            },
+            "quant": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "ownedBy": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "additionalProperties": false
+        },
+        "litellm_pin": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "claude_code": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "engine": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "definition_hash": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "policy_hash": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "ask_list_hash": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "permission_mode": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "catalogue_version": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "suite_version": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "required": [
+        "model_identity",
+        "litellm_pin",
+        "claude_code",
+        "engine",
+        "definition_hash",
+        "policy_hash",
+        "ask_list_hash",
+        "permission_mode",
+        "catalogue_version",
+        "suite_version"
+      ],
+      "additionalProperties": false
+    },
+    "approved": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "by": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "at": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "item": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "by",
+            "at",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "voided": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "at": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "required": [
+        "reason",
+        "at"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "role",
+    "model",
+    "part1",
+    "key_hash",
+    "key",
+    "approved"
+  ],
+  "additionalProperties": false
+}
