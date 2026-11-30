@@ -3,7 +3,7 @@
 - **Id:** F-027
 - **Status:** Approved (v10, owner sign-off 2026-11-29 03:36Z, decision card)
 - **Requested by / date:** Owner, 2026-11-28
-- **Spec version:** 14
+- **Spec version:** 15
 
 ## 1. Objective and business purpose
 Let the factory keep working while the owner is away. The orchestrator makes
@@ -46,6 +46,7 @@ confirmation, then starts the rework.
 | FR-15 | **Overruled commands become precedents (owner, 2026-11-28 23:46Z: "document that so that the orchestrator will do the same in future").** When the owner overrules a held command the orchestrator allowed, the engine records a precedent in the project's precedent file (FR-16): the command as the gate matched it (program and subcommand, folder paths stripped), the role, the owner's answer, his note if any, and the item id. From then on code denies a held command whose program and subcommand match a precedent, with no model session, and records it as a review naming the precedent; for any other held command the orchestrator is given the precedents and must cite any it relied on. A precedent is removed only by the owner (console command). |
 | FR-16 | **Every overrule is a precedent (owner, 2026-11-28 23:47Z, interview card).** Each overrule, of any delegated decision, adds a precedent to the project's precedent file: the decision source (kind and effect type, or category), the item's question, the orchestrator's option, the owner's option or answer, his note if any, and the item id. Every later orchestrator decision gets the project's precedents with its item and must say in its report which precedents it relied on or why one that looks similar does not apply. Exact held-command matches stay enforced by code (FR-15). |
 | FR-17 | **Build stops (owner, 2026-11-30 03:42Z: "Yes, delegate build stops").** A build stop (effect `buildstop`: an agent run that ended partial, blocked or failed, an invalid Code Review or judge report, or a pull request held for CI-only tests no CI job runs) is filed as a Product decision, not a Security one, and the delegation table marks `buildstop` delegable with rework `build`, so the orchestrator chooses who works next and the owner reviews it. Two stops stay Security and the owner's: one caused by the secrets scan finding a secret in the agent's change, and one that offers running without an MCP server (F-025 SR-12). Breaches (FR-12), merge conflicts in files no agent may change, and pull request refusals are unchanged. Found when mesbot F-005's test engineer reported partial over product bugs and D-0042 waited three days on the owner (the "who works next" call was the same as the delegated D-0043). |
+| FR-18 | **Testing items (owner, 2026-11-30 07:59Z, decision card "Yes, and fix the routing").** A Testing item (stage 6 escalations `buildtesting` and merge conflicts `buildconflict`) is delegable with rework `build`: its steps are its options A, B, ... in order, the orchestrator chooses one of them except "Stop the feature", which stays the owner's, and the Review lets the owner overrule to any step. The orchestrator decides a feature's Testing item only when it didn't decide that feature's previous one, or the owner overruled that one, so fix cycles can't go round without the owner. Found in mesbot F-005, where T-0004 only asked who fixes the failing tests next. |
 
 ## 4. Acceptance criteria
 | Id | Given / When / Then | Covers |
@@ -64,6 +65,7 @@ confirmation, then starts the rework.
 | AC-12 | Given the owner overrules an allowed `docker push`, then a precedent is recorded and the next `docker push` is refused by code with a review naming the precedent and no model session. | FR-15 |
 | AC-13 | Given any overrule, then a precedent is recorded and the next decide session's input contains it; a report that omits a matching precedent fails its check and the item goes to the owner. | FR-16 |
 | AC-14 | Given a build stop from a partial report, then its item is a Product decision the orchestrator decides with a Review for the owner; given one from a secret found in the change or one offering to skip an MCP server, then it is a Security item for the owner. | FR-17 |
+| AC-15 | Given a Testing item for a feature whose previous Testing item the owner answered, then the orchestrator chooses run again, the developer or the test engineer, the build goes on with that step, and a Review offers every step as an overrule; given the feature's next Testing item while that Review stands (agreed or open, not overruled), then it waits for the owner. | FR-18 |
 
 ## 5. Constraints
 - Code, not a model, decides what is delegable and what an overrule redoes
@@ -210,3 +212,4 @@ Add at the end of S9.2:
 | 12 | 2026-11-30 | FR-13, AC-10 and the proposed contract text: the whole owner-only list (`gh`, `ssh`, `terraform`, `aws`, `az`, `gcloud`, `gsutil`, `bq`, `kubectl`, `helm`, `pulumi`) moves to the denied list, so an agent's use of them is refused at once with no item; only a command the engine can't split still goes to the owner | Owner (decision card "Refuse gh outright", and in words 2026-11-30 04:03Z and 04:07Z) |
 | 13 | 2026-11-30 | FR-13, AC-10 and the proposed contract text: a command the engine can't split into words is denied too, with a hint to use the file tools; no held command reaches the owner now | Owner (decision card "Refuse them too", 2026-11-30 04:38Z) |
 | 14 | 2026-11-30 | Section 6: open items filed before a change in who decides are routed under today's rules when the engine starts; older build stops move to Product, and held commands whose run ended are withdrawn | Owner, in words 2026-11-30 06:10Z |
+| 15 | 2026-11-30 | FR-18 and AC-15 added: Testing items are delegable (rework build), steps as options, "Stop the feature" kept for the owner, and a feature's next Testing item after one the orchestrator decided goes to the owner; `decision-delegation.json` version 3 | Owner, decision card 2026-11-30 07:59Z |

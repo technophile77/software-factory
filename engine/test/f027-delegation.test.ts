@@ -13,7 +13,7 @@ import { checkDecide } from "../src/delegation/report";
 import { reworkPlan, reworkWords } from "../src/delegation/rework";
 import { Git } from "../src/git";
 import { InboxLocal } from "../src/inbox/local";
-import { actionsFor, isRisky, type ItemInput } from "../src/inbox/model";
+import { actionsFor, isRisky, itemChoices, stepOfChoice, type ItemInput } from "../src/inbox/model";
 import { parseCommand } from "../src/inbox/commands";
 import { renderLabels } from "../src/inbox/render";
 import { Inbox } from "../src/inbox/store";
@@ -71,7 +71,8 @@ describe("F-027 policy table and floor (FR-1, FR-2, SR-1, SR-3)", () => {
     expect(lookup(table, { kind: "decision", category: "Architecture" })).toMatchObject({ who: "delegable", rework: "spec" });
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "automergehold" }).who).toBe("owner");
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "something_new" }).who).toBe("owner");
-    expect(lookup(table, { kind: "testing", effectType: "buildtesting" }).who).toBe("owner");
+    // FR-18: who fixes failing tests next is a build call.
+    expect(lookup(table, { kind: "testing", effectType: "buildtesting" })).toMatchObject({ who: "delegable", rework: "build" });
     // AC-14 (FR-17): a build stop filed as Product is delegable; one kept as Security (secret found, MCP skip) isn't.
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "buildstop" })).toMatchObject({ who: "delegable", rework: "build" });
     expect(lookup(table, { kind: "decision", category: "Security", effectType: "buildstop" }).who).toBe("owner");
@@ -104,6 +105,10 @@ describe("F-027 who decides (FR-3, FR-7, FR-12, FR-14, SR-6, SR-7)", () => {
     expect(whyOwner(breach, "breach")).toBeNull();
     // AC-9: a second breach in the same feature is the owner's.
     expect(whyOwner({ ...breach, earlierBreach: true }, "breach")).toMatch(/second rules breach/);
+    // FR-18: a Testing item is the orchestrator's unless it decided the feature's last one, which the owner let stand.
+    const testing = facts({ lookup: lookup(table, { kind: "testing", effectType: "buildtesting" }) });
+    expect(whyOwner(testing, "buildtesting")).toBeNull();
+    expect(whyOwner({ ...testing, earlierTesting: true }, "buildtesting")).toMatch(/last Testing item/);
     expect(whyOwner(facts({ lookup: lookup(table, { kind: "decision", category: "Security" }) }), undefined)).toMatch(/Security/);
   });
 
@@ -216,6 +221,10 @@ describe("F-027 the decide report (FR-4, FR-5, FR-16)", () => {
     expect(turn).toMatch(/CI-job work goes to the test engineer/);
     // A held command is about the command, not who works next.
     expect(decideTurn({ id: "D-0049", feature: "F-005", commit: SHA, root, files, options: ["A", "B"], precedents: [], held: true })).not.toMatch(/roles\.json lists/);
+    // FR-18: a Testing item's steps are named as its options, without the owner's stop.
+    const t = decideTurn({ id: "T-0004", feature: "F-005", commit: SHA, root, files, options: ["A", "B", "C"], precedents: [], held: false, steps: [{ id: "A", label: "Run the tests again" }, { id: "B", label: "Send the failures to the developer" }, { id: "C", label: "Send the failures to the test engineer" }] });
+    expect(t).toMatch(/C = Send the failures to the test engineer/);
+    expect(t).toMatch(/Stopping the feature is the owner's alone/);
   });
 
   it("SR-5: the folder digest changes when the session writes anything", () => {
@@ -423,6 +432,33 @@ describe("F-027 reviews in the inbox (FR-6, FR-8, FR-10, FR-11)", () => {
     expect((await inbox.read(id))!.status).toBe("decided");
     const done = await inbox.consoleConfirm({ id, rev, code: (c as { confirm: { code: string } }).confirm.code, session: 1, signedIn: false });
     expect("recorded" in done && done.recorded.entry).toMatchObject({ by: "owner", action: "overruled", option: "C", from: "B", to: "C", note: "Ship it." });
+  });
+
+  it("FR-18: a Testing item's steps become options; the orchestrator's choice and an overrule each name a step", async () => {
+    const steps = ["Run the tests again", "Send the failures to the developer", "Send the failures to the test engineer", "Stop the feature"];
+    const id = await inbox.file({
+      kind: "testing", title: "F-001: tests need you", priority: "high", blocking: true, created_by: "engine", feature: "F-001",
+      steps, effect: { type: "buildtesting", feature: "F-001" }, sections: {},
+    });
+    expect(filed).toEqual([id]);
+    const r = (await inbox.read(id))!;
+    expect(itemChoices(r).map((x) => `${x.id} ${x.label}`)).toEqual(steps.map((x, i) => `${"ABCD"[i]} ${x}`));
+    const review = reviewItem(r, {
+      option: "C", body: { gate: "decide", choice: "C", reasons: [{ text: "Only the test engineer may write the CI workflow tests.", source: "roles.json" }], agrees_with_recommendation: true, precedents: [], flags: noFlags },
+      why: "", reportRef: "runs/F-001/decide/orchestrator-1.json", redo: "the build stops and goes on as you choose", private: [], flags: [],
+    });
+    expect(review).toMatchObject({ kind: "decision", category: "Product", recommendation: "C" });
+    const rec = (await inbox.decide(id, { option: "C", reportSha: "f".repeat(64), policyVersion: table.version, rule: 0, review }))!;
+    expect(stepOfChoice(rec.entry.option)).toBe(3);
+    const after = (await inbox.read(id))!;
+    expect(after).toMatchObject({ status: "decided", blocking: false });
+    expect(after.options!.map((x) => x.id)).toEqual(["A", "B", "C", "D"]);
+    const rev = after.revisions.at(-1)!.rev;
+    const c = await inbox.consoleAnswer({ id, rev, action: "overrule:B", session: 1, signedIn: false });
+    const done = await inbox.consoleConfirm({ id, rev, code: (c as { confirm: { code: string } }).confirm.code, session: 1, signedIn: false });
+    expect("recorded" in done && done.recorded.entry).toMatchObject({ action: "overruled", from: "C", to: "B" });
+    expect(stepOfChoice("B")).toBe(2);
+    expect(stepOfChoice(undefined)).toBeUndefined();
   });
 
   it("AC-7, FR-10: a promotion can't be approved while a Review is open", async () => {

@@ -8,7 +8,7 @@ import { MAX_NOTE_CHARS, confirmCode, looksLikeCommand, parseCommand } from "./c
 import { IssueComment, IssuesApi, WORKFLOW_LOGIN } from "./github-issues";
 import {
   ActionId, History, ID_RE, InboxRecord, ItemInput, KEEPS_OPEN, KIND_PREFIX, PRIORITIES, Revision, SECTIONS, Status,
-  actionsFor, bodyPath, currentRevision, isRisky, recordPath, reviewActions,
+  actionsFor, bodyPath, currentRevision, isRisky, itemChoices, recordPath, reviewActions,
 } from "./model";
 import { InboxLocal, PrivateDetail, MAX_PRIVATE_SECTION_CHARS } from "./local";
 import {
@@ -794,8 +794,11 @@ export class Inbox {
     return this.exclusive(async () => {
       const r = await this.read(id);
       if (!r || r.status !== "open" || r.history.some((h) => h.by === "owner")) return null;
-      if (!r.options?.some((o) => o.id === d.option)) throw new Error(`${id} has no option ${d.option}`);
+      const choices = itemChoices(r);
+      if (!choices.some((o) => o.id === d.option)) throw new Error(`${id} has no option ${d.option}`);
       checkItem(d.review);
+      // FR-18: a Testing item's steps become its options, so the Review can be overruled like any decision.
+      if (!r.options) r.options = choices;
       const rev = currentRevision(r).rev + 1;
       await this.keepPrivate(id, rev, d.review);
       const body = renderBody(id, rev, this.withPrivateLine(id, d.review));
