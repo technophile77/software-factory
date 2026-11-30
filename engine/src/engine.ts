@@ -92,7 +92,7 @@ import { GitHubClient, GitHubError, GitHubUnreachable, HttpGitHub, checkBase } f
 import { HttpIssues, IssuesApi } from "./inbox/github-issues";
 import { ConsoleResult, Inbox, Recorded, decidedOption } from "./inbox/store";
 import { InboxLocal } from "./inbox/local";
-import { bodyPath, currentRevision, itemChoices, stepOfChoice } from "./inbox/model";
+import { SPEC_BACK, STOP_THE_FEATURE, TESTING_STEPS, bodyPath, currentRevision, itemChoices, stepOfChoice } from "./inbox/model";
 import type { History, InboxRecord, ItemInput } from "./inbox/model";
 import { type OsNotify, osNotifier } from "./os/notify";
 import { Gitleaks, SecretsScanner, retryingScanner } from "./gitleaks";
@@ -3040,10 +3040,20 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     // F-015 FR-7: the owner's answer to a stage 6 escalation sends the build on; the step is fixed in code.
     if ((type === "buildtesting" || type === "builddecision") && f) {
       await jobs.get(f)?.done;
-      const steps: Record<number, BuildAction> = { 1: "retest", 2: "to_developer", 3: "to_test_engineer", 4: "owner_closed" };
-      // F-027 FR-18: the orchestrator's choice, or an overrule, names a step as an option letter.
-      const step = e.action === "step_chosen" && typeof e.step === "number" ? e.step : stepOfChoice(chosen);
-      const action = type === "buildtesting" ? (step ? steps[step] : undefined) : chosen === "A" ? "to_developer" : chosen === "B" ? "to_test_engineer" : chosen === "C" ? "to_pull_request" : undefined;
+      // F-027 FR-18: the orchestrator's choice, or an overrule, names a step as an option letter; the step is known by its label.
+      const label = type !== "buildtesting" ? undefined
+        : e.action === "step_chosen" && typeof e.step === "number" ? r.steps?.[e.step - 1]
+        : itemChoices(r).find((x) => x.id === chosen)?.label;
+      if (label === SPEC_BACK && f.chainIntact) {
+        // F-015 FR-35: the spec can't be met as written, so the analyst revises it with the owner and it is signed off again.
+        await done("spec_rework", [
+          { type: "returned", return: { why: "owner_note", item: r.id, note: `The owner sent the spec back from ${r.id} (${r.title}): the build can't meet it as written. Ask the owner what to change, revise the spec, and keep what the build has already done where the spec still holds.` } },
+          { type: "build_rework", cycle: f.state.build.cycle ?? 0, respec: true, item: r.id },
+        ], INTERVIEW_STAGE);
+        launchAnalyst(p, f);
+        return;
+      }
+      const action = type === "buildtesting" ? (label ? TESTING_ACTIONS[label] : undefined) : chosen === "A" ? "to_developer" : chosen === "B" ? "to_test_engineer" : chosen === "C" ? "to_pull_request" : undefined;
       const { machine, refused } = buildMachine(f.state.build.actions);
       if (!action || refused || jobs.has(f) || !machine.act(action)) return done("record_only");
       await done("build_sent_on", [{ type: "build", action, item: r.id }], STAGE_OF[machine.state()]);
@@ -3511,6 +3521,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         if (!asks.has(askKey(p, r.id))) await p.inbox!.withdraw(r.id, "the run that asked has ended, so the command was denied.").catch((e) => log.warn(`${r.id}: couldn't withdraw: ${(e as Error).message}`));
         continue;
       }
+      if (r.effect?.type === "buildtesting" && r.steps && !r.steps.includes(SPEC_BACK)) await addSpecBack(p, r);
       if (await legacyBuildStop(p, r)) {
         await p.inbox!.recategorize(r.id, "Product").catch((e) => log.warn(`${r.id}: couldn't move it to Product (${(e as Error).message}).`));
         r.category = "Product";
@@ -3524,6 +3535,27 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const earlier = (await p.inbox!.records()).filter((x) => x.kind === "testing" && x.id !== r.id && x.id < r.id && (x.feature === fid || x.effect?.feature === fid));
     const last = earlier.sort((a, b) => a.id.localeCompare(b.id)).at(-1);
     return !!last && last.decided_by === "orchestrator" && !last.history.some((h) => h.by === "owner" && h.action === "overruled");
+  }
+
+  /**
+   * F-015 FR-35: a Testing item filed before it could send the spec back gets
+   * that step in a new revision, its body kept as it was filed.
+   */
+  async function addSpecBack(p: Project, r: InboxRecord): Promise<void> {
+    const shown = await p.inbox!.consoleShow(r.id).catch(() => null);
+    if (!shown) return;
+    const sections: Record<string, Array<{ engine: string }>> = {};
+    const text = shown.body.replace(/\n+Revision \d+\.\s*$/, "");
+    for (const m of text.matchAll(/^## (.+)\n\n([\s\S]*?)(?=\n\n## |$)/gm)) sections[m[1]!] = [{ engine: m[2]!.trim() }];
+    const steps = [...r.steps!.filter((x) => x !== STOP_THE_FEATURE), SPEC_BACK, ...(r.steps!.includes(STOP_THE_FEATURE) ? [STOP_THE_FEATURE] : [])];
+    await p.inbox!.revise(r.id, {
+      kind: "testing", title: r.title, priority: r.priority, blocking: r.blocking, created_by: r.created_by,
+      ...(r.feature ? { feature: r.feature } : {}), steps, ...(r.effect ? { effect: r.effect } : {}), sections,
+      ...(shown.private?.length ? { private: shown.private.map((x) => ({ name: x.name, text: x.text })) } : {}),
+    }).then(() => {
+      r.steps = steps;
+      log.info(`${r.id}: added the step "${SPEC_BACK}" (F-015 FR-35).`);
+    }, (e) => log.warn(`${r.id}: couldn't add the step to send the spec back (${(e as Error).message}).`));
   }
 
   /** F-027 FR-17: a build stop filed before build stops were Product items, and not one of the stops that stay Security. */
@@ -3613,7 +3645,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     });
     const digest = folderDigest(root);
     // F-027 FR-18: a Testing item's steps are its options; stopping the feature stays the owner's.
-    const steps = r.kind === "testing" ? itemChoices(r).filter((x) => !/^Stop the feature/.test(x.label)) : undefined;
+    // Sending the spec back changes requirements, which is the owner's (CLAUDE.md rule 2, F-015 FR-35).
+    const steps = r.kind === "testing" ? itemChoices(r).filter((x) => x.label !== STOP_THE_FEATURE && x.label !== SPEC_BACK) : undefined;
     const options = steps ? steps.map((o) => o.id) : (r.options ?? []).map((o) => o.id);
     const commit = ctx!.so.commit;
     const checkOpts = { options, ...(r.recommendation ? { recommendation: r.recommendation } : {}), precedents: matching, flagsRoute: source.effectType !== "ask" };
@@ -3895,6 +3928,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     await done("reverted", [{ type: "reverted", item: r.id, repo, pr: pr.number, branch, commit: sha }], undefined, before);
     notify(`Factory: ${f.id} revert ready`, `A pull request reverting ${f.id} waits for you in ${repo}.`);
   }
+
+  /** F-015 FR-7: what each Testing item step does, by its label, so items filed with fewer steps still map. */
+  const TESTING_ACTIONS: Record<string, BuildAction> = {
+    "Run the tests again": "retest", "Send the failures to the developer": "to_developer", "Send the failures to the test engineer": "to_test_engineer", [STOP_THE_FEATURE]: "owner_closed",
+  };
 
   /** F-015 FR-21 (a): a stopped build step can go to either build role instead, with the owner's note. */
   const SEND_TO_ROLE = [
@@ -5574,7 +5612,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     } else {
       id = await p.inbox!.file({
         kind: "testing", title: `${f.id}: tests need you`, priority: "high", blocking: true, created_by: "engine", feature: f.id,
-        steps: ["Run the tests again", "Send the failures to the developer", "Send the failures to the test engineer", "Stop the feature"],
+        steps: [...TESTING_STEPS],
         effect: { type: "buildtesting", feature: f.id },
         sections: {
           Expected: [{ engine: "Every test passes in a complete run (testing-strategy.md)." }],

@@ -1013,6 +1013,46 @@ describe("F-027: items filed before a change in who decides", () => {
   }, 150_000);
 });
 
+describe("F-015 FR-35: a Testing item can send the spec back to the analyst", () => {
+  it("adds the step to an item filed before it, and choosing it returns the feature to the interview", async () => {
+    const { w, d, gh, id } = await signedOff((yaml) => yaml.replace("    url: https://github.com/example-org/acme-web\n", "    url: https://github.com/example-org/acme-web\n    maturity: rapid-prototype\n"));
+    const feature = id.value;
+    const blocked = async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      await sc.next();
+      yield { type: "result", subtype: "success", session_id: `dev-${n}`, num_turns: 2 } as SdkMessage;
+    };
+    const first = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {}, developer: blocked, tester: async function* () {} });
+    const one = await boot(w, onPc(d, first.sdk), { issues: () => gh });
+    await until("the stop", () => one.e.feature("acme", feature)?.state.build.actions.includes("failed") ?? false, 30_000);
+    const stop = () => items(w).find((i) => i.record.effect?.type === "buildstop")!;
+    await pollUntil(w, "the stop item's issue", () => stop()?.record.issue !== undefined);
+    await one.e.stop();
+
+    // A Testing item as an engine before FR-35 filed it: four steps, no way to send the spec back.
+    const wt = path.join(w.config, ".factory");
+    const rec = JSON.parse(fs.readFileSync(path.join(wt, "inbox", `${stop().id}.json`), "utf8"));
+    delete rec.issue;
+    const { options: _o, recommendation: _r, category: _c, ...plain } = rec;
+    const oldSteps = ["Run the tests again", "Send the failures to the developer", "Send the failures to the test engineer", "Stop the feature"];
+    fs.writeFileSync(path.join(wt, "inbox", "T-0001.json"), JSON.stringify({ ...plain, id: "T-0001", kind: "testing", title: `${feature}: tests need you`, steps: oldSteps, effect: { type: "buildtesting", feature } }, null, 2) + "\n");
+    fs.writeFileSync(path.join(wt, "inbox", "T-0001.rev1.md"), "<!-- factory-item: T-0001 rev 1 -->\n\n## Expected\n\nEvery test passes.\n\n## Actual\n\n19 failed.\n\n## Logs\n\nrun-1.log\n\n## Root cause\n\nNot classified.\n\n## Recovery attempts\n\nNone.\n\n## Recommended next step\n\nLook.\n\nRevision 1.");
+    git(wt, "add", "-A");
+    git(wt, "commit", "-qm", "a Testing item filed before FR-35");
+
+    const second = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {}, developer: blocked, tester: async function* () {} });
+    const two = await boot(w, onPc(d, second.sdk), { issues: () => gh });
+    const t = () => items(w).find((i) => i.id === "T-0001")!;
+    await pollUntil(w, "the step added", () => t().record.steps.includes("Send the spec back to the requirements analyst") && t().record.issue !== undefined, 30);
+    expect(t().record.steps).toEqual([...oldSteps.slice(0, 3), "Send the spec back to the requirements analyst", "Stop the feature"]);
+    const body = git(wt, "show", `factory/state:inbox/T-0001.rev${t().record.revisions.at(-1).rev}.md`);
+    expect(body).toContain("19 failed.");
+    await act(w, gh, t().record.issue, "step:4", false);
+    await until("the interview again", () => stageOf(two.e, feature) === "requirements_interview", 30_000);
+    const back = two.e.feature("acme", feature)!.state.returns.at(-1);
+    expect(back).toMatchObject({ why: "owner_note", item: "T-0001" });
+  }, 150_000);
+});
+
 describe("F-027 with F-015 FR-21: the orchestrator keeps a feature stopped", () => {
   it("files What next for the owner at once, so the feature isn't parked for good", async () => {
     const { w, d, gh, id } = await signedOff((yaml) => yaml

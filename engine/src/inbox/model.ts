@@ -74,8 +74,16 @@ export interface ItemInput {
  */
 export function itemChoices(r: Pick<ItemInput, "options" | "steps">): Array<{ id: string; label: string }> {
   if (r.options) return r.options;
-  return (r.steps ?? []).slice(0, 4).map((label, i) => ({ id: "ABCD"[i]!, label }));
+  // A decision holds four options at most; with more steps, stopping the feature is left to the owner's own answer.
+  const steps = r.steps ?? [];
+  const kept = steps.length > 4 ? steps.filter((x) => x !== STOP_THE_FEATURE) : steps;
+  return kept.slice(0, 4).map((label, i) => ({ id: "ABCD"[i]!, label }));
 }
+
+/** F-015 FR-7, FR-35: a stage 6 Testing item's steps, in order; the engine maps an answer by its label. */
+export const STOP_THE_FEATURE = "Stop the feature";
+export const SPEC_BACK = "Send the spec back to the requirements analyst";
+export const TESTING_STEPS = ["Run the tests again", "Send the failures to the developer", "Send the failures to the test engineer", SPEC_BACK, STOP_THE_FEATURE] as const;
 
 /** The step a choice on a Testing item stands for, numbered from 1; undefined when it is none. */
 export function stepOfChoice(option: string | undefined): number | undefined {
