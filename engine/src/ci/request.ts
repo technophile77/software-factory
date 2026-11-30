@@ -1,4 +1,5 @@
 import { z } from "zod";
+import catalog from "./catalog.json";
 
 /**
  * F-026 FR-1, FR-2, FR-3 (H-0282, H-0283): a CI job request, as the test
@@ -28,8 +29,24 @@ const runtime = z.discriminatedUnion("language", [
   z.strictObject({ language: z.literal("node"), version: z.string().regex(/^\d{2}(\.\d{1,2}){0,2}$/) }),
 ]);
 
+/** F-026 FR-13: service containers by catalog name only; everything else about them is fixed in the catalog. */
+export const SERVICES = Object.keys(catalog.services).filter((k) => k !== "description");
+const services = z.array(z.string().refine((x) => SERVICES.includes(x), `must be one of ${SERVICES.join(", ")}`)).max(2)
+  .refine((xs) => new Set(xs).size === xs.length, "may not name a service twice").default([]);
+
+/** F-026 FR-14, SR-14: a name that changes how code loads or where packages come from is refused. */
+export function reservedEnv(name: string): boolean {
+  return catalog.reserved_env.names.includes(name) || catalog.reserved_env.prefixes.some((p) => name.startsWith(p));
+}
+const env = z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/, "must be upper case letters, digits and _"), safe(500))
+  .refine((e) => Object.keys(e).length <= 20, "may set at most 20 variables")
+  .refine((e) => !Object.keys(e).some(reservedEnv), "may not set a reserved name (PATH, NODE_OPTIONS, GITHUB_*, FACTORY_* and the others the catalog lists)")
+  .default({});
+
 const testCommand = z.strictObject({
   runtime,
+  services,
+  env,
   /** Install steps, each an argument list, run in order before `run`. */
   setup: z.array(argv).max(5).default([]),
   run: argv,
@@ -42,6 +59,8 @@ const coverage = testCommand.extend({
   /** The Cobertura XML report `run` writes (coverage.py `coverage xml`, Jest/Vitest `cobertura`). */
   report: repoPath,
   min_percent: z.number().min(0).max(100),
+  /** F-026 FR-15: line (the report's line-rate) or branch (its branch-rate). */
+  measure: z.enum(["line", "branch"]).default("line"),
 });
 
 const gitleaks = z.strictObject({ timeout_minutes: z.number().int().min(1).max(60).default(15) });

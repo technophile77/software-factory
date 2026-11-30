@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-11-27 ("how is the test engineer
   supposed to add test to CI today?"; "Spec it"; "f5 should use the new
   ability to propose CI jobs")
-- **Spec version:** 3
+- **Spec version:** 4
 - **Depends on:** F-011 (one inbox, hygiene items and their auto-merge),
   F-015 (build to PR: SR-2 token, SR-3 CI files denied, FR-28 configuration
   changes table, FR-29 CI-only tests, FR-31 required checks), F-020 (JSON
@@ -83,6 +83,9 @@ write a workflow file, and nothing lands without the owner's approval.
 | FR-10 | Reject or Request changes goes back to the test engineer with the owner's note as data; the test engineer may change or withdraw the request. Withdrawing leaves the tests that needed it as `not_run` with the reason, and the Testing item the run already files applies. |
 | FR-11 | A configuration changes table row (F-015 FR-28) may name a CI job (`CI job <repo>/<job>`); such a row becomes `Applied` when the hygiene item for that job has merged. This lets a spec such as mesbot F-005 list its CI jobs and have the gate check them. |
 | FR-12 | Every push, PR and merge made for a CI job item is logged as F-015 SR-2 requires (action, repo, ref, PR, head SHA, time, item id), without the token. |
+| FR-13 | **Service containers (owner, 2026-11-30 14:59Z, decision card "Extend the CI templates first").** `test-command` and `coverage` take optional `services`: up to 2 names from the catalog's `services` list (v4: `mysql-8`). The catalog fixes each service's image (pinned by digest), port, health check and environment, and the connection variables the job's steps get (for `mysql-8`: `FACTORY_MYSQL_HOST=127.0.0.1`, `FACTORY_MYSQL_PORT=3306`, `FACTORY_MYSQL_USER`, `FACTORY_MYSQL_PASSWORD`, `FACTORY_MYSQL_DATABASE`); the request names a service and nothing else about it. The job waits for the health check before its first step. |
+| FR-14 | **Test environment variables.** `test-command` and `coverage` take optional `env`: up to 20 names matching `^[A-Z][A-Z0-9_]{0,63}$`, each with a value checked like any other param (at most 500 characters, no `${{`, no control character). A name the catalog lists as reserved is refused: `PATH`, `HOME`, `SHELL`, `BASH_ENV`, `ENV`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `NODE_OPTIONS`, `PYTHONPATH`, `PYTHONSTARTUP`, `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL`, `NPM_CONFIG_REGISTRY`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and every name starting `GITHUB_`, `ACTIONS_`, `RUNNER_` or `FACTORY_`. Values go into the job's `env`, rendered as YAML strings by code. |
+| FR-15 | **Branch coverage.** `coverage` takes optional `measure`: `line` (default, as before) or `branch`; `branch` gates on the Cobertura report's `branch-rate`, and the item names which is measured. |
 
 ## 4. Acceptance criteria
 
@@ -100,6 +103,9 @@ write a workflow file, and nothing lands without the owner's approval.
 | AC-10 | Given a rejected item with a note, then the test engineer's next session gets the note as data and can withdraw the request. | FR-10 |
 | AC-11 | Given a spec with a `CI job mesbot/contract` row in its configuration changes table, when that job's item merges, then the row reads `Applied` and the readiness check passes for it. | FR-11 |
 | AC-12 | Given an agent report from any role other than the test engineer with `ci_jobs`, then the report is refused (F-020 SR-7). | FR-1 |
+| AC-13 | Given a `test-command` request with `services: ["mysql-8"]`, then the rendered job has a `services` entry with the catalog's image by digest, port, health check and environment, its steps get the five `FACTORY_MYSQL_*` variables, and actionlint and zizmor pass; given an unknown service name, then the request is refused. | FR-13 |
+| AC-14 | Given `env` with `MESBOT_TEST_MYSQL_HOST: "127.0.0.1"`, then the job's `env` holds it as a string; given `PATH`, `GITHUB_TOKEN`, `FACTORY_X`, a value with `${{` or a new line, or 21 names, then the request is refused with the reason. | FR-14 |
+| AC-15 | Given a `coverage` request with `measure: branch` and `min_percent: 65`, then the job fails when the report's `branch-rate` is below 0.65 and passes at or above it; without `measure`, it gates on `line-rate` as before. | FR-15 |
 
 ## 5. Constraints
 
@@ -174,6 +180,8 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | SR-10 | A job covers a `ci_only` test when the test id is in the request's `covers`; code joins the lists for FR-9. | Security and Testability Review #6 | Approved (owner, decision card, 2026-11-28 01:12Z) |
 | SR-11 | A factory CI job renders every template with fixture params and runs pinned actionlint and zizmor on the output (H-0291). | Security and Testability Review #7 | Approved (owner, decision card, 2026-11-28 01:12Z) |
 | SR-12 | The hygiene item names scheduled jobs and their timeouts; `remove` is offered when the requesting feature is cancelled. | Security and Testability Review #8 | Approved (owner, decision card, 2026-11-28 01:12Z) |
+| SR-13 | A service image is pinned by digest in the catalog and changes only through a hygiene item (H-0307), like the actions and tools (SR-1, S4.3). Its fixed credentials are throwaway values that live only in the job's own container on the runner, are named in the catalog as test-only, and are never a repository or organization secret. | Analyst | Approved |
+| SR-14 | An `env` name can't change how the shell, the runtime or the package manager loads code or where it fetches from (FR-14's reserved list), and a value is flagged like a command argument (SR-6), so a URL or index flag in a value makes the item recommend Reject. | Analyst | Approved |
 
 ## 10. Interface requirements
 
@@ -199,6 +207,8 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | H-0289 | `docs/interface-contracts.md`, `plugins/software-factory/skills/onboard-repo/` | CI change token: store name, check, onboarding step |
 | H-0290 | `docs/features/F-015-engine-build-to-pr.md` | FR-28 rows may name a CI job (FR-11); stage 9 waits on open CI job items (FR-9) |
 | H-0291 | `.github/workflows/` (factory repo) | CI job that renders every template and runs actionlint and zizmor on it (SR-11) |
+| H-0307 | `engine/src/ci/catalog.json` | Catalog version 2: a `services` list with `mysql-8` (`mysql:8.4.11@sha256:0f51e63e537a1f176423fa03ef559aabe6fa4372a53160a44bc7e75da7d15364`, port 3306, `mysqladmin ping` health check, throwaway `MYSQL_*` values, the five `FACTORY_MYSQL_*` variables), the reserved `env` names (FR-14), and risk text for services and env (FR-13 to FR-15) |
+| H-0308 | `docs/interface-contracts.md`, `docs/schemas/agent-report-1.test-engineer.schema.json` | CI job request params: `services`, `env` (FR-13, FR-14) and `measure` (FR-15) |
 
 ## 11. Readiness gate
 - [x] Clear objective
@@ -214,6 +224,7 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | 1 | 2026-11-27 | First draft | — |
 | 2 | 2026-11-28 | OQ-1 to OQ-4 answered (separate CI token, templates only, owner marks jobs required, test engineer only); Security and Testability Review folded in as SR-5 to SR-12; H-0291 added | Owner (approved as drafted on a decision card, 2026-11-28 01:12Z) |
 | 3 | 2026-11-28 | Build changes: token name `ci-token/<project>/<owner>`; one catalog file `engine/src/ci/catalog.json` holds pins, tools, flags and risks, with params schemas in code; the request schema lives in the test engineer's report schema and H-0283 is the CI change record instead; runner `ubuntu-24.04`; refused requests reach the owner as a Notice; SR-3 checks a 30-day expiry; SR-9 probes the Actions settings; edge cases say what the build does | Owner (approved as drafted on a decision card, 2026-11-28 07:07Z) |
+| 4 | 2026-11-30 | FR-13 to FR-15, AC-13 to AC-15, SR-13, SR-14, H-0307, H-0308: service containers (`mysql-8`), test env vars and branch coverage, so a project's database-backed tests and branch-coverage gate can run as factory CI jobs. Found in mesbot F-005 | Owner (approved as drafted on a decision card, 2026-11-30 15:00Z) |
 
 ## 13. Open questions for the owner
 

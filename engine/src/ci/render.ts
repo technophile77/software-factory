@@ -73,9 +73,10 @@ function commandSteps(p: Params<"test-command">): Step[] {
 const COVERAGE_CHECK = [
   "import os, sys, xml.etree.ElementTree as ET",
   "root = ET.parse(os.environ['REPORT']).getroot()",
-  "rate = float(root.get('line-rate', '0')) * 100",
+  "kind = os.environ.get('MEASURE', 'line')",
+  "rate = float(root.get(kind + '-rate', '0')) * 100",
   "need = float(os.environ['MIN_PERCENT'])",
-  "print(f'Line coverage {rate:.2f}% (minimum {need:g}%)')",
+  "print(f'{kind.capitalize()} coverage {rate:.2f}% (minimum {need:g}%)')",
   "sys.exit(0 if rate >= need else 1)",
 ].join("\n");
 
@@ -86,7 +87,7 @@ function steps(r: Extract<CiJobRequest, { action: "add" | "update" }>): Step[] {
     case "coverage":
       return [
         ...commandSteps(r.params),
-        { name: "Check coverage", run: `python3 -c "$CHECK"`, env: { CHECK: COVERAGE_CHECK, REPORT: r.params.report, MIN_PERCENT: String(r.params.min_percent) } },
+        { name: "Check coverage", run: `python3 -c "$CHECK"`, env: { CHECK: COVERAGE_CHECK, REPORT: r.params.report, MIN_PERCENT: String(r.params.min_percent), MEASURE: r.params.measure } },
       ];
     case "gitleaks": {
       const t = catalog.tools.gitleaks;
@@ -127,6 +128,29 @@ function steps(r: Extract<CiJobRequest, { action: "add" | "update" }>): Step[] {
   }
 }
 
+type ServiceSpec = { image: string; port: number; env: Record<string, string>; health: string; job_env: Record<string, string> };
+
+/**
+ * F-026 FR-13, FR-14: the job's service containers, all from the catalog, and
+ * its env: the services' connection values, then the request's own names,
+ * which can't clash since FACTORY_* is reserved. GitHub starts the services
+ * and waits for their health checks before the first step.
+ */
+function jobServices(r: Extract<CiJobRequest, { action: "add" | "update" }>): Record<string, unknown> {
+  if (r.template !== "test-command" && r.template !== "coverage") return {};
+  const named = r.params.services.map((n) => [n, (catalog.services as unknown as Record<string, ServiceSpec>)[n]!] as const);
+  const env = { ...Object.assign({}, ...named.map(([, s]) => s.job_env)), ...r.params.env } as Record<string, string>;
+  return {
+    ...(named.length ? {
+      services: Object.fromEntries(named.map(([n, s]) => [n.replace(/[^a-z0-9]/g, ""), {
+        image: s.image, env: s.env, ports: [`${s.port}:${s.port}`],
+        options: `--health-cmd ${shellQuote(s.health)} --health-interval 5s --health-timeout 5s --health-retries 30`,
+      }])),
+    } : {}),
+    ...(Object.keys(env).length ? { env } : {}),
+  };
+}
+
 const scheduled = (r: Extract<CiJobRequest, { action: "add" | "update" }>): boolean =>
   (r.template === "test-command" || r.template === "coverage" || r.template === "osv-scanner") && r.params.schedule;
 
@@ -143,6 +167,7 @@ export function renderWorkflow(r: Extract<CiJobRequest, { action: "add" | "updat
     name,
     "runs-on": catalog.runner,
     "timeout-minutes": r.params.timeout_minutes,
+    ...jobServices(r),
     ...(r.template === "semgrep" ? { container: { image: catalog.tools.semgrep.image } } : {}),
     steps: steps(r),
   };
@@ -166,6 +191,7 @@ export function scheduleOf(r: CiJobRequest): { scheduled: boolean; timeout: numb
 /** Each command argument list a request runs, for the item and the flag check (SR-6). */
 export function commandsOf(r: CiJobRequest): string[][] {
   if (r.action === "remove") return [];
-  if (r.template === "test-command" || r.template === "coverage") return [...r.params.setup, r.params.run];
+  // SR-14: env values are flagged like arguments, so a URL or index flag there recommends Reject too.
+  if (r.template === "test-command" || r.template === "coverage") return [...r.params.setup, r.params.run, ...(Object.keys(r.params.env).length ? [Object.values(r.params.env)] : [])];
   return [];
 }
