@@ -107,6 +107,13 @@ describe("F-021 console answers in the inbox store", () => {
     expect((await w.inbox.read(id))!.history.find((h) => h.by === "owner")).toMatchObject({ action: "chosen", option: "B", note: "Skip the flock tests off Linux." });
   });
 
+  it("F-015 FR-21, FR-35: a Testing item's step keeps the owner's note, which goes to the role the step names", async () => {
+    const { options: _o, recommendation: _r, category: _c, ...plain } = decision();
+    const { id } = await filed(w, { ...plain, kind: "testing", title: "F-005: tests need you", steps: ["Run the tests again", "Send the failures to the developer", "Send the failures to the test engineer", "Stop the feature"] } as ItemInput);
+    await w.inbox.consoleAnswer({ id, rev: 1, action: "step:3", note: "  Write .coveragerc at the repo root.  ", session: 7, signedIn: false });
+    expect((await w.inbox.read(id))!.history.find((h) => h.by === "owner")).toMatchObject({ action: "step_chosen", step: 3, note: "Write .coveragerc at the repo root." });
+  });
+
   it("AC-3, FR-6, SR-2: a Security choice needs the engine's code, once, within 15 minutes", async () => {
     const { id } = await filed(w, decision({ category: "Security" }));
     const c1 = await w.inbox.consoleAnswer({ id, rev: 1, action: "choose:A", session: 1, signedIn: false });

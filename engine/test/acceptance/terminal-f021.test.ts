@@ -191,6 +191,19 @@ describe.runIf(IS_UNIX)("F-021 factory-engine inbox", () => {
     expect(answers()).toEqual([expect.objectContaining({ action: "choose:D", note: "Skip the flock tests off Linux." })]);
   });
 
+  test("F-015 FR-21, FR-35 (owner, 2026-11-30): a Testing item's steps that send work to a role ask for an optional note too", async () => {
+    items = [DECISION({ actions: [{ action: "step:1", label: "Step 1: Run the tests again" }, { action: "step:3", label: "Step 3: Send the failures to the test engineer" }, { action: "step:4", label: "Step 4: Send the spec back to the requirements analyst" }] })];
+    const { s } = await inbox(["2", "Write .coveragerc at the repo root.", ""], "D-0007");
+    expect(s.out).toContain("Add a note for the test engineer (press Enter for none):");
+    expect(answers()).toEqual([expect.objectContaining({ action: "step:3", note: "Write .coveragerc at the repo root." })]);
+    items[0]!.answered = undefined;
+    const back = await inbox(["3", "", ""], "D-0007");
+    expect(back.s.out).toContain("Add a note for the requirements analyst (press Enter for none):");
+    items[0]!.answered = undefined;
+    const rerun = await inbox(["1", ""], "D-0007");
+    expect(rerun.s.out).not.toContain("Add a note");
+  });
+
   test("AC-13, SR-3: without a terminal, or with a bad item id or extra argument, the command exits 2 and sends nothing", async () => {
     const bundle = await buildEngine();
     const piped = spawnSync(process.execPath, [bundle, "inbox", "D-0007", "--project", repo], { input: "1\n", encoding: "utf8", env: ENV });
