@@ -973,8 +973,15 @@ describe("F-027: items filed before a change in who decides", () => {
       ...rec, id: askId, title: `${feature}: the developer asks to run gh`, category: "Security",
       effect: { type: "ask", feature, run: "R-gone", held: "owner", role: "software-developer", program: "gh" },
     }, null, 2) + "\n");
+    // And a Testing item filed while Testing items were the owner's (F-027 FR-18).
+    const { options: _o, recommendation: _r, category: _c, ...plain } = rec;
+    fs.writeFileSync(path.join(wt, "inbox", "T-0001.json"), JSON.stringify({
+      ...plain, id: "T-0001", kind: "testing", title: `${feature}: tests need you`,
+      steps: ["Run the tests again", "Send the failures to the developer", "Send the failures to the test engineer", "Stop the feature"],
+      effect: { type: "buildtesting", feature },
+    }, null, 2) + "\n");
     git(wt, "add", "-A");
-    git(wt, "commit", "-qm", "a stop filed before FR-17, and an ask");
+    git(wt, "commit", "-qm", "a stop filed before FR-17, an ask and a Testing item");
     expect(stop().record.category).toBe("Security");
     const yaml = path.join(w.config, "factory-project.yaml");
     fs.writeFileSync(yaml, fs.readFileSync(yaml, "utf8").replace(/(\n    mode: \w+\n)/, "$1  delegate_decisions_up_to: rapid-prototype\n"));
@@ -998,7 +1005,8 @@ describe("F-027: items filed before a change in who decides", () => {
     await boot(w, onPc(d, second.sdk), { issues: () => gh });
     await pollUntil(w, "the orchestrator's choice", () => stop().record.decided_by === "orchestrator", 30);
     expect(stop().record).toMatchObject({ category: "Product", decided_by: "orchestrator" });
-    expect(second.count.orchestrator).toBe(1);
+    await pollUntil(w, "the Testing item decided", () => items(w).find((i) => i.id === "T-0001")?.record.decided_by === "orchestrator", 30);
+    expect(second.count.orchestrator).toBe(2);
     const ask = items(w).find((i) => i.id === askId)!;
     expect(ask.record.status).not.toBe("open");
     expect(ask.record.history.some((h: { by: string }) => h.by === "owner")).toBe(false);
