@@ -7,6 +7,7 @@ import { remaining } from "../agent/reviewer";
 import { FULL_SHELL_ROLES, HostGate, RefusalMonitor, SessionCaps, SessionOutcome, WallTimer, TOOL_SILENCE_MS, runSession, sessionOptions, startsOutside } from "../agent/session";
 import type { RunUsed } from "../state/record";
 import type { WorktreeCommitResult } from "../agent/worktree-commit";
+import catalog from "../ci/catalog.json";
 
 export type BuildRole = "software-developer" | "test-engineer";
 
@@ -257,8 +258,14 @@ export const OUTCOME_RULE = "Your outcome is about the work you can do here. Whe
 
 const CI_ONLY_HOW = "A test that can't run on this PC, for example one that needs Linux, may skip here only with a reason: list it in your report's `ci_only` (a test id, or a whole Python test file, with the reason). The engine keeps your last list until a report lists CI-only tests again, so when you list any, list them all. The pull request's required CI runs it, and the PR isn't ready until it passes there. Don't list a test that can run here. Tests pending on CI are no reason to report partial: when the rest is done, your outcome is complete.";
 
+/** What each catalog service gives a job, from the catalog so the agent sees the reviewed values. */
+const SERVICES_HOW = Object.entries(catalog.services)
+  .filter(([, v]) => typeof v === "object")
+  .map(([name, v]) => `\`${name}\` starts ${(v as { image: string }).image.split("@")[0]} on the runner and sets ${Object.entries((v as { job_env: Record<string, string> }).job_env).map(([k, x]) => `${k}=${x}`).join(", ")}`)
+  .join("; ");
+
 /** F-026 FR-1, OQ-2 A: how the test engineer asks for a CI job; it never writes a workflow file. */
-export const CI_JOBS_HOW = "When a test or check must run in the code repo's CI and no CI job runs it yet (for example a `ci_only` test, a coverage minimum or a secret or code scan the spec asks for), ask for the job in your report's `ci_jobs`: `repo`, `job` (lower case, digits and dashes), `action` (`add`, `update` or `remove`), `template` (`test-command`, `coverage`, `gitleaks`, `semgrep` or `osv-scanner`), its `params`, `covers` (the test ids and AC ids it runs) and a short `reason`. `test-command` and `coverage` take `runtime` ({language: python or node, version}), `setup` (install commands, each an argument list), `run` (the test command as an argument list), optional `schedule` and `timeout_minutes`; `coverage` also takes `report` (the Cobertura XML path) and `min_percent`. `semgrep` takes `configs`; `osv-scanner` takes `lockfiles`. The engine writes the workflow from a reviewed template and the owner approves it; you can't write `.github/` and must not try. Arguments may not hold `${{` or new lines.";
+export const CI_JOBS_HOW = `When a test or check must run in the code repo's CI and no CI job runs it yet (for example a \`ci_only\` test, a coverage minimum or a secret or code scan the spec asks for), ask for the job in your report's \`ci_jobs\`: \`repo\`, \`job\` (lower case, digits and dashes), \`action\` (\`add\`, \`update\` or \`remove\`), \`template\` (\`test-command\`, \`coverage\`, \`gitleaks\`, \`semgrep\` or \`osv-scanner\`), its \`params\`, \`covers\` (the test ids and AC ids it runs) and a short \`reason\`. \`test-command\` and \`coverage\` take \`runtime\` ({language: python or node, version}), \`setup\` (install commands, each an argument list), \`run\` (the test command as an argument list), optional \`schedule\` (true or false, never a string: true also runs it weekly on main) and \`timeout_minutes\` (a number), optional \`services\` (a list of service names; the job has no database without one: ${SERVICES_HOW}) and optional \`env\` (an object of NAME: value strings for the job; when your tests read their own names for a service, set them here to the values above rather than mapping them in the command; names starting GITHUB_, ACTIONS_, RUNNER_ or FACTORY_ and loader or proxy names such as PATH or PYTHONPATH are refused); \`coverage\` also takes \`report\` (the Cobertura XML path), \`min_percent\` and optional \`measure\` (\`line\`, the default, or \`branch\`). \`semgrep\` takes \`configs\`; \`osv-scanner\` takes \`lockfiles\`. The engine writes the workflow from a reviewed template and the owner approves it; you can't write \`.github/\` and must not try. Arguments may not hold \`\${{\` or new lines.`;
 
 /**
  * The first turn of a developer or test engineer run: engine text only, with
