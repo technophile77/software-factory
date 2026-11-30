@@ -534,7 +534,7 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
 });
 
 describe("a developer that reports blocked", () => {
-  it("keeps the agent's own summary and body in its report and the stop item's private detail", async () => {
+  it("owner, 2026-11-30 (FR-33): goes on to the tests, keeping the agent's own summary and body in its report", async () => {
     const { w, d, gh, id } = await signedOff();
     const feature = id.value;
     const dev = async function* (sc: Script): AsyncGenerator<SdkMessage> {
@@ -550,11 +550,22 @@ describe("a developer that reports blocked", () => {
     };
     const s = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {}, developer: dev, tester: async function* () {} });
     const { e } = await boot(w, onPc(d, s.sdk), { issues: () => gh });
-    await until("the stop", () => e.feature("acme", feature)?.state.build.actions.includes("failed") ?? false, 30_000);
-    const rep = JSON.parse(git(w.config, "show", `factory/state:runs/${feature}/build_and_test_prep/software-developer-1.json`));
-    expect(rep.summary).toMatch(/stopped: it reported blocked\. The agent's summary: Blocked: the spec leaves the runtime/);
+    const path1 = `factory/state:runs/${feature}/build_and_test_prep/software-developer-1.json`;
+    await until("the developer's report", () => {
+      try {
+        git(w.config, "show", path1);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 30_000);
+    // The tester here returns no report, so the build stops there, at the test engineer, not at the developer.
+    await until("the next step", () => e.feature("acme", feature)?.state.build.actions.includes("failed") ?? false, 30_000);
+    const rep = JSON.parse(git(w.config, "show", path1));
+    expect(rep.outcome).toBe("partial");
+    expect(rep.summary).toMatch(/^The agent reported blocked; the build went on to the tests\. Blocked: the spec leaves the runtime/);
     expect(rep.body).toMatchObject({ not_done: ["everything: no runtime decision"] });
-    await until("the stop item", () => items(w).some((i) => String(i.record.title).includes("developer for") && String(i.record.title).includes("stopped")));
+    expect(items(w).some((i) => String(i.record.title).includes("developer for") && String(i.record.title).includes("stopped"))).toBe(false);
   }, 90_000);
 });
 
@@ -578,6 +589,11 @@ describe("F-015 FR-21: no answer leaves a build at a dead end", () => {
       if (n > 1 && wt) {
         fs.mkdirSync(path.join(wt, "src"), { recursive: true });
         fs.writeFileSync(path.join(wt, "src", "export.js"), "export const toCsv = (rows) => rows.join('\\n');\n");
+      }
+      // A session with no report stops the step (a valid partial or blocked report no longer does, FR-33).
+      if (n === 1) {
+        yield { type: "result", subtype: "success", session_id: "dev-1", num_turns: 2 } as SdkMessage;
+        return;
       }
       yield {
         type: "result", subtype: "success", session_id: `dev-${n}`, num_turns: 2,
