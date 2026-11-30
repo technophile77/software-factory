@@ -3,7 +3,7 @@
 - **Id:** F-010
 - **Status:** Reopened for the v33 refresh (owner, 2026-11-30, decision card: "Refresh the full spec"). v32 was Approved (readiness gate passed 2026-11-12) but never built. v33 is a draft: it waits on OQ-9 to OQ-11, a Security and Testability Review of the changes, and the owner's sign-off.
 - **Requested by / date:** Alex, 2026-11-12
-- **Spec version:** 33 (draft)
+- **Spec version:** 34 (draft)
 
 ## v33 refresh: what changed since v32
 v32 was approved on 2026-11-12 and parked behind engine increments 3 and 4.
@@ -27,7 +27,7 @@ elsewhere (marked *follow-on*) or a new question for the owner (marked
 | R-8 | The inbox is GitHub issues in the config repo (F-011); F-012 is superseded. FR-19's "phone issues" are F-011 inbox issues; the test is unchanged. | FR-19, AC-27 | follow-on |
 | R-9 | The engine already starts a feature from an issue and ends its PR with `Closes #<n>` (F-015 FR-26). The fix lane reuses that path. | FR-8 | follow-on |
 | R-10 | The engine's GitHub writes use the project's fine-grained owner token (one per project, or one per GitHub owner when its repos span owners; F-015 SR-2, FR-19), not a separate factory token. It gains Issues write. | H-0313 (replaces H-0114), SR-16 | follow-on |
-| R-11 | Engine auto-merge (F-015 FR-18, `settings.auto_merge_up_to`) and Claude merging at Rapid prototype (ADR 0030) came after v32's "the owner merges". | §1, OQ-9 | **OQ** |
+| R-11 | (Decided as OQ-9 (c).) Engine auto-merge (F-015 FR-18, `settings.auto_merge_up_to`) and Claude merging at Rapid prototype (ADR 0030) came after v32's "the owner merges". | §1, OQ-9 | **OQ** |
 | R-12 | Until Beta, code an agent runs can read any credential in the owner's store (ADR 0026 risk 1, restated in ADR 0037). v32's OQ-8 (b) puts Administration write on the token every fix lane's agents could then read, and ADR 0037 kept Administration off even the CI token. | OQ-10 (reopens OQ-8) | **OQ** |
 | R-13 | The orchestrator decides delegable decisions filed after a spec's sign-off (F-027, ADR 0038). Triage items need rows in the delegation table, and a fix spec has no owner sign-off (OQ-2). | OQ-11, H-0314 | **OQ** |
 | R-14 | Containers are dropped until Beta (ADR 0026), and every AGENT.md carries `isolation: worktree` (owner, 2026-11-14). The triager gets a read-only worktree at `main` instead of "no worktree"; it still has no write tool. | §9 until-Beta table (AC-5) | follow-on |
@@ -56,8 +56,10 @@ The owner's existing rules still hold:
   out whether the use case is supported and to validate the bug. The factory
   never answers on an issue: no explanations, workarounds, opinions or
   promises (owner, 2026-11-12, thread).
-- Who merges a fix PR is OQ-9 (v33). v32 said only the owner merges; engine
-  auto-merge (F-015 FR-18) came later.
+- Who merges a fix PR (OQ-9, owner, 2026-11-30): a fix for an issue opened
+  by the owner or a repo collaborator follows `settings.auto_merge_up_to`
+  like any feature PR; a fix for anyone else's issue is never auto-merged,
+  and the owner merges it.
 
 ## 2. Expected behavior
 1. For each repo of an enabled project where the manifest turns issue triage
@@ -185,7 +187,7 @@ applies again at Beta.
 | FR-17 | The question slot (OQ-7) holds up to three questions from the triage record. Each is one sentence ending in "?", plain text, at most 200 characters, and carries a purpose the engine checks against a fixed list: `use_case` (what the reporter is trying to do, to tell whether it is supported), `inputs` (the exact inputs supplied), `expected_output` (what they expected and where that is stated), `actual_output` (what happened, with any error), or `environment` (version, OS, setup). Questions only ask; the triager may not explain, suggest a workaround, give an opinion, promise anything, or answer a question the reporter asked. The engine drops a question, and posts the reply without it, if it has no valid purpose, does not end in "?", has more than one sentence, or holds a link or anything shaped like a domain, an @-mention, a `#` issue reference, an email address, Markdown or HTML, code formatting, or a line break. If every question and every list item is dropped, nothing is posted and the issue goes to the owner as a Product item. Each drop is logged. |
 | FR-15 | On a `needs_info` issue, the issue author's first new comment is snapshotted and the issue triaged again, as in section 2 step 10. Comments by anyone else, and the factory's own, are not read. |
 | FR-16 | Templates and label names ship in the master repo; a project may override them in its config repo (agents.override pattern), and a fresh factory pull never overwrites an override. |
-| FR-20 | Who merges a fix PR follows OQ-9. |
+| FR-20 | A fix PR follows `settings.auto_merge_up_to` (F-015 FR-18) only when the issue's author was the owner or a collaborator on the repo (`author_association` `OWNER`, `MEMBER` or `COLLABORATOR` in the snapshot). For any other author the engine never auto-merges the fix PR and no auto-merge session starts; the owner merges it (OQ-9). |
 | FR-21 | Who decides each triage and fix-lane item follows OQ-11 and the delegation table rows in H-0314; F-027's code floor still sends every Security item to the owner. |
 | FR-13 | Each issue's folder holds the snapshot, its hash, the triage record, the route, and links to inbox items, the feature and the PR. |
 
@@ -204,6 +206,7 @@ applies again at Beta.
 | AC-8 | Given a `bug` record, then the test engineer's session inputs contain the record and not the snapshot. | FR-7 |
 | AC-9 | Given a reproduction test that passes on `main`, then no fix lane starts and a "Couldn't reproduce" Product item exists. | FR-7 |
 | AC-10 | Given a confirmed bug, then the project's next feature id, a branch and a fix spec exist, and the run reaches stage 9 with a PR whose description ends with `Closes #<n>`, with no owner action before the PR. | FR-8 |
+| AC-30 | Given `settings.auto_merge_up_to: rapid-prototype` and a repo at that level, when a fix PR passes every FR-18 check, then it is auto-merged if the issue's snapshot shows `OWNER`, `MEMBER` or `COLLABORATOR`, and otherwise it stays open for the owner with no auto-merge session. | FR-20 |
 | AC-28 | Given a project whose lease another factory holds, then this factory makes no issue read-for-write, comment or label call for it. | FR-12 |
 | AC-29 | Given a reproduction test the test engineer marks `ci_only`, then the bug is not confirmed and a "couldn't reproduce" Product item says it needs CI. | FR-7 |
 | AC-23 | Given a fix, then the test engineer's report shows the reproduction test failing on the base commit and passing on the final commit with the same inputs and expected output, and the regression suite passing on the final commit; the test is in the PR diff. | FR-18 |
@@ -581,7 +584,7 @@ floor whatever the table says.
 
 ## 11. Readiness gate
 v33: reopened. Checks 1 to 5 carry over from v32 with the changes above;
-check 6 waits on OQ-9 to OQ-11, the review of the v33 changes, and H-0309
+check 6 waits on OQ-10 and OQ-11 (OQ-9 decided), the review of the v33 changes, and H-0309
 to H-0314.
 
 - [x] Clear objective
@@ -591,7 +594,7 @@ to H-0314.
 - [x] Assumptions explicit (A-1, A-2 approved)
 - [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-8 and
   the Security and Testability Review decisions (owner, 2026-11-12); v33:
-  OQ-9 to OQ-11, the v33 review, and H-0309 to H-0314 still open
+  OQ-10, OQ-11, the v33 review, and H-0309 to H-0314 still open
 
 ## 12. Change log
 | Version | Date | Change | Approved by |
@@ -629,6 +632,7 @@ to H-0314.
 | 31 | 2026-11-13 | FR-19, AC-27: skip F-012 phone issues (config repo, `github-actions[bot]`, label `factory-inbox`); the label alone never skips (SR-26) | Owner, 2026-11-13 (decision card) |
 | 32 | 2026-11-14 | Reopened for ADR 0026 (no containers until Beta): until-Beta wording for FR-4, AC-5, SR-2, SR-25 and A-2 in section 9; a stranger's reproduction test needs the owner's card before it runs | Owner, 2026-11-14 (decision cards) |
 | 33 | 2026-11-30 | Refresh for today's engine (R-1 to R-15): records in the config repo, lease, manifest v1.14, `run_tests`, terminal interview, F-011 inbox, source issue, owner token; H-0110 to H-0114 withdrawn and redrafted as H-0309 to H-0313, H-0314 added; OQ-9 to OQ-11 added; status back to draft | — (draft; owner chose the refresh, 2026-11-30, decision card) |
+| 34 | 2026-11-30 | OQ-9 decided (c): fix PRs follow the auto-merge setting only for issues from the owner or collaborators; FR-20 and AC-30 | Owner, 2026-11-30 (decision card) |
 
 ## 13. Open questions
 | Id | Question | Category | Status |
@@ -641,6 +645,6 @@ to H-0314.
 | OQ-6 | What about issues already open when triage is turned on? (a) Ignore them; only new issues. (b) Triage the backlog too, inside the daily cap. (c) Ask once when triage is turned on. Recommended: (c). **Decided: (b).** | Product | Decided (owner, 2026-11-12, decision card) |
 | OQ-7 | How specific can "need more information" be? (a) Only items from the fixed list in section 10. (b) The fixed list plus one short question written by the factory, plain text, at most 200 characters, with no links, @-mentions or code. Recommended: (a). The text in (b) would come from a session that read the issue, so a crafted issue could make the factory's account post words chosen by its author. **Decided: (b)**, with the filter in FR-17. | Security | Decided (owner, 2026-11-12, decision card) |
 | OQ-8 | **Reopened in v33 as OQ-10.** How does the factory make a public vulnerability report private? (a) The engine transfers the issue to a private "security intake" repo of the same owner, named in the manifest (needs only `issues: write` there), then files a Security item; the owner opens a private security advisory and adds the reporter to it. (b) The factory token also gets admin and advisory rights, and the engine opens the draft advisory itself, adds the reporter, then transfers the issue. (c) The owner does it all by hand from a Security item; the issue stays public until then. Recommended: (a). GitHub lets only admins or security managers open advisories, and admin rights for the factory would break least privilege (S8). **Decided: (b).** The engine opens a draft private security advisory with the report, adds the reporter as a collaborator, then transfers the issue to a private repo of the same owner named in the manifest. Residual risk, stated to the owner: the factory token holds admin on every repo it covers, so a leak or a bug in the engine could change repo settings, branch rules or collaborators; the engine's fixed call list (SR-17) is the only limit on what it does with that right. | Security | Decided (owner, 2026-11-12, decision card) |
-| OQ-9 | Who merges a fix PR (v33, R-11)? v32 said only the owner. Since then the engine can merge a feature PR by itself up to the maturity level in `settings.auto_merge_up_to` (F-015 FR-18), after code checks that tests and every check are green. (a) A fix PR is never auto-merged; the owner merges it, as v32 said. (b) A fix PR follows `settings.auto_merge_up_to` like any feature PR. (c) It follows the setting when the issue came from the owner or a repo collaborator; a fix for anyone else's issue waits for the owner. Recommended: (c). An outsider chose what the fix is about, and the owner's merge is the one human look at code an outsider steered; issues from the owner's own side get the speed the setting already allows. | Product | Open |
+| OQ-9 | **Decided: (c)** (owner, 2026-11-30, decision card). Who merges a fix PR (v33, R-11)? v32 said only the owner. Since then the engine can merge a feature PR by itself up to the maturity level in `settings.auto_merge_up_to` (F-015 FR-18), after code checks that tests and every check are green. (a) A fix PR is never auto-merged; the owner merges it, as v32 said. (b) A fix PR follows `settings.auto_merge_up_to` like any feature PR. (c) It follows the setting when the issue came from the owner or a repo collaborator; a fix for anyone else's issue waits for the owner. Recommended: (c). An outsider chose what the fix is about, and the owner's merge is the one human look at code an outsider steered; issues from the owner's own side get the speed the setting already allows. | Product | Decided (owner, 2026-11-30, decision card) |
 | OQ-10 | Reopens OQ-8 (v33, R-12): how does the factory make a public vulnerability report private? OQ-8 (b) gives the token Administration write on every repo it covers. Since then: until Beta, code any agent runs can read the owner's credentials (ADR 0026 risk 1), so every fix lane's developer and test engineer could reach that admin right; and ADR 0037 kept Administration off even the CI token so nothing the factory holds can change branch protection. (a) The engine transfers the issue at once to a private security intake repo of the same owner, listed in the project's repos (`issues.security_intake`, H-0309), with Issues write only, then files a high-priority Security item; the owner opens the private advisory and adds the reporter from there. (b) Keep OQ-8 (b): the token gets Administration and Repository security advisories write, and the engine opens the advisory, adds the reporter and transfers the issue. (c) The owner does it all by hand from a Security item; the issue stays public until then. Recommended: (a). The report leaves public view within one check interval, as in (b), and no token gains admin. The cost: the owner opens the advisory by hand. | Security | Open |
 | OQ-11 | Who decides triage and fix-lane items now that the orchestrator decides delegable decisions filed after a spec's sign-off (v33, R-13; F-027, ADR 0038)? A fix spec has no owner sign-off; OQ-2 lets its cited evidence stand in for one. (a) Triage routing items (feature request, couldn't reproduce, still unclear, the daily digest) and the stranger's-test card go to the owner; once a fix spec exists, its stage items follow the delegation table as a signed-off feature's do, with the owner reviewing afterwards (H-0314). (b) Everything from triage and the fix lane goes to the owner. (c) The triage routing items are delegable too. Recommended: (a). It matches "without my input up to the pull request" for fixes, while new requirements (feature requests) and anything outsider-driven that runs code stay the owner's. Security items stay the owner's under every option (F-027 FR-2). | Architecture | Open |
