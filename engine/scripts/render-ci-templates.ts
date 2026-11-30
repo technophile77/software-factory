@@ -19,6 +19,8 @@ export const FIXTURES: unknown[] = [
   { repo: "r", job: "fuzz", action: "add", template: "test-command", params: { runtime: python, run: ["python", "-m", "pytest", "tests/fuzz", "-k", "it's quoted"], schedule: true, timeout_minutes: 90 }, reason: "fixture" },
   { repo: "r", job: "unit-node", action: "add", template: "test-command", params: { runtime: node, setup: [["npm", "ci"]], run: ["npm", "test"] }, reason: "fixture" },
   { repo: "r", job: "coverage", action: "add", template: "coverage", params: { runtime: python, run: ["python", "-m", "pytest", "--cov=pkg", "--cov-report=xml"], report: "coverage.xml", min_percent: 80 }, reason: "fixture" },
+  { repo: "r", job: "integration", action: "add", template: "test-command", params: { runtime: python, services: ["mysql-8"], env: { APP_TEST_DB_HOST: "127.0.0.1" }, run: ["python", "-m", "pytest", "-m", "integration"] }, reason: "fixture" },
+  { repo: "r", job: "coverage-branch", action: "add", template: "coverage", params: { runtime: python, services: ["mysql-8"], run: ["python", "-m", "pytest", "--cov=pkg", "--cov-branch", "--cov-report=xml"], report: "coverage.xml", min_percent: 65, measure: "branch" }, reason: "fixture" },
   { repo: "r", job: "secrets", action: "add", template: "gitleaks", params: {}, reason: "fixture" },
   { repo: "r", job: "sast", action: "add", template: "semgrep", params: { configs: ["p/default", "rules/extra.yml"] }, reason: "fixture" },
   { repo: "r", job: "deps", action: "add", template: "osv-scanner", params: {}, reason: "fixture" },

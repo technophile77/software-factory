@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-11-27 ("how is the test engineer
   supposed to add test to CI today?"; "Spec it"; "f5 should use the new
   ability to propose CI jobs")
-- **Spec version:** 4 (draft)
+- **Spec version:** 4
 - **Depends on:** F-011 (one inbox, hygiene items and their auto-merge),
   F-015 (build to PR: SR-2 token, SR-3 CI files denied, FR-28 configuration
   changes table, FR-29 CI-only tests, FR-31 required checks), F-020 (JSON
@@ -180,8 +180,8 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | SR-10 | A job covers a `ci_only` test when the test id is in the request's `covers`; code joins the lists for FR-9. | Security and Testability Review #6 | Approved (owner, decision card, 2026-11-28 01:12Z) |
 | SR-11 | A factory CI job renders every template with fixture params and runs pinned actionlint and zizmor on the output (H-0291). | Security and Testability Review #7 | Approved (owner, decision card, 2026-11-28 01:12Z) |
 | SR-12 | The hygiene item names scheduled jobs and their timeouts; `remove` is offered when the requesting feature is cancelled. | Security and Testability Review #8 | Approved (owner, decision card, 2026-11-28 01:12Z) |
-| SR-13 | A service image is pinned by digest in the catalog and changes only through a hygiene item (H-0307), like the actions and tools (SR-1, S4.3). Its fixed credentials are throwaway values that live only in the job's own container on the runner, are named in the catalog as test-only, and are never a repository or organization secret. | Analyst | Proposed |
-| SR-14 | An `env` name can't change how the shell, the runtime or the package manager loads code or where it fetches from (FR-14's reserved list), and a value is flagged like a command argument (SR-6), so a URL or index flag in a value makes the item recommend Reject. | Analyst | Proposed |
+| SR-13 | A service image is pinned by digest in the catalog and changes only through a hygiene item (H-0307), like the actions and tools (SR-1, S4.3). Its fixed credentials are throwaway values that live only in the job's own container on the runner, are named in the catalog as test-only, and are never a repository or organization secret. | Analyst | Approved |
+| SR-14 | An `env` name can't change how the shell, the runtime or the package manager loads code or where it fetches from (FR-14's reserved list), and a value is flagged like a command argument (SR-6), so a URL or index flag in a value makes the item recommend Reject. | Analyst | Approved |
 
 ## 10. Interface requirements
 
@@ -224,7 +224,7 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | 1 | 2026-11-27 | First draft | — |
 | 2 | 2026-11-28 | OQ-1 to OQ-4 answered (separate CI token, templates only, owner marks jobs required, test engineer only); Security and Testability Review folded in as SR-5 to SR-12; H-0291 added | Owner (approved as drafted on a decision card, 2026-11-28 01:12Z) |
 | 3 | 2026-11-28 | Build changes: token name `ci-token/<project>/<owner>`; one catalog file `engine/src/ci/catalog.json` holds pins, tools, flags and risks, with params schemas in code; the request schema lives in the test engineer's report schema and H-0283 is the CI change record instead; runner `ubuntu-24.04`; refused requests reach the owner as a Notice; SR-3 checks a 30-day expiry; SR-9 probes the Actions settings; edge cases say what the build does | Owner (approved as drafted on a decision card, 2026-11-28 07:07Z) |
-| 4 | 2026-11-30 | FR-13 to FR-15, AC-13 to AC-15, SR-13, SR-14, H-0307, H-0308: service containers (`mysql-8`), test env vars and branch coverage, so a project's database-backed tests and branch-coverage gate can run as factory CI jobs. Found in mesbot F-005 | Draft: waits on the owner |
+| 4 | 2026-11-30 | FR-13 to FR-15, AC-13 to AC-15, SR-13, SR-14, H-0307, H-0308: service containers (`mysql-8`), test env vars and branch coverage, so a project's database-backed tests and branch-coverage gate can run as factory CI jobs. Found in mesbot F-005 | Owner (approved as drafted on a decision card, 2026-11-30 15:00Z) |
 
 ## 13. Open questions for the owner
 

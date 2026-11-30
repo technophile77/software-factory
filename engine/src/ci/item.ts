@@ -54,6 +54,15 @@ export function ciJobsItem(o: { feature: string; repo: string; jobs: readonly Pl
   const risks: Part[] = [
     { engine: catalog.risks.common },
     ...[...new Set(o.jobs.flatMap((j) => (j.request.action === "remove" ? [] : [j.request.template])))].map((t) => ({ engine: `${t}: ${catalog.risks[t]}` })),
+    ...o.jobs.flatMap((j): Part[] => {
+      if (j.request.action === "remove" || (j.request.template !== "test-command" && j.request.template !== "coverage")) return [];
+      const p = j.request.params as { services: string[]; env: Record<string, string>; measure?: string };
+      return [
+        ...(p.services.length ? [{ engine: `\`${j.request.job}\` uses ${p.services.map((x) => `\`${x}\``).join(", ")}. ${catalog.risks.services}` }] : []),
+        ...(Object.keys(p.env).length ? [{ engine: `\`${j.request.job}\` sets ${Object.keys(p.env).map((x) => `\`${x}\``).join(", ")}. ${catalog.risks.env}` }] : []),
+        ...(p.measure === "branch" ? [{ engine: `\`${j.request.job}\`: ${catalog.risks.branch}` }] : []),
+      ];
+    }),
     ...o.jobs.filter((j) => j.scheduled).map((j) => ({ engine: `\`${j.request.job}\` runs on a weekly schedule, up to ${j.timeout} minutes a run. ${catalog.risks.schedule}` })),
     ...flagged.map((j) => ({ engine: `\`${j.request.job}\`'s commands name a network tool, an address or a package index the catalog flags: ${j.flags.map((x) => `\`${x.replace(/`/g, "'")}\``).join(", ")}. On a private repo such a command could send the code out.` })),
   ];

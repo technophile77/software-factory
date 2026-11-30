@@ -10,7 +10,7 @@ import { changeRecord, ciChange, ciJobsItem, filesDiff } from "../src/ci/item";
 import { type MainView, blobSha, commandFlags, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
 import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, daysLeft, landCiChange } from "../src/ci/push";
 import { parseRequest } from "../src/ci/request";
-import { checkName, readHeader, renderWorkflow, shellQuote, workflowPath } from "../src/ci/render";
+import { checkName, commandsOf, readHeader, renderWorkflow, shellQuote, workflowPath } from "../src/ci/render";
 import { CI_JOBS_HOW, buildTurn } from "../src/build/worker";
 import { configChangesCheck, failedConfigChecks, specCiJobs } from "../src/readiness/checks";
 import { modelReport } from "../src/schemas/agent-report";
@@ -34,7 +34,7 @@ describe("F-026 requests and templates (FR-1 to FR-3)", () => {
   it("AC-1: a valid request renders factory-<job>.yml with the engine's header and the job's check name", () => {
     const out = rendered(contract);
     expect(out.path).toBe(".github/workflows/factory-contract.yml");
-    expect(readHeader(out.content)).toEqual({ template: "test-command", catalog: 1, job: "contract" });
+    expect(readHeader(out.content)).toEqual({ template: "test-command", catalog: 2, job: "contract" });
     const doc = YAML.parse(out.content) as { jobs: Record<string, { name: string; steps: Array<{ run?: string }> }> };
     expect(doc.jobs["factory-contract"]!.name).toBe(checkName("contract"));
     expect(doc.jobs["factory-contract"]!.steps.map((s) => s.run).filter(Boolean)).toEqual(["pip install -r requirements-dev.txt", "python -m pytest -m contract"]);
@@ -47,6 +47,37 @@ describe("F-026 requests and templates (FR-1 to FR-3)", () => {
     expect(!bad.ok && bad.error).toMatch(/params for test-command: run/);
     expect(parseRequest({ ...contract, action: "remove" })).toMatchObject({ ok: false, error: "a remove request takes no template or params" });
     expect(parseRequest({ ...contract, params: { ...contract.params, extra: 1 } }).ok).toBe(false);
+  });
+
+  it("AC-13: a named service comes from the catalog, pinned by digest, with its health check and connection env", () => {
+    const out = rendered({ ...contract, job: "integration", params: { ...contract.params, services: ["mysql-8"], env: { MESBOT_TEST_MYSQL_HOST: "127.0.0.1" } } });
+    const job = (YAML.parse(out.content) as { jobs: Record<string, { services: Record<string, { image: string; ports: string[]; options: string; env: Record<string, string> }>; env: Record<string, string> }> }).jobs["factory-integration"]!;
+    expect(job.services.mysql8!.image).toMatch(/^mysql:8\.4\.\d+@sha256:[0-9a-f]{64}$/);
+    expect(job.services.mysql8!.ports).toEqual(["3306:3306"]);
+    expect(job.services.mysql8!.options).toMatch(/^--health-cmd 'mysqladmin ping/);
+    expect(job.env).toMatchObject({ FACTORY_MYSQL_HOST: "127.0.0.1", FACTORY_MYSQL_PORT: "3306", FACTORY_MYSQL_DATABASE: "factory_test", MESBOT_TEST_MYSQL_HOST: "127.0.0.1" });
+    expect(parseRequest({ ...contract, params: { ...contract.params, services: ["postgres-16"] } })).toMatchObject({ ok: false });
+    expect(parseRequest({ ...contract, params: { ...contract.params, services: ["mysql-8", "mysql-8"] } })).toMatchObject({ ok: false });
+  });
+
+  it("AC-14: env names that change how code loads, reserved prefixes, expressions, new lines and more than 20 names are refused", () => {
+    const withEnv = (env: Record<string, string>) => parseRequest({ ...contract, params: { ...contract.params, env } });
+    expect(withEnv({ MESBOT_TEST_MYSQL_HOST: "127.0.0.1" }).ok).toBe(true);
+    for (const name of ["PATH", "NODE_OPTIONS", "PIP_INDEX_URL", "GITHUB_TOKEN", "RUNNER_TEMP", "FACTORY_MYSQL_HOST", "lower"]) expect(withEnv({ [name]: "x" }).ok).toBe(false);
+    expect(withEnv({ A: "${{ secrets.X }}" }).ok).toBe(false);
+    expect(withEnv({ A: "a\nb" }).ok).toBe(false);
+    expect(withEnv(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`V${i}`, "1"]))).ok).toBe(false);
+    // SR-14: a value is flagged like an argument.
+    const q = parseRequest({ ...contract, params: { ...contract.params, env: { DB_URL: "mysql://example.invalid/db" } } });
+    expect(q.ok && q.request.action !== "remove" && commandFlags(commandsOf(q.request))).toEqual(["mysql://example.invalid/db"]);
+  });
+
+  it("AC-15: a branch coverage gate reads branch-rate; without measure it reads line-rate", () => {
+    const cov = { ...contract, job: "coverage", template: "coverage", params: { ...contract.params, report: "coverage.xml", min_percent: 65 } };
+    const check = (raw: unknown) => (YAML.parse(rendered(raw).content) as { jobs: Record<string, { steps: Array<{ name: string; env?: Record<string, string> }> }> }).jobs["factory-coverage"]!.steps.find((x) => x.name === "Check coverage")!.env!;
+    expect(check(cov)).toMatchObject({ MEASURE: "line", MIN_PERCENT: "65" });
+    expect(check({ ...cov, params: { ...cov.params, measure: "branch" } })).toMatchObject({ MEASURE: "branch" });
+    expect(check(cov).CHECK).toContain("kind + '-rate'");
   });
 
   it("AC-3: a path with .. or an absolute path is refused", () => {

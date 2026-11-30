@@ -1,7 +1,7 @@
 {
   "schema": "ci-catalog/1.0",
   "description": "F-026: the fixed parts of every CI job the engine renders. Change-controlled (H-0284): every pin and every flag rule here was reviewed; a change is a hygiene item. Actions are pinned to full commit SHAs, tools to a version and SHA-256 (S4.3).",
-  "version": 1,
+  "version": 2,
   "runner": "ubuntu-24.04",
   "actions": {
     "checkout": { "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "tag": "v4.4.0" },
@@ -24,6 +24,21 @@
       "image": "semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0"
     }
   },
+  "services": {
+    "description": "F-026 FR-13, SR-13 (H-0307): service containers a test or coverage job may name. The image is pinned by digest; the credentials are throwaway test values that live only in the job's own container and are never a repository secret.",
+    "mysql-8": {
+      "image": "mysql:8.4.11@sha256:0f51e63e537a1f176423fa03ef559aabe6fa4372a53160a44bc7e75da7d15364",
+      "port": 3306,
+      "env": { "MYSQL_ROOT_PASSWORD": "factory-test-root", "MYSQL_DATABASE": "factory_test", "MYSQL_USER": "factory", "MYSQL_PASSWORD": "factory-test" },
+      "health": "mysqladmin ping -h 127.0.0.1 -u factory -pfactory-test",
+      "job_env": { "FACTORY_MYSQL_HOST": "127.0.0.1", "FACTORY_MYSQL_PORT": "3306", "FACTORY_MYSQL_USER": "factory", "FACTORY_MYSQL_PASSWORD": "factory-test", "FACTORY_MYSQL_DATABASE": "factory_test" }
+    }
+  },
+  "reserved_env": {
+    "description": "F-026 FR-14, SR-14 (H-0307): env names a request may not set, since they change how the shell, the runtime or the package manager loads code or where it fetches from.",
+    "names": ["PATH", "HOME", "SHELL", "BASH_ENV", "ENV", "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS", "PYTHONPATH", "PYTHONSTARTUP", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "NPM_CONFIG_REGISTRY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"],
+    "prefixes": ["GITHUB_", "ACTIONS_", "RUNNER_", "FACTORY_"]
+  },
   "flags": {
     "description": "SR-6: a command argument that matches one of these makes the item recommend Reject. Matched case-insensitively against each argument, and against each word of an argument that holds spaces.",
     "programs": ["curl", "wget", "nc", "ncat", "netcat", "socat", "ssh", "scp", "sftp", "ftp", "telnet", "gh", "aws", "az", "gcloud", "gsutil"],
@@ -36,6 +51,9 @@
     "gitleaks": "Scans the repo's full git history for secrets with gitleaks; a finding fails the check and shows the file and line, with the secret redacted.",
     "semgrep": "Runs Semgrep Community Edition with the listed configs. Registry rules are fetched at run time and never copied into the repo; metrics are off.",
     "osv-scanner": "Scans the repo's lockfiles for known vulnerabilities with OSV-Scanner; any finding fails the check.",
+    "services": "Starts the named service containers on the runner, from images pinned by digest, with throwaway test credentials; nothing outside the job can reach them.",
+    "env": "Sets the listed environment variables for the job's commands; names that change how code loads or where packages come from are refused.",
+    "branch": "Gates on branch coverage (the report's branch-rate) instead of line coverage.",
     "schedule": "Also runs weekly on main, so it uses Actions minutes even when nothing changes (billed on private repos)."
   }
 }

@@ -229,7 +229,7 @@ The engine never reads its own comments as commands (F-011 SR-17).
 
 ---
 
-## Agent report — v1.9
+## Agent report — v1.10
 
 - Status: Approved (v1.1); v1.2 draft, awaiting owner approval (H-0041);
   v1.3 Security and Testability Review fields approved (H-0096, owner, decision card, 2026-11-12);
@@ -239,7 +239,8 @@ The engine never reads its own comments as commands (F-011 SR-17).
   (F-020 H-0242, owner, decision card, 2026-11-14); v1.7 CI-only tests
   (F-015 FR-29, H-0280) approved (owner, decision card, 2026-11-27);
   v1.8 CI job requests (F-026 FR-1, H-0282) approved (owner, decision card, 2026-11-28 07:07Z);
-  v1.9 the orchestrator's `decide` body (F-027 FR-4, H-0294) approved (owner, decision card, 2026-11-29 03:35Z)
+  v1.9 the orchestrator's `decide` body (F-027 FR-4, H-0294) approved (owner, decision card, 2026-11-29 03:35Z);
+  v1.10 CI job params `services`, `env`, `measure` (F-026 v4, H-0308) approved (owner, decision card, 2026-11-30 15:00Z)
 - Owner decision: follows ADR 0001; v1.1 adds optional fields (F-002 A-8);
   v1.2 adds the context-hygiene body and `proposed_items`, requested by the
   owner 2026-11-10 (PR #17)
@@ -323,6 +324,12 @@ other role's body has the field, so another role's report that sets it is
 refused (F-020 SR-7). The engine renders the workflow files from its
 templates and `engine/src/ci/catalog.json`; no request text reaches YAML
 except params that pass their schema. Additive.
+From F-026 v4 (H-0308) `test-command` and `coverage` also take `services`
+(up to 2 catalog service names, such as `mysql-8`) and `env` (up to 20
+names matching `^[A-Z][A-Z0-9_]{0,63}$`, none on the catalog's reserved
+list), and `coverage` takes `measure` (`line`, the default, or `branch`).
+The params stay open in the JSON Schema; the engine checks them in code.
+Additive.
 
 **Schemas (v1.6, F-020).** `docs/schemas/agent-report-1.schema.json` is
 the stored report; `agent-report-1.<role>.schema.json` is what each role's
