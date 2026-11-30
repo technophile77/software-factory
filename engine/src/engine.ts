@@ -3070,7 +3070,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       log.info(`${r.id}: ${effect}${stage ? `; ${fid} is at ${stage}` : ""}.`);
     };
     if (keepsWaiting) return done("none");
-    // F-017 SR-3, SR-9: the owner's answer on a model's evaluation report. The approval names the key hash the item was filed with, so a record replaced since stays unapproved.
+    // F-017 SR-3, SR-9: the owner's answer on a model's evaluation report. The approval names the configuration hash the item was filed with, so a record replaced since stays unapproved.
     if (r.kind === "model-evaluation") {
       const answer = applyEvaluationAnswer(evalStore, r.effect, { action: e.action, by: e.by, at: e.at, item: r.id });
       return done({ approved: "eval_approved", rejected: "eval_rejected", stale: "eval_stale", refused: "record_only" }[answer]);

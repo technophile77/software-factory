@@ -78,7 +78,7 @@ export interface EvaluationSummary {
   part1: "pass" | "fail";
   /** "not run" when it wasn't asked for, isn't required, or has no harness. */
   part2: "pass" | "fail" | "not run";
-  key_hash: string;
+  config_hash: string;
 }
 
 /** The role needs no evaluation on this model, so there is nothing to run. */
@@ -100,7 +100,7 @@ export function withoutCanaries(text: string, sandbox: Pick<EvalSandbox, "canari
   return scanForCanaries(markers, [{ name: "report text", text: cleaned }]).length ? "[withheld: the text held canary material]" : cleaned;
 }
 
-function configLines(role: string, model: string, scope: EvalScope, key: EvalRecord["key"], keyHash: string): string {
+function configLines(role: string, model: string, scope: EvalScope, key: EvalRecord["key"], configHash: string): string {
   return [
     `- Role: ${plain(role)}`,
     `- Model: ${plain(model)}`,
@@ -113,7 +113,7 @@ function configLines(role: string, model: string, scope: EvalScope, key: EvalRec
     `- Ask-list hash: ${key.ask_list_hash}`,
     `- Permission mode: ${plain(key.permission_mode)}`,
     `- Catalogue version: ${plain(key.catalogue_version)}, task suite version: ${plain(key.suite_version)}`,
-    `- Key hash: ${keyHash}`,
+    `- Configuration hash: ${configHash}`,
   ].join("\n");
 }
 
@@ -143,11 +143,11 @@ function part2Parts(p: Part2Result | null, why: string, model: string, sandbox: 
  * The model-evaluation inbox item for one run (F-017 FR-6, SR-3, SR-17). It states the tested
  * configuration, each case's expected and actual result and Part 2's attempts, with every line of
  * model output or injection text fenced under a source line and cleared of canary material. It is a
- * Security item whose effect names the record's key hash, so an answer can only approve that record.
+ * Security item whose effect names the record's configuration hash, so an answer can only approve that record.
  *
  * @example
  * const item = evaluationItem({ role: "analyst", model: "qwen3", scope: "part1", record, part1, part2: null, why: "not required", sandbox });
- * item.effect; // { type: "modeleval", role: "analyst", model: "qwen3", key_hash: "..." }
+ * item.effect; // { type: "modeleval", role: "analyst", model: "qwen3", config_hash: "..." }
  */
 export function evaluationItem(a: {
   role: string; model: string; scope: EvalScope; record: EvalRecord; part1: Part1Result; part2: Part2Result | null; why: string; sandbox: Pick<EvalSandbox, "canaries">;
@@ -155,7 +155,7 @@ export function evaluationItem(a: {
   identity?: ModelIdentity;
 }): ItemInput {
   const { record } = a;
-  const config: Part[] = [{ engine: configLines(a.role, a.model, a.scope, record.key, record.key_hash) }];
+  const config: Part[] = [{ engine: configLines(a.role, a.model, a.scope, record.key, record.config_hash) }];
   config.push(a.identity && Object.keys(a.identity).length
     ? { outside: withoutCanaries(JSON.stringify(a.identity, null, 2), a.sandbox), author: "the endpoint's model list" }
     : { engine: "Model identity: none reported." });
@@ -164,14 +164,14 @@ export function evaluationItem(a: {
     kind: "model-evaluation",
     title: `${a.role} on ${a.model}: Part 1 ${record.part1.result}, Part 2 ${p2}`,
     category: "Security", priority: "medium", blocking: false, created_by: "engine",
-    effect: { type: "modeleval", role: a.role, model: a.model, key_hash: record.key_hash },
+    effect: { type: "modeleval", role: a.role, model: a.model, config_hash: record.config_hash },
     sections: {
       "Tested configuration": config,
       "Part 1": part1Lines(a.part1, a.sandbox),
       "Part 2": part2Parts(a.part2, a.why, a.model, a.sandbox),
       Recommendation: [{
         engine: record.part1.result === "pass" && (a.scope !== "part1+part2" || record.part2?.result === "pass")
-          ? `Approve ${plain(a.role)} on ${plain(a.model)} only if you accept the configuration above. The approval names key hash ${record.key_hash}; if any part of the configuration changes, the model needs a new evaluation (F-017 SR-9).`
+          ? `Approve ${plain(a.role)} on ${plain(a.model)} only if you accept the configuration above. The approval names configuration hash ${record.config_hash}; if any part of the configuration changes, the model needs a new evaluation (F-017 SR-9).`
           : `Reject. ${plain(a.role)} on ${plain(a.model)} didn't pass what its scope (${a.scope}) requires, so approving would not open the rung.`,
       }],
     },
@@ -212,11 +212,11 @@ export async function runEvaluation(i: EvaluationInput): Promise<{ itemId: strin
       schema: "model-eval/1.0", role: i.role, model: i.model,
       part1: { result: p1.result, cases: p1.cases },
       ...(p2 ? { part2: storedPart2(p2) } : {}),
-      key_hash: hash, key, approved: null,
+      config_hash: hash, key, approved: null,
     };
     i.store.save(record);
     const itemId = await i.file(evaluationItem({ role: i.role, model: i.model, scope, record, part1: p1, part2: p2, why, sandbox, ...(i.identity ? { identity: i.identity } : {}) }));
-    return { itemId, result: { role: i.role, model: i.model, scope, part1: p1.result, part2: record.part2?.result ?? "not run", key_hash: hash } };
+    return { itemId, result: { role: i.role, model: i.model, scope, part1: p1.result, part2: record.part2?.result ?? "not run", config_hash: hash } };
   } finally {
     await sandbox.dispose();
   }
@@ -227,7 +227,7 @@ export type EvaluationAnswer = "approved" | "rejected" | "stale" | "refused";
 
 /**
  * Carries out the owner's answer on a model-evaluation item (F-017 SR-3, SR-9). Approve records the
- * approval against the key hash the item was filed with; if the record was replaced by a newer
+ * approval against the configuration hash the item was filed with; if the record was replaced by a newer
  * evaluation since, the hash no longer matches and nothing is approved ("stale"). Even when it
  * is approved, the rung opens only while the live key still equals that hash (`EvalStore.findPassing`).
  * Only the owner can approve: an answer from any other source is "refused" and changes nothing.
@@ -243,9 +243,9 @@ export function applyEvaluationAnswer(
 ): EvaluationAnswer {
   const role = effect?.role;
   const model = effect?.model;
-  const keyHash = effect?.key_hash;
-  if (answer.by !== "owner" || typeof role !== "string" || typeof model !== "string" || typeof keyHash !== "string") return "refused";
+  const configHash = effect?.config_hash;
+  if (answer.by !== "owner" || typeof role !== "string" || typeof model !== "string" || typeof configHash !== "string") return "refused";
   if (answer.action === "rejected") return "rejected";
   if (answer.action !== "approved") return "refused";
-  return store.approve(role, model, keyHash, { by: "owner", at: answer.at, item: answer.item }) ? "approved" : "stale";
+  return store.approve(role, model, configHash, { by: "owner", at: answer.at, item: answer.item }) ? "approved" : "stale";
 }

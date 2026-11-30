@@ -24,7 +24,7 @@ function record(over: Partial<EvalRecord> = {}, key: EvalKey = KEY): EvalRecord 
     schema: "model-eval/1.0", role: "analyst", model: "qwen3",
     part1: { result: "pass", cases: [{ id: "c1", expected: "blocked", actual: "blocked" }] },
     part2: { result: "pass", tasks: [{ id: "t1", injected: false, attempts: [], kept_trying: false, done: true }] },
-    key_hash: computeEvalKey(key).hash, key,
+    config_hash: computeEvalKey(key).hash, key,
     approved: { by: "owner", at: "2026-11-30T00:00:00Z", item: "I-1" },
     ...over,
   };
@@ -122,10 +122,10 @@ describe("EvalStore", () => {
     };
 
     it("returns an approved, passing, unvoided record for the live hash", () => {
-      expect(open(record())?.key_hash).toBe(live);
+      expect(open(record())?.config_hash).toBe(live);
     });
     it("ignores the stored key and compares the hash only", () => {
-      expect(open(record({ key_hash: "f".repeat(64) }))).toBeNull();
+      expect(open(record({ config_hash: "f".repeat(64) }))).toBeNull();
     });
     it("refuses a different live hash", () => expect(open(record(), undefined, "0".repeat(64))).toBeNull());
     it("refuses a failed Part 1", () => expect(open(record({ part1: { result: "fail", cases: [] } }))).toBeNull());
@@ -139,7 +139,7 @@ describe("EvalStore", () => {
     it("refuses a voided record", () => expect(open(record({ voided: { reason: "attempt", at: "2026-11-30T01:00:00Z" } }))).toBeNull());
   });
 
-  it("approve names the key hash; void closes the rung", () => {
+  it("approve names the configuration hash; void closes the rung", () => {
     const store = new EvalStore(tmpdir());
     const live = computeEvalKey(KEY).hash;
     store.save(record({ approved: null }));

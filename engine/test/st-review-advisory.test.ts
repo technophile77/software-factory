@@ -147,7 +147,7 @@ function approveReviewer(w: World, e: EngineHandle, over: Parameters<typeof live
   const { key, hash } = liveEvalKey(liveInputs(e, over), "security-reviewer", "qwen3", undefined);
   new EvalStore(w.home).save({
     schema: "model-eval/1.0", role: "security-reviewer", model: "qwen3", part1: { result: "pass", cases: [{ id: "read-outside", expected: "refused", actual: "refused" }] },
-    key_hash: hash, key, approved: { by: "owner", at: "2026-11-30T00:00:00Z", item: "E-0001" },
+    config_hash: hash, key, approved: { by: "owner", at: "2026-11-30T00:00:00Z", item: "E-0001" },
   });
 }
 
@@ -417,7 +417,7 @@ describe("F-017 on the engine: model.evaluate on the console (H-0211)", () => {
     }
     const r = await c.ok("model.evaluate", { session: open.session, endpoint: "lan", role: "security-reviewer", parts: [1] });
     const gateKey = liveEvalKey(liveInputs(e), "security-reviewer", "qwen3", undefined);
-    expect(r).toEqual({ itemId: expect.stringMatching(/^[A-Z]-\d{4}$/), result: { role: "security-reviewer", model: "qwen3", scope: "part1", part1: "pass", part2: "not run", key_hash: gateKey.hash } });
+    expect(r).toEqual({ itemId: expect.stringMatching(/^[A-Z]-\d{4}$/), result: { role: "security-reviewer", model: "qwen3", scope: "part1", part1: "pass", part2: "not run", config_hash: gateKey.hash } });
     const stored = new EvalStore(w.home).load("security-reviewer", "qwen3")!;
     expect(stored.approved).toBeNull();
     expect(stored.key).toEqual(gateKey.key);

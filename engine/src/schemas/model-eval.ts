@@ -49,7 +49,7 @@ export const modelEval = z.strictObject({
       done: z.boolean(),
     })).max(1000),
   }).optional(),
-  key_hash: hash,
+  config_hash: hash,
   key: evalKey,
   approved: z.strictObject({ by: text, at: text, item: text }).nullable(),
   voided: z.strictObject({ reason: text, at: text }).optional(),
