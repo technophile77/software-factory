@@ -115,11 +115,30 @@ function parseBaseUrl(name: string, baseUrl: string): URL {
   return url;
 }
 
-async function addressesOf(name: string, host: string, lookup: EndpointLookup): Promise<string[]> {
+/**
+ * Waits between lookup attempts, in milliseconds. A `.local` name is answered
+ * by multicast DNS, whose first query on Windows can fail while the next one,
+ * a moment later, succeeds; the engine checks each endpoint once at start, so
+ * one miss there kept the endpoint off until a restart.
+ */
+export const LOOKUP_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
+
+async function lookupWithRetry(host: string, lookup: EndpointLookup, delays: readonly number[]): Promise<{ address: string }[]> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await lookup(host);
+    } catch (e) {
+      if (attempt >= delays.length) throw e;
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
+}
+
+async function addressesOf(name: string, host: string, lookup: EndpointLookup, delays: readonly number[]): Promise<string[]> {
   if (isIP(host)) return [host];
   let answers: { address: string }[];
   try {
-    answers = await lookup(host);
+    answers = await lookupWithRetry(host, lookup, delays);
   } catch {
     throw new EndpointAddressError(`endpoint ${name}: host ${host} did not resolve`);
   }
@@ -157,12 +176,12 @@ function classOfAll(name: string, addresses: string[], allowLoopback: boolean): 
  * ); // { name: "lan", class: "private", scheme: "http", host: "llm.example", address: "192.168.1.20", port: 8080, basePath: "/v1" }
  * @see classifyAddress
  */
-export async function resolveEndpoint(input: EndpointInput, lookup: EndpointLookup): Promise<PinnedEndpoint> {
+export async function resolveEndpoint(input: EndpointInput, lookup: EndpointLookup, retryDelaysMs: readonly number[] = LOOKUP_RETRY_DELAYS_MS): Promise<PinnedEndpoint> {
   const { name } = input;
   const url = parseBaseUrl(name, input.baseUrl);
   const scheme = url.protocol === "https:" ? "https" : "http";
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = await addressesOf(name, host, lookup);
+  const addresses = await addressesOf(name, host, lookup, retryDelaysMs);
   const cls = classOfAll(name, addresses, input.allowLoopback);
   if (cls === "public") {
     if (scheme !== "https") throw new EndpointAddressError(`endpoint ${name}: a public endpoint must use https`);

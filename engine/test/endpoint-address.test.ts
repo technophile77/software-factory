@@ -64,6 +64,36 @@ describe("resolveEndpoint", () => {
   const refused = (input: EndpointInput, ...addrs: string[]) =>
     expect(resolveEndpoint(input, answers(...addrs))).rejects.toBeInstanceOf(EndpointAddressError);
 
+  it("tries a failed lookup again, so one missed multicast answer doesn't fail the endpoint", async () => {
+    let calls = 0;
+    const flaky = async () => {
+      if (++calls < 3) throw new Error("ENOTFOUND");
+      return [{ address: "192.168.1.20", family: 4 }];
+    };
+    expect(await resolveEndpoint(base, flaky, [0, 0])).toMatchObject({ address: "192.168.1.20" });
+    expect(calls).toBe(3);
+  });
+
+  it("gives up after the last retry and says the host did not resolve", async () => {
+    let calls = 0;
+    const dead = async (): Promise<{ address: string; family: number }[]> => {
+      calls++;
+      throw new Error("ENOTFOUND");
+    };
+    await expect(resolveEndpoint(base, dead, [0, 0])).rejects.toThrow(/did not resolve/);
+    expect(calls).toBe(3);
+    calls = 0;
+    await expect(resolveEndpoint(base, dead, [])).rejects.toThrow(/did not resolve/);
+    expect(calls).toBe(1);
+  });
+
+  it("doesn't retry a lookup that answered with no addresses", async () => {
+    let calls = 0;
+    const empty = async () => (calls++, []);
+    await expect(resolveEndpoint(base, empty, [0, 0])).rejects.toThrow(/no addresses/);
+    expect(calls).toBe(1);
+  });
+
   it("pins the first answer of a private name and splits the URL", async () => {
     const pinned = await resolveEndpoint(base, answers("192.168.1.20", "192.168.1.21"));
     expect(pinned).toEqual({ name: "ep", class: "private", scheme: "http", host: "llm.local", address: "192.168.1.20", port: 8080, basePath: "/v1" });
