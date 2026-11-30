@@ -3219,7 +3219,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         // The item's body goes with it, so the analyst sees what failed and why (owner, 2026-11-30 14:52Z).
         const filed = [(await p.inbox!.consoleShow(r.id).catch(() => null))?.body ?? "", await latestAgentReports(p, f.id)].filter(Boolean).join("\n\n");
         await done("spec_rework", [
-          { type: "returned", return: { why: "owner_note", item: r.id, note: `The owner sent the spec back from ${r.id} (${r.title}): the build can't meet it as written. Ask the owner what to change, revise the spec, and keep what the build has already done where the spec still holds.`, ...(filed ? { evidence: filed.slice(0, SPEC_BACK_EVIDENCE) } : {}) } },
+          { type: "returned", return: { why: "owner_note", item: r.id, note: `The owner sent the spec back from ${r.id} (${r.title}): the build can't meet it as written. Ask the owner what to change, revise the spec, and keep what the build has already done where the spec still holds.${typeof e.note === "string" && e.note.trim() ? ` The owner's note: ${e.note.trim().slice(0, 4000)}` : ""}`, ...(filed ? { evidence: filed.slice(0, SPEC_BACK_EVIDENCE) } : {}) } },
           { type: "build_rework", cycle: f.state.build.cycle ?? 0, respec: true, item: r.id },
         ], INTERVIEW_STAGE);
         launchAnalyst(p, f);
@@ -3228,7 +3228,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const action = type === "buildtesting" ? (label ? TESTING_ACTIONS[label] : undefined) : chosen === "A" ? "to_developer" : chosen === "B" ? "to_test_engineer" : chosen === "C" ? "to_pull_request" : undefined;
       const { machine, refused } = buildMachine(f.state.build.actions);
       if (!action || refused || jobs.has(f) || !machine.act(action)) return done("record_only");
-      await done("build_sent_on", [{ type: "build", action, item: r.id }], STAGE_OF[machine.state()]);
+      // F-015 FR-21: the owner's note on a step that sends the failures to a role is that role's instructions.
+      const said = (action === "to_developer" || action === "to_test_engineer") && typeof e.note === "string" && e.note.trim() ? { note: e.note.trim().slice(0, 4000) } : {};
+      await done("build_sent_on", [{ type: "build", action, item: r.id, ...said }], STAGE_OF[machine.state()]);
       startBuild(p, f);
       return;
     }
