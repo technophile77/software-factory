@@ -3,7 +3,7 @@
 - **Id:** F-010
 - **Status:** Reopened for the v33 refresh (owner, 2026-11-30, decision card: "Refresh the full spec"). v32 was Approved (readiness gate passed 2026-11-12) but never built. v33 is a draft: it waits on OQ-9 to OQ-11, a Security and Testability Review of the changes, and the owner's sign-off.
 - **Requested by / date:** Alex, 2026-11-12
-- **Spec version:** 37 (draft)
+- **Spec version:** 38 (draft)
 
 ## v33 refresh: what changed since v32
 v32 was approved on 2026-11-12 and parked behind engine increments 3 and 4.
@@ -186,7 +186,7 @@ applies again at Beta.
 | FR-14 | Template slots take only validated, typed values (issue number, PR link, items from the fixed list, the question). The engine rejects a reply whose rendered text differs from its template outside the slots. |
 | FR-17 | The question slot (OQ-7) holds up to three questions from the triage record. Each is one sentence ending in "?", plain text, at most 200 characters, and carries a purpose the engine checks against a fixed list: `use_case` (what the reporter is trying to do, to tell whether it is supported), `inputs` (the exact inputs supplied), `expected_output` (what they expected and where that is stated), `actual_output` (what happened, with any error), or `environment` (version, OS, setup). Questions only ask; the triager may not explain, suggest a workaround, give an opinion, promise anything, or answer a question the reporter asked. The engine drops a question, and posts the reply without it, if it has no valid purpose, does not end in "?", has more than one sentence, or holds a link or anything shaped like a domain, an @-mention, a `#` issue reference, an email address, Markdown or HTML, code formatting, or a line break. If every question and every list item is dropped, nothing is posted and the issue goes to the owner as a Product item. Each drop is logged. |
 | FR-15 | On a `needs_info` issue, the issue author's first new comment is snapshotted and the issue triaged again, as in section 2 step 10. Comments by anyone else, and the factory's own, are not read. |
-| FR-16 | Templates and label names ship in the master repo; a project may override them in its config repo (agents.override pattern), and a fresh factory pull never overwrites an override. |
+| FR-16 | Every reply opens with the fixed line "Automated reply from this project's issue triage.", which no override can change (OQ-12). Templates and label names ship in the master repo; a project may override them in its config repo (agents.override pattern), and a fresh factory pull never overwrites an override. |
 | FR-20 | A fix PR follows `settings.auto_merge_up_to` (F-015 FR-18) only when the issue's author was the owner or a collaborator on the repo (`author_association` `OWNER`, `MEMBER` or `COLLABORATOR` in the snapshot). For any other author the engine never auto-merges the fix PR and no auto-merge session starts; the owner merges it (OQ-9). |
 | FR-21 | Triage routing items (feature request, couldn't reproduce, still unclear, the daily digest) and the stranger's-test card go to the owner; once a fix spec exists, its items follow the delegation table as a signed-off feature's do, and the owner reviews afterwards (OQ-11 (a), H-0314); F-027's code floor still sends every Security item to the owner. |
 | FR-13 | Each issue's folder holds the snapshot, its hash, the triage record, the route, and links to inbox items, the feature and the PR. |
@@ -381,6 +381,7 @@ repos:
     issues:                     # v1.14, optional; absent means triage off
       enabled: false            # FR-1; onboarding writes false
       backlog: true             # OQ-6: triage issues already open when turned on
+      questions: false          # OQ-12, SR-15: reporter questions start off
       security_intake: <repo name in this manifest>   # OQ-10 (a): private repo of the same GitHub owner that vulnerability reports move to; required when enabled is true
 ```
 
@@ -562,6 +563,12 @@ ADR number 0040. A new ADR, granting the S9.2 exemption:
   questions-only rule).
 
 ### Reply templates (draft, part of H-0313)
+Every reply opens with the fixed line "Automated reply from this project's
+issue triage." (OQ-12). It is engine text, not part of the template, so no
+override can remove or change it (FR-16, SR-27). The question slot is off
+for a repo until the owner turns it on (`repos[].issues.questions: true`,
+SR-15's switch; default false).
+
 - **Bug confirmed:** "Thanks for the report. We've reproduced this bug and a
   fix is underway. The pull request will link here when it's ready."
 - **Need more information:** "Thanks for the report. To check whether this
@@ -594,7 +601,7 @@ floor whatever the table says.
 
 ## 11. Readiness gate
 v33: reopened. Checks 1 to 5 carry over from v32 with the changes above;
-check 6 waits on OQ-12, SR-31 to SR-36 (from the v33 review,
+check 6 waits on SR-31 to SR-36 (from the v33 review,
 `F-010-security-testability-review-v33.md`) and H-0309 to H-0314.
 
 - [x] Clear objective
@@ -604,7 +611,7 @@ check 6 waits on OQ-12, SR-31 to SR-36 (from the v33 review,
 - [x] Assumptions explicit (A-1, A-2 approved)
 - [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-8 and
   the Security and Testability Review decisions (owner, 2026-11-12); v33:
-  OQ-12, SR-31 to SR-36, and H-0309 to H-0314 still open
+  SR-31 to SR-36, and H-0309 to H-0314 still open
 
 ## 12. Change log
 | Version | Date | Change | Approved by |
@@ -646,6 +653,7 @@ check 6 waits on OQ-12, SR-31 to SR-36 (from the v33 review,
 | 35 | 2026-11-30 | OQ-10 decided (a): vulnerability reports move to a private security intake repo, the owner opens the advisory; the token gets Issues write only, no admin or advisory rights (SR-1, H-0309, H-0313) | Owner, 2026-11-30 (decision card) |
 | 36 | 2026-11-30 | OQ-11 decided (a): triage items and the stranger's-test card go to the owner; fix-lane items after the fix spec follow the delegation table; FR-21, AC-31 | Owner, 2026-11-30 (decision card) |
 | 37 | 2026-11-30 | Security and Testability Review of v33 to v36 (`F-010-security-testability-review-v33.md`): 0 Critical, 2 High, 3 Medium, 2 Low, 1 Info; SR-31 to SR-36 proposed; OQ-12 added | — |
+| 38 | 2026-11-30 | OQ-12 decided (a): replies stay, each opens with a fixed "Automated reply" line no override can change; reporter questions start off per repo (FR-16, H-0309, reply templates) | Owner, 2026-11-30 (decision card) |
 
 ## 13. Open questions
 | Id | Question | Category | Status |
@@ -662,4 +670,4 @@ check 6 waits on OQ-12, SR-31 to SR-36 (from the v33 review,
 | OQ-10 | **Decided: (a)** (owner, 2026-11-30, decision card). Reopens OQ-8 (v33, R-12): how does the factory make a public vulnerability report private? OQ-8 (b) gives the token Administration write on every repo it covers. Since then: until Beta, code any agent runs can read the owner's credentials (ADR 0026 risk 1), so every fix lane's developer and test engineer could reach that admin right; and ADR 0037 kept Administration off even the CI token so nothing the factory holds can change branch protection. (a) The engine transfers the issue at once to a private security intake repo of the same owner, listed in the project's repos (`issues.security_intake`, H-0309), with Issues write only, then files a high-priority Security item; the owner opens the private advisory and adds the reporter from there. (b) Keep OQ-8 (b): the token gets Administration and Repository security advisories write, and the engine opens the advisory, adds the reporter and transfers the issue. (c) The owner does it all by hand from a Security item; the issue stays public until then. Recommended: (a). The report leaves public view within one check interval, as in (b), and no token gains admin. The cost: the owner opens the advisory by hand. | Security | Decided (owner, 2026-11-30, decision card) |
 | OQ-11 | **Decided: (a)** (owner, 2026-11-30, decision card). Who decides triage and fix-lane items now that the orchestrator decides delegable decisions filed after a spec's sign-off (v33, R-13; F-027, ADR 0038)? A fix spec has no owner sign-off; OQ-2 lets its cited evidence stand in for one. (a) Triage routing items (feature request, couldn't reproduce, still unclear, the daily digest) and the stranger's-test card go to the owner; once a fix spec exists, its stage items follow the delegation table as a signed-off feature's do, with the owner reviewing afterwards (H-0314). (b) Everything from triage and the fix lane goes to the owner. (c) The triage routing items are delegable too. Recommended: (a). It matches "without my input up to the pull request" for fixes, while new requirements (feature requests) and anything outsider-driven that runs code stay the owner's. Security items stay the owner's under every option (F-027 FR-2). | Architecture | Decided (owner, 2026-11-30, decision card) |
 
-| OQ-12 | Replies under the owner's account (v33 review #1). Since ADR 0017 the engine posts with the owner's own token, so every reply and label appears as the owner's own. (a) Keep the replies; each opens with a fixed line, "Automated reply from this project's issue triage.", that no override can remove, and the question slot starts off per repo (SR-15's switch). (b) Labels only, no replies; `needs_info` becomes a Product item for the owner. (c) Replies come from a separate machine account for the project (ADR 0006 `machine_account` mode). Recommended: (a). | Security | Open |
+| OQ-12 | **Decided: (a)** (owner, 2026-11-30, decision card). Replies under the owner's account (v33 review #1). Since ADR 0017 the engine posts with the owner's own token, so every reply and label appears as the owner's own. (a) Keep the replies; each opens with a fixed line, "Automated reply from this project's issue triage.", that no override can remove, and the question slot starts off per repo (SR-15's switch). (b) Labels only, no replies; `needs_info` becomes a Product item for the owner. (c) Replies come from a separate machine account for the project (ADR 0006 `machine_account` mode). Recommended: (a). | Security | Decided (owner, 2026-11-30, decision card) |
