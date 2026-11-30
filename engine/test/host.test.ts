@@ -269,6 +269,8 @@ describe("Claude Code on the PC: the pinned binary, its environment and its proc
     expect(shell.HOME).toBe("/h/run");
     expect(shell.CLAUDE_CONFIG_DIR).toBe(path.join("/h/run", ".claude"));
     expect(shell.HTTPS_PROXY).toBeUndefined();
+    // pip caches in the session's home, never in the worktree.
+    expect(shell.PIP_CACHE_DIR).toBe(path.join("/h/run", "cache", "pip"));
     const reader = hostEnv({ from, platform: "win32", home: "C:\\h", port: 4000, cred: "c2", fullShell: false });
     expect(reader.HTTPS_PROXY).toBe("http://factory:c2@127.0.0.1:4000");
     expect(reader.SystemRoot).toBe("C:\\Windows");

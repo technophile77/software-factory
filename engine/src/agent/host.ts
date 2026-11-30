@@ -91,6 +91,8 @@ export function hostEnv(o: { from: NodeJS.ProcessEnv; platform: NodeJS.Platform;
     TMPDIR: tmp,
     TEMP: tmp,
     TMP: tmp,
+    // pip's cache stays in the session's home, never in the worktree it runs from.
+    PIP_CACHE_DIR: path.join(o.home, "cache", "pip"),
   });
   if (o.platform === "win32") Object.assign(env, { USERPROFILE: o.home, APPDATA: path.join(o.home, "AppData", "Roaming"), LOCALAPPDATA: path.join(o.home, "AppData", "Local") });
   if (!o.fullShell) Object.assign(env, { HTTPS_PROXY: `http://factory:${o.cred}@127.0.0.1:${o.port}`, NO_PROXY: "127.0.0.1" });

@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-11-13 ("what is the critical path until
   I can start onboarding some of my existing projects?"; chose to spec
   increment 4 in parallel with increment 3, decision card)
-- **Spec version:** 34
+- **Spec version:** 35
 
 This is engine increment 4, "Build to PR" (F-007 section 13). The owner
 interview ran in the project thread on decision cards (section 12 and the
@@ -467,3 +467,4 @@ Asked one at a time on decision cards. None is assumed.
 | 32 | 2026-11-27 | FR-31 and AC-63 added, SR-3 reworded: `main`'s required checks come from its rulesets and its classic branch protection. Found when mesbot's checks (classic protection) read as none (T-0003) | Owner (approved as drafted on a card, 2026-11-27 20:07Z) |
 | 33 | 2026-11-28 | F-026 (H-0290): FR-28 rows may name a CI job (`ci job <repo>/<job>`), which stage 9 waits for instead of the gate; FR-10 waits on the feature's CI jobs before reading required checks; FR-29 (2) accepts `ci_only` tests that a requested CI job covers | Owner (approved as drafted on a card, 2026-11-28 07:07Z) |
 | 34 | 2026-11-29 | FR-32, AC-64 and AC-65 added: a needs-owner finding that the Security and Testability Review only recorded (below the bar) becomes an owner-only Security item before Code Review; validation waits for the answer, which the build sessions and judge get as an owner decision and which is written into the spec at stage 9. Found in mesbot F-004 (S4.5, D-0043) | Owner (approved as drafted on a card, 2026-11-30 00:01Z) |
+| 35 | 2026-11-30 | FR-29: the test engineer's CI-only list holds until a later report lists CI-only tests again. Build turns say an outcome is about the work the role can do here: what can't be done or checked on this PC (CI, another platform, other paths, owner steps) goes in not_done and isn't partial. FR-21: when the orchestrator keeps a feature stopped, a What next item goes to the owner at once. FR-30: pip's cache is a tool cache. Found in mesbot F-004 and F-005; prompt change tested on the model before it shipped | Owner, in words 2026-11-30 06:55Z and 06:58Z |

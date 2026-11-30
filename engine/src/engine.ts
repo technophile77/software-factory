@@ -39,7 +39,7 @@ import type { TestCase } from "./build/junit";
 import { CAUSES, type Cause, afterClassify, afterRun, checkClassification, stage6Counts } from "./build/stage6";
 import { type RunReport, TestRunError, resolveProgram, runCommand, runReport, runSuite, testEnv } from "./build/test-run";
 import { runTestsTool } from "./build/run-tests-tool";
-import { type BuildRole, type FixFrom, buildPolicy, buildTestResults, buildTurn, ciPendingText, runWorkerSessions } from "./build/worker";
+import { type BuildRole, type FixFrom, buildPolicy, buildTestResults, buildTurn, carriedCiOnly, ciPendingText, runWorkerSessions } from "./build/worker";
 import { HttpPulls, type Pull, type PullsApi } from "./build/pulls";
 import { HttpTokenCheck, type TokenCheckApi, tokenProblems, tokensToCheck } from "./build/token-check";
 import { HttpMerge, type MergeApi, autoMergeFeature, autoMergeHygiene } from "./inbox/auto-merge";
@@ -3917,9 +3917,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (refused || machine.state() !== "blocked" || p.inbox.waitingOn(f.id).length) return;
     // An answer recorded but not carried out yet, such as the orchestrator's (F-027 FR-6), is what moves the build next.
     if ((await p.inbox.pendingEffects()).some((x) => x.record.feature === f.id || x.record.effect?.feature === f.id)) return;
-    if (await keptStopped(p, f.id)) return;
-    // F-027: once the owner has overruled a decision about the feature, what happens next is the owner's to say.
-    if (!ownerOnly) ownerOnly = await overruledAbout(p, f.id);
+    const kept = await keptStopped(p, f.id);
+    if (kept === "owner") return;
+    // F-027: once the owner has overruled a decision about the feature, or the orchestrator chose to keep it
+    // stopped, what happens next is the owner's to say: an orchestrator's hold never parks a feature for good.
+    if (!ownerOnly) ownerOnly = kept === "orchestrator" || (await overruledAbout(p, f.id));
     const noted = (await pendingNote(p, f)) !== null;
     const id = await fileDecisionItem(p.inbox, {
       title: `What next for ${f.id}?`, feature: f.id,
@@ -3971,19 +3973,23 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return newest?.overruled ?? false;
   }
 
-  /** Whether the owner's newest answer about a feature was to keep it stopped, so FR-21 (b) doesn't ask again. */
-  async function keptStopped(p: Project, fid: string): Promise<boolean> {
-    let newest: { at: string; held: boolean } | null = null;
+  /**
+   * Who last chose to keep a feature stopped, when the newest answer about it
+   * did: the owner's keeps FR-21 (b) from asking again; the orchestrator's
+   * sends the next question to the owner instead (F-027).
+   */
+  async function keptStopped(p: Project, fid: string): Promise<"owner" | "orchestrator" | null> {
+    let newest: { at: string; held: "owner" | "orchestrator" | null } | null = null;
     for (const r of await p.inbox!.records().catch(() => [])) {
       if (r.feature !== fid && r.effect?.feature !== fid) continue;
       for (const h of r.history) {
-        // F-027: the orchestrator's choice and an owner's overrule count as answers too, so a kept stop is never asked about again.
         if ((h.by !== "owner" && h.action !== "decided") || !h.at || (newest && h.at <= newest.at)) continue;
         const label = h.action === "chosen" || h.action === "decided" || h.action === "overruled" ? r.options?.find((o) => o.id === h.option)?.label ?? "" : "";
-        newest = { at: h.at, held: /^Keep the feature (stopped|paused)$/.test(label) };
+        const held = /^Keep the feature (stopped|paused)$/.test(label);
+        newest = { at: h.at, held: held ? (h.by === "owner" ? "owner" : "orchestrator") : null };
       }
     }
-    return newest?.held ?? false;
+    return newest?.held ?? null;
   }
 
   function startBuild(p: Project, f: FeatureInterview): void {
@@ -4447,8 +4453,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   }
 
   function latestCriteria(f: FeatureInterview): { criteria: Record<string, string[]>; tools: unknown[]; ciOnly: Array<{ test: string; reason: string }> } {
-    const ev = [...f.state.build.events].reverse().find((e) => e.action === "done" && e.criteria && typeof e.criteria === "object");
-    const ci = Array.isArray(ev?.ci_only) ? (ev!.ci_only as Array<{ test: string; reason: string }>) : [];
+    const done = [...f.state.build.events].reverse().filter((e) => e.action === "done" && e.criteria && typeof e.criteria === "object");
+    const ev = done[0];
+    const ci = carriedCiOnly(done as ReadonlyArray<{ ci_only?: unknown }>);
     return { criteria: (ev?.criteria as Record<string, string[]>) ?? {}, tools: Array.isArray(ev?.tools) ? (ev!.tools as unknown[]) : [], ciOnly: ci };
   }
 
