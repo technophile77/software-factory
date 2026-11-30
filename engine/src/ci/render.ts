@@ -144,7 +144,8 @@ function jobServices(r: Extract<CiJobRequest, { action: "add" | "update" }>): Re
     ...(named.length ? {
       services: Object.fromEntries(named.map(([n, s]) => [n.replace(/[^a-z0-9]/g, ""), {
         image: s.image, env: s.env, ports: [`${s.port}:${s.port}`],
-        options: `--health-cmd ${shellQuote(s.health)} --health-interval 5s --health-timeout 5s --health-retries 30`,
+        // The runner splits options itself and honours only double quotes; single quotes left Docker reading "ping" as the image.
+        options: `--health-cmd "${s.health}" --health-interval 5s --health-timeout 5s --health-retries 30`,
       }])),
     } : {}),
     ...(Object.keys(env).length ? { env } : {}),
