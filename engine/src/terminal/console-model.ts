@@ -264,6 +264,11 @@ export class ConsoleModel {
   // ---- the answer bar ----
 
   /** Asks in the answer bar; resolves with the line, or null once the owner quits. */
+  /** Whether the answer bar holds text the owner hasn't sent. */
+  typing(): boolean {
+    return this.input !== "";
+  }
+
   ask(prompt: string): Promise<string | null> {
     if (this.quit) return Promise.resolve(null);
     this.prompt = prompt;

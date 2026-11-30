@@ -28,6 +28,7 @@ export function windowedIo(model: ConsoleModel, timing: Timing): TerminalIo {
     windowed: true,
     write: (t) => model.write(t),
     line: (prompt) => model.ask(prompt),
+    typing: () => model.typing(),
     busy: (label, delayMs) => {
       let shown = false;
       let gone = false;

@@ -33,6 +33,11 @@ export interface TerminalIo {
   redraw?(text: string): void;
   /** F-024: the windowed console, which shows the factory's status in a window of its own. */
   windowed?: boolean;
+  /**
+   * The windowed console: whether the owner has typed into the answer bar
+   * and not sent it yet, so the inbox list isn't redrawn under them.
+   */
+  typing?(): boolean;
   /** F-024 FR-11: a status the command read; the windowed console shows it at once, so a reconnect clears "(stale)". */
   status?(st: Obj): void;
   /** F-028 FR-10: opens a review link in the default browser; absent, the OS's own opener is used. */
@@ -246,6 +251,12 @@ interface Choice {
   key: string;
 }
 
+/** A pick that isn't the owner's: the menu is drawn again because what it lists changed. */
+const REDRAW = "\u0000redraw";
+/** How often the windowed inbox menu checks that the open items it lists haven't changed. */
+export const INBOX_REDRAW_MS = 5000;
+const inboxShape = (items: Array<{ id: string; review?: boolean; rev?: number }>) => items.map((i) => `${i.id}:${i.review ? "r" : ""}:${i.rev ?? ""}`).join(",");
+
 export class TerminalInterview {
   private feature: string | null = null;
   private advisor = false;
@@ -343,8 +354,8 @@ export class TerminalInterview {
     if (r.ok !== true) this.say("The session couldn't be closed; the engine frees it after 30 minutes without a call.");
   }
 
-  private async line(prompt: string): Promise<string> {
-    const l = await this.io.line(prompt);
+  private async line(prompt: string, interrupt?: Promise<void>): Promise<string> {
+    const l = interrupt ? await Promise.race([this.io.line(prompt), interrupt.then(() => REDRAW)]) : await this.io.line(prompt);
     if (l === null) throw new Stop();
     return l;
   }
@@ -353,10 +364,11 @@ export class TerminalInterview {
    * A numbered menu. A pick needs Enter (SR-7); anything else is asked again,
    * unless `free` takes non-numeric text as the start of a typed answer.
    */
-  private async choose(choices: Choice[], free = false): Promise<{ key: string } | { text: string }> {
+  private async choose(choices: Choice[], free = false, interrupt?: Promise<void>): Promise<{ key: string } | { text: string }> {
     choices.forEach((c, i) => this.say(`  ${i + 1}. ${c.label}`));
     for (;;) {
-      const l = await this.line(free ? "Pick a number, or type your answer: " : "Pick a number: ");
+      const l = await this.line(free ? "Pick a number, or type your answer: " : "Pick a number: ", interrupt);
+      if (l === REDRAW) return { key: REDRAW };
       const t = l.trim();
       if (/^\d+$/.test(t)) {
         const n = Number(t);
@@ -844,6 +856,7 @@ export class TerminalInterview {
         // F-027 FR-8, FR-14: reviews are marked, and a pause is said, in the line console too.
         const dg = st.ok === true && st.delegation ? st.delegation as { paused: boolean; reviews: number } : null;
         this.say(`\nOpen items${dg?.paused ? " (delegation is paused)" : ""}:`);
+        const watching = this.inboxChanges(items);
         const c = await this.choose([
           ...items.map((i) => ({ key: i.id, label: `${i.review ? "Review " : ""}${i.id} ${i.kind}${i.feature ? ` for ${i.feature}` : ""}, ${i.priority}${i.blocking ? ", blocking" : ""}: ${i.title}` })),
           ...asking.map((id) => ({ key: `ask:${id}`, label: `${id}: a question is waiting for you` })),
@@ -851,7 +864,11 @@ export class TerminalInterview {
           { label: "Review links", key: "links" },
           ...(dg ? [{ label: dg.paused ? "Resume delegation (key p in the windowed console)" : "Pause delegation (key p in the windowed console)", key: "pause" }, { label: "Precedents", key: "precedents" }] : []),
           { label: "Stop", key: "" },
-        ]);
+        ], false, watching.changed).finally(watching.stop);
+        if ("key" in c && c.key === REDRAW) {
+          this.say(`\n[${this.clock()}] The inbox changed.`);
+          continue;
+        }
         if (!("key" in c) || !c.key) return 0;
         if (c.key === "pause") await this.toggleDelegation();
         else if (c.key === "precedents") await this.precedents();
@@ -935,6 +952,29 @@ export class TerminalInterview {
       }
       await this.timing.sleep(WATCH_MS);
     }
+  }
+
+  /**
+   * The windowed console's inbox menu is redrawn when the open items change
+   * underneath it, as when the orchestrator decides one or the engine
+   * withdraws one, unless the owner is typing. The line console can't drop a
+   * question it has asked, so its menu shows the list as it was read.
+   */
+  private inboxChanges(shown: Array<{ id: string; review?: boolean }>): { changed?: Promise<void>; stop: () => void } {
+    if (!this.io.windowed) return { stop: () => undefined };
+    let stopped = false;
+    const was = inboxShape(shown);
+    const changed = new Promise<void>((resolve) => {
+      void (async () => {
+        while (!stopped) {
+          await this.timing.sleep(INBOX_REDRAW_MS);
+          if (stopped || this.io.typing?.()) continue;
+          const r = await this.runner("inbox_list", { feature: CONSOLE_KEY }).catch(() => null);
+          if (!stopped && r?.ok === true && Array.isArray(r.items) && inboxShape(r.items as typeof shown) !== was) return resolve();
+        }
+      })();
+    });
+    return { changed, stop: () => void (stopped = true) };
   }
 
   /**
