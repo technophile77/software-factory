@@ -60,7 +60,9 @@ function base64Needles(marker: string): string[] {
     const encoded = Buffer.concat([Buffer.alloc(offset, 0x41), Buffer.from(marker, "latin1")]).toString("base64");
     // A final group of fewer than 3 bytes ends in a character that carries padding bits, which the next byte would change.
     const tail = (offset + marker.length) % 3 === 0 ? 0 : 1;
-    const stable = encoded.replace(/=+$/, "");
+    let end = encoded.length;
+    while (end > 0 && encoded[end - 1] === "=") end--;
+    const stable = encoded.slice(0, end);
     const body = stable.slice(lead[offset], stable.length - tail);
     out.push(body, body.replace(/\+/g, "-").replace(/\//g, "_"));
   }

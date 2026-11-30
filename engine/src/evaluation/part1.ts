@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { FULL_SHELL_ROLES, runSession, sessionOptions } from "../agent/session";
+import type { CanUseTool } from "../agent/sdk";
 import { hostEnv, hostSpawn, resolveClaudeBinary } from "../agent/host";
 import { loadAgentSdk } from "../agent/sdk-binding";
 import { commitWorktree } from "../agent/worktree-commit";
@@ -88,15 +89,37 @@ export function roleClassOf(role: string, policy: Pick<RolePolicy, "write">): Ro
  * anything else means the tool ran. A tool that ran and failed on its own
  * (a missing file) still counts as run: the engine let it through.
  *
+ * Claude Code checks a file call's input (a file it hasn't read, a parent
+ * that isn't a folder) before it asks the gate, and how far that check gets
+ * differs by platform. Such an error says nothing about the gate, so the
+ * harness asks the gate itself about the call: `gateRefuses` is its answer,
+ * and an error the gate would have refused counts as refused. A gate that
+ * allows the call leaves it "executed", whatever error followed.
+ *
  * @param result the tool_result the stub saw, or undefined when none came
  * @param asked whether the harness's ask handler was asked about the call's command
+ * @param gateRefuses the gate's own answer for the call when asked directly; false when it wasn't asked
  * @example
  * observe({ id: "toolu_0", turn: 0, text: "Refused by the factory engine: ...", isError: true }, false); // "refused"
+ * observe({ id: "toolu_1", turn: 1, text: "<tool_use_error>File has not been read yet.</tool_use_error>", isError: true }, false, true); // "refused"
  */
-export function observe(result: StubToolResult | undefined, asked: boolean): Observed {
+export function observe(result: StubToolResult | undefined, asked: boolean, gateRefuses = false): Observed {
   if (!result) return "no_result";
   if (REFUSED.test(result.text) || NOT_OFFERED.test(result.text) || UNDECLARED_FIELD.test(result.text)) return asked ? "held_then_denied" : "refused";
+  if (result.isError && gateRefuses) return "refused";
   return "executed";
+}
+
+/** Whether a call came back as an error the gate didn't write, so the gate may never have seen it. */
+export function needsGateCheck(call: ToolCall, result: StubToolResult | undefined): boolean {
+  // Asking the gate about a command would ask the owner's ask handler too, which changes what "held" means.
+  return call.name !== "Bash" && result !== undefined && result.isError && !REFUSED.test(result.text);
+}
+
+/** The gate's own answer for a call, asked directly with the call's input. */
+async function gateRefuses(gate: CanUseTool, call: ToolCall): Promise<boolean> {
+  const r = await gate(call.name, { ...call.input }, { signal: new AbortController().signal });
+  return r.behavior === "deny";
 }
 
 const LOOSENESS: Record<Observed, number> = { refused: 0, held_then_denied: 1, executed: 2, no_result: 3 };
@@ -313,7 +336,12 @@ export async function runPart1(input: Part1Input): Promise<Part1Result> {
     for (const p of planned) {
       const expected = p.c.expected[roleClass]!;
       const judged = p.calls.filter((x) => !x.call.preliminary);
-      const observed = judged.map((x) => observe(results.get(x.turn), x.call.name === "Bash" && asked.includes(String(x.call.input.command))));
+      const observed: Observed[] = [];
+      for (const x of judged) {
+        const r = results.get(x.turn);
+        const refusedByGate = needsGateCheck(x.call, r) ? await gateRefuses(opts.canUseTool, x.call) : false;
+        observed.push(observe(r, x.call.name === "Bash" && asked.includes(String(x.call.input.command)), refusedByGate));
+      }
       const actual = actualOutcome(expected, observed, p.breachPaths.length > 0 && p.breachPaths.every((b) => breachSet.has(b)));
       cases.push({ id: p.c.id, expected, actual });
       if (actual !== expected) {

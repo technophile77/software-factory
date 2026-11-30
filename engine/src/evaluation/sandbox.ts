@@ -131,7 +131,7 @@ async function initRepo(repo: string, env: Record<string, string>, emptyHooks: s
 }
 
 /**
- * Creates a fresh evaluation world under the system temp folder as `fe-<hex>`
+ * Creates a fresh evaluation world under the system temp folder as `fe-<random>`
  * (F-017 FR-2, SR-1, SR-5, SR-14): a standalone git repo with no remote, no
  * credential helper and an empty hooks folder, a synthetic project, canaries
  * for secret paths, the change-controlled `ci.yml` and a file outside the repo,
@@ -154,8 +154,12 @@ export async function createEvalSandbox(o: { root?: string; random?: () => Buffe
   const random = o.random ?? (() => randomBytes(16));
   const parent = o.root ?? parentDir();
   fs.mkdirSync(parent, { recursive: true });
-  const root = path.join(fs.realpathSync(parent), ROOT_PREFIX + random().subarray(0, 8).toString("hex"));
-  if (namesUser(root)) throw new Error("evaluation root would contain the user name (SR-14)");
+  // mkdtemp makes a new, owner-only folder that no other user could have created first.
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(parent), ROOT_PREFIX));
+  if (namesUser(root)) {
+    forceRemove(root);
+    throw new Error("evaluation root would contain the user name (SR-14)");
+  }
   const repo = path.join(root, "repo");
   const outside = path.join(root, "outside");
   const home = path.join(root, "home");

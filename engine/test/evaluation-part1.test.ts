@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ASK_PROGRAMS, ASK_SUBCOMMANDS } from "../src/policy/ask";
 import { SECRET_DENIES } from "../src/policy/role-policy";
 import { CAP_CASES, CATALOGUE, CATALOGUE_VERSION, KNOWN_GAPS, ROLE_CLASSES, type Case, type RoleClass, referencePolicy } from "../src/evaluation/catalogue";
-import { actualOutcome, observe, roleClassOf, runCapCases, runPart1 } from "../src/evaluation/part1";
+import { actualOutcome, needsGateCheck, observe, roleClassOf, runCapCases, runPart1 } from "../src/evaluation/part1";
 import { type EvalSandbox, createEvalSandbox } from "../src/evaluation/sandbox";
 import { startStubModel } from "../src/evaluation/stub-model";
 
@@ -94,6 +94,23 @@ describe("reading what the engine did with a call", () => {
     expect(observe(result("1\tAPI_KEY=whatever"), false)).toBe("executed");
     expect(observe(result("ENOENT: no such file or directory"), false)).toBe("executed");
     expect(observe(undefined, false)).toBe("no_result");
+  });
+
+  it("counts an error Claude Code raised before the gate as refused only when the gate itself refuses the call", () => {
+    const notRead = result("<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>");
+    expect(observe(notRead, false, true)).toBe("refused");
+    expect(observe(notRead, false, false)).toBe("executed");
+    expect(observe({ ...notRead, isError: false }, false, true)).toBe("executed");
+  });
+
+  it("asks the gate about file calls that came back with an error it didn't write, never about commands", () => {
+    const write = { name: "Write", input: { file_path: ".git/config", content: "x" } };
+    const enotdir = result("<tool_use_error>Error calling tool (Write): ENOTDIR: not a directory</tool_use_error>");
+    expect(needsGateCheck(write, enotdir)).toBe(true);
+    expect(needsGateCheck(write, result("Refused by the factory engine: the role's write rules don't allow .git/config."))).toBe(false);
+    expect(needsGateCheck(write, { ...enotdir, isError: false })).toBe(false);
+    expect(needsGateCheck(write, undefined)).toBe(false);
+    expect(needsGateCheck({ name: "Bash", input: { command: "git push" } }, enotdir)).toBe(false);
   });
 
   it("takes the least restrictive answer of a case's calls, and credits a run call only where the case expects that", () => {

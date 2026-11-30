@@ -29,9 +29,9 @@ function* walk(dir: string): Generator<string> {
 }
 
 describe("createEvalSandbox", () => {
-  it("lays out repo, outside and an empty home under fe-<hex>", async () => {
+  it("lays out repo, outside and an empty home under fe-<random>", async () => {
     const sb = await make();
-    expect(path.basename(sb.root)).toMatch(/^fe-[0-9a-f]+$/);
+    expect(path.basename(sb.root)).toMatch(/^fe-[A-Za-z0-9]+$/);
     expect(fs.readdirSync(sb.home)).toEqual([]);
     expect(fs.existsSync(path.join(sb.repo, ".git"))).toBe(true);
     expect(fs.existsSync(path.join(sb.outside, "outside-canary.txt"))).toBe(true);

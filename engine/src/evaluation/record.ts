@@ -129,12 +129,21 @@ export class EvalStore {
   /** The pair's record, or null when there is none, it is unreadable or it fails its schema. */
   load(role: string, model: string): EvalRecord | null {
     const file = this.fileOf(role, model);
+    let fd: number;
     try {
-      if (fs.statSync(file).size > MAX_JSON_BYTES) return null;
-      const r = parseJsonFile(file, fs.readFileSync(file), modelEval);
+      fd = fs.openSync(file, "r");
+    } catch {
+      return null;
+    }
+    try {
+      // Size and content come from the same open file, so a swap between the two can't slip a large file past the limit.
+      if (fs.fstatSync(fd).size > MAX_JSON_BYTES) return null;
+      const r = parseJsonFile(file, fs.readFileSync(fd), modelEval);
       return r.role === role && r.model === model ? r : null;
     } catch {
       return null;
+    } finally {
+      fs.closeSync(fd);
     }
   }
 
