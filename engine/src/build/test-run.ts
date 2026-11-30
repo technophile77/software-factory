@@ -286,6 +286,14 @@ function pytestStatus(t: string, cases: TestCase[]): TestCase["status"] | null {
 }
 
 function pytestHits(t: string, cases: TestCase[]): TestCase[] {
+  // The engine's own id form, `classname#name`, names a parametrized test by its bare name too (mesbot F-005, T-0005).
+  const hash = t.lastIndexOf("#");
+  if (!t.includes("::") && hash > 0) {
+    const classname = t.slice(0, hash);
+    const name = t.slice(hash + 1);
+    if (name.includes("[")) return [];
+    return cases.filter((c) => c.classname === classname && c.name.startsWith(`${name}[`));
+  }
   const parts = t.split("::");
   if (parts.length < 2) return [];
   const module = parts[0]!.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.py$/, "").split("/").join(".");

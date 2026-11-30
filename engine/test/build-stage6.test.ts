@@ -119,6 +119,15 @@ describe("run report (FR-6, AC-6)", () => {
     expect(r.criteria["AC-16"]!.map((x) => x.status)).toEqual(["failed", "passed"]);
     expect(r.complete).toBe(true);
   });
+  it("matches a parametrized test named in the engine's classname#name form by all its cases (mesbot F-005)", () => {
+    const xml = `<testsuites><testsuite name="pytest">
+      <testcase classname="tests.test_ci_workflow" name="test_every_job_exists[coverage]"><failure message="no"/></testcase>
+      <testcase classname="tests.test_ci_workflow" name="test_every_job_exists[secret-scan]"/>
+    </testsuite></testsuites>`;
+    const r = runReport("c".repeat(40), parseJunit(xml), { "AC-25": ["tests.test_ci_workflow#test_every_job_exists"], "AC-26": ["tests.test_ci_workflow#test_gone"] });
+    expect(r.criteria["AC-25"]).toEqual([{ test: "tests.test_ci_workflow#test_every_job_exists", status: "failed" }]);
+    expect(r.criteria["AC-26"]![0]!.status).toBe("missing");
+  });
   it("an unexplained skip makes the run incomplete", () => {
     const r = runReport("c".repeat(40), parseJunit(`<testsuite><testcase name="a"/><testcase name="b"><skipped/></testcase></testsuite>`), {});
     expect(r.incomplete).toMatch(/skipped with no reason/);
