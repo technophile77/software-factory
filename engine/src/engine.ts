@@ -3492,16 +3492,37 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       .finally(() => deciding.delete(key));
   }
 
-  /** Section 6: after a restart, open items the orchestrator may decide are decided again from the item. */
+  /**
+   * Section 6: after a restart, open items the orchestrator may decide are
+   * decided again from the item, under today's table and lists, whenever
+   * they were filed (owner, 2026-11-30: "whether the ask was before the
+   * change shouldn't matter").
+   */
   async function redelegate(p: Project): Promise<void> {
     if (redelegated.has(p.real!) || p.state !== "running") return;
     redelegated.add(p.real!);
     for (const r of await p.inbox!.records()) {
       if (r.status !== "open" || r.kind !== "decision" || r.history.some((h) => h.by === "owner")) continue;
-      // A held command's run ended with the engine, so its item is only withdrawn by its timer.
-      if (r.effect?.type === "ask") continue;
+      if (r.effect?.type === "ask") {
+        // The run that asked ended with the last engine, so nothing waits on the answer: the command is denied and the item closed.
+        if (!asks.has(askKey(p, r.id))) await p.inbox!.withdraw(r.id, "the run that asked has ended, so the command was denied.").catch((e) => log.warn(`${r.id}: couldn't withdraw: ${(e as Error).message}`));
+        continue;
+      }
+      if (await legacyBuildStop(p, r)) {
+        await p.inbox!.recategorize(r.id, "Product").catch((e) => log.warn(`${r.id}: couldn't move it to Product (${(e as Error).message}).`));
+        r.category = "Product";
+      }
       if (lookup(delegationTable, sourceOf(r)).who === "delegable") delegateLater(p, r.id);
     }
+  }
+
+  /** F-027 FR-17: a build stop filed before build stops were Product items, and not one of the stops that stay Security. */
+  async function legacyBuildStop(p: Project, r: InboxRecord): Promise<boolean> {
+    if (r.category !== "Security" || (typeof r.effect?.type === "string" ? currentType(r.effect.type) : "") !== "buildstop") return false;
+    if (r.effect?.mcp_skip !== undefined || r.effect?.secret_found !== undefined) return false;
+    // Items filed before the secret_found mark say so only in their text; one that can't be read stays the owner's.
+    const shown = await p.inbox!.consoleShow(r.id).catch(() => null);
+    return !!shown && !/the secrets scan found a secret/.test(shown.body);
   }
 
   /**
@@ -3871,7 +3892,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       ...(agentSaid ? { private: [{ name: `What the ${what} said`, text: agentSaid }] } : {}),
       impact: `${f.id} waits in the build until this is decided.`,
       confirm: `Run the ${what} again`, hold: "Keep the feature stopped", recommendation: "A",
-      effectData: { action: rerun, ...(mcpSkip ? { mcp_skip: mcpSkip } : {}) },
+      effectData: { action: rerun, ...(mcpSkip ? { mcp_skip: mcpSkip } : {}), ...(secretFound ? { secret_found: 1 } : {}) },
       // F-025 FR-10: a server that couldn't start can be left out once, by the owner only (SR-12).
       more: mcpSkip ? [{ id: "C" as const, label: `Run it once without MCP server ${mcpSkip}`, detail: "The step runs again now without that server; the agent is told it's missing." }, SEND_TO_ROLE[1]!] : SEND_TO_ROLE,
     });
