@@ -6508,6 +6508,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   for (const p of projects) await resumeProject(p);
   for (const p of projects) startPolling(p);
   if (reviewLinks) pollers.push(watchLinks());
+  // F-013 FR-6a: an endpoint that failed its start check is checked again while the engine runs.
+  pollers.push(endpointSvc.recheckUnavailable(polling.signal).catch((e) => log.warn(`The endpoint re-check stopped (${engineWords(e)}).`)));
   for (const p of projects) if (p.waitKey) p.waitWas = await p.waitKey().catch(() => null);
   if (o.projectPollMs !== 0) watcher = watchProjects();
   markStarted();

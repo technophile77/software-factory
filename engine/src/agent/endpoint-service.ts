@@ -105,6 +105,8 @@ export interface RouteRequest {
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 150_000;
+/** F-013 FR-6a: how often an unavailable endpoint is checked again while the engine runs. */
+export const RECHECK_EVERY_MS = 5 * 60_000;
 
 export interface EndpointServiceOptions {
   /** The parsed endpoints file, or why it couldn't be used (then no endpoint is available, AC-2). */
@@ -179,6 +181,8 @@ function withoutHost(message: string, endpoint: Endpoint): string {
  */
 export class EndpointService {
   private readonly status = new Map<string, EndpointStatus>();
+  /** Why every endpoint is unavailable for the router image, found at start; such endpoints aren't re-checked. */
+  private imageProblem: string | null = null;
   private readonly endpoints: Endpoint[];
   private readonly slots: EndpointSlots;
   private plans: PlanCounter;
@@ -209,7 +213,46 @@ export class EndpointService {
       if (reason) o.log.warn(`Model endpoint ${e.name} is unavailable: ${reason}.`);
       else o.log.info(`Model endpoint ${e.name} is available.`);
     }));
+    s.imageProblem = imageProblem;
     return s;
+  }
+
+  /**
+   * F-013 FR-6a: checks each endpoint that is unavailable again every
+   * `everyMs` while the engine runs, until `signal` aborts. A name that didn't
+   * resolve at start (a `.local` name on a slow multicast answer) or a server
+   * that was down comes back without a restart. An endpoint that passes is
+   * marked available and logged once; one that still fails is logged again only
+   * when its reason changes. Endpoints that failed for the router image, or
+   * because the endpoints file was refused, aren't re-checked: neither changes
+   * while the engine runs. It returns once every endpoint is available, or at
+   * once when none was unavailable.
+   *
+   * @param signal Ends the loop; it resolves rather than throws.
+   * @param everyMs Wait between rounds, in milliseconds.
+   * @example
+   * pollers.push(endpointSvc.recheckUnavailable(polling.signal)); // re-checks every 5 minutes
+   */
+  async recheckUnavailable(signal: AbortSignal, everyMs: number = RECHECK_EVERY_MS): Promise<void> {
+    if (this.problem || this.imageProblem) return;
+    // Only the start check marks an endpoint unavailable, so once none is the loop has nothing left to do.
+    while (!signal.aborted && this.statuses().some((x) => !x.available)) {
+      await this.o.clock.sleep(everyMs, signal);
+      if (signal.aborted) return;
+      await this.recheckRound();
+    }
+  }
+
+  /** One round of {@link recheckUnavailable}: each unavailable endpoint checked once, concurrently. */
+  async recheckRound(): Promise<void> {
+    const down = this.endpoints.filter((e) => this.status.get(e.name)?.available === false);
+    await Promise.all(down.map(async (e) => {
+      const reason = await this.checkWithin(e, this.o.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
+      const was = this.status.get(e.name)!;
+      this.status.set(e.name, { name: e.name, model: e.model, available: reason === null, ...(reason ? { reason } : {}) });
+      if (reason === null) this.o.log.info(`Model endpoint ${e.name} is available now (checked again).`);
+      else if (reason !== was.reason) this.o.log.warn(`Model endpoint ${e.name} is still unavailable: ${reason}.`);
+    }));
   }
 
   /** Null when the router image is usable, else the plain reason every endpoint rung is unavailable ("no approved LiteLLM release pinned yet (SR-17)" while none is pinned). */
@@ -250,7 +293,7 @@ export class EndpointService {
     if (!e) return "this PC has no endpoint of that name";
     if (e.model !== r.model) return "the endpoint serves a different model than the rung names";
     const st = this.status.get(e.name)!;
-    if (!st.available) return `unavailable since the engine started: ${st.reason}`;
+    if (!st.available) return `unavailable: ${st.reason}`;
     return role !== undefined && !this.evaluated(e, role) ? "model not evaluated" : null;
   }
 

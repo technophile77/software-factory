@@ -55,6 +55,72 @@ async function rig(config: EndpointServiceOptions["config"], o: { probe?: Endpoi
   return { svc: await EndpointService.start(opts), clock, log, probed, opts };
 }
 
+describe("EndpointService re-checks unavailable endpoints while the engine runs (FR-6a)", () => {
+  it("brings back an endpoint whose name didn't resolve at start, and logs it once", async () => {
+    let lookups = 0;
+    const lookup = async () => {
+      // Fails every try of the start check (three, with its retries), then answers.
+      if (++lookups <= 3) throw new Error("ENOTFOUND");
+      return [{ address: PRIVATE, family: 4 }];
+    };
+    const r = await rig({ endpoints: endpoints() }, { lookup });
+    expect(r.svc.statuses()[0]).toMatchObject({ available: false });
+    expect(r.svc.unavailable(RUNG)).toMatch(/^unavailable: .*did not resolve/);
+    await r.svc.recheckRound();
+    expect(r.svc.statuses()).toEqual([{ name: "lan", model: "qwen3", available: true }]);
+    expect(r.svc.unavailable(RUNG)).toBeNull();
+    expect(r.log.text().match(/is available now \(checked again\)/g)).toHaveLength(1);
+  });
+
+  it("checks only the unavailable endpoints, and logs a still-failing one again only when its reason changes", async () => {
+    const reasons = ["server down", "server down", "it doesn't list the configured model"];
+    let downChecks = 0;
+    const probe: EndpointProbe = async (e) => (e.name === "down" ? { ok: false, reason: reasons[Math.min(downChecks++, reasons.length - 1)]! } : { ok: true, toolChecked: true });
+    const r = await rig({ endpoints: endpoints({ down: {}, lan: {} }) }, { probe });
+    const before = r.log.text();
+    await r.svc.recheckRound();
+    expect(r.log.text()).toBe(before);
+    await r.svc.recheckRound();
+    expect(r.log.text()).toContain("Model endpoint down is still unavailable: it doesn't list the configured model");
+    expect(downChecks).toBe(3);
+    expect(r.svc.statuses().find((x) => x.name === "lan")).toMatchObject({ available: true });
+  });
+
+  it("runs a round after each wait and stops when the signal aborts", async () => {
+    let lookups = 0;
+    const lookup = async () => {
+      if (++lookups <= 3) throw new Error("ENOTFOUND");
+      return [{ address: PRIVATE, family: 4 }];
+    };
+    const r = await rig({ endpoints: endpoints() }, { lookup });
+    const stop = new AbortController();
+    const loop = r.svc.recheckUnavailable(stop.signal, 1000);
+    await settle();
+    expect(r.svc.statuses()[0]).toMatchObject({ available: false });
+    await r.clock.advance(1000);
+    await settle();
+    expect(r.svc.statuses()[0]).toMatchObject({ available: true });
+    // Every endpoint is back, so the loop ends by itself and parks no further wait.
+    await loop;
+    expect(r.clock.sleeping).toBe(0);
+    stop.abort();
+  });
+
+  it("parks no wait at all when every endpoint passed at start, or when the loop is stopped", async () => {
+    const ok = await rig({ endpoints: endpoints() });
+    await ok.svc.recheckUnavailable(new AbortController().signal, 1000);
+    expect(ok.clock.sleeping).toBe(0);
+    const down = await rig({ endpoints: endpoints() }, { probe: async () => ({ ok: false, reason: "server down" }) });
+    const stop = new AbortController();
+    const loop = down.svc.recheckUnavailable(stop.signal, 1000);
+    await settle();
+    expect(down.clock.sleeping).toBe(1);
+    stop.abort();
+    await loop;
+    expect(down.clock.sleeping).toBe(0);
+  });
+});
+
 describe("EndpointService at engine start (FR-6, AC-2, AC-3, AC-6)", () => {
   it("marks an endpoint that passes the check available, and hands its key to the probe alone", async () => {
     const r = await rig({ endpoints: endpoints({ lan: { api_key_ref: "lan-key" } }) }, { keys: { "endpoint-key/lan-key": "the-key" } });
@@ -467,7 +533,7 @@ describe("the LiteLLM image at engine start (AC-16)", () => {
     });
     expect(probed).toEqual([]);
     for (const st of svc.statuses()) expect(st).toMatchObject({ available: false, reason: "no approved LiteLLM release pinned yet (SR-17)" });
-    expect(svc.unavailable(RUNG)).toBe("unavailable since the engine started: no approved LiteLLM release pinned yet (SR-17)");
+    expect(svc.unavailable(RUNG)).toBe("unavailable: no approved LiteLLM release pinned yet (SR-17)");
   });
 
   it("checks the image once at start, not at first use, and not at all with no endpoint configured", async () => {
