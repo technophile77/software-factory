@@ -8,7 +8,7 @@
   ids unique per project, not per engine; the onboarding skill gives the
   factory a project, or the owner does it by hand; review every place where
   uniqueness spreads across project boundaries)
-- **Spec version:** 4
+- **Spec version:** 6
 - **Depends on:** F-003 (onboarding skill), F-007 (engine, SR-5 pins,
   SR-13, SR-16), F-015 v23 (per-project and per-owner tokens, FR-19),
   F-018 (`factory-engine interview`), F-021 v7 (`factory-engine inbox`
@@ -117,6 +117,7 @@ What the engine does today (main at f7df5f7):
 | FR-14 | **Status by project.** `engine.status` features gain `project`; `pause` and `resume` take an optional `project`. The console's watch lines and the interview's status line show the project name. |
 | FR-15 | **Interview from anywhere.** `factory-engine interview [<project>] [<feature id>]`: outside a project folder the project is required, or picked from the running projects. |
 | FR-16 | **Start from anywhere.** `engine.yaml` may hold `master: <absolute path>`; `--master` wins, then `master:`, then the current folder. |
+| FR-17 | **Config repo behind GitHub.** The engine reads the manifest from the local config repo's `main` (SR-5). At start and on each `factory/state` sync it fetches the config repo's `origin` `main` into `refs/remotes/origin/main` only; it never moves, pulls into or merges the local `main`. When the local `main` is behind `origin/main` or has diverged from it, the engine logs a warning and files one Notice per `origin/main` commit, "<project>: config repo is behind GitHub", listing the commits local `main` lacks (up to 10, short id and subject, then a count of the rest) and the fix (`git pull --ff-only` in the config repo, then restart the engine). The Notice blocks nothing. A fetch that fails is logged at most once an hour and files nothing. |
 
 ## 4. Acceptance criteria
 | Id | Given / When / Then | Covers |
@@ -141,6 +142,7 @@ What the engine does today (main at f7df5f7):
 | AC-11 | Given a project file that fails its schema, is a link, names a path that isn't a Git work tree, or (Windows) is writable by someone other than the owner, then that project is refused with the reason, and the others keep running. | FR-2, SR-1 |
 | AC-12 | Given `engine.yaml` with `master:`, when `factory-engine start` runs from another folder, then it uses that master clone. | FR-16 |
 | AC-13 | `project-file/1.0`, `factory-lease/1.0` and `engine-index/1.0` have JSON Schemas, and the project's life in the engine (found, needs setup, running, stopping, removed, refused) is a jssm machine with the F-019 dead-end test. | FR-2, FR-4, FR-7, FR-12 |
+| AC-14 | Given a config repo whose `origin/main` has a commit the local `main` lacks, when the engine starts or syncs, then one Notice names that commit and the fix, the local `main` is unchanged, and a second sync with the same `origin/main` files nothing new; given a further `origin` commit, then a new Notice is filed; given a fetch that fails, then a warning is logged and nothing is filed. | FR-17 |
 
 ## 5. Constraints
 - No new libraries. File checks reuse `paths-file.ts` (owner-only, size
@@ -241,3 +243,4 @@ after the owner approves their text:
 | 3 | 2026-11-19 | Spec v2 signed off as written, with A-1, A-2, SR-1 to SR-7 and H-0257 to H-0263; status Approved | Owner, 2026-11-19 02:26Z (decision card) |
 | 4 | 2026-11-19 | Security and Testability Review ([F-023-security-testability-review.md](F-023-security-testability-review.md)): 11 findings (0 Critical, 0 High, 6 Medium, 5 Low), none blocking; SR-8 to SR-13; FR-7 (f), (g); FR-11c no timeout; FR-11d round defined | Owner, 2026-11-19 21:30Z (decision card, after Discuss first) |
 | 5 | 2026-11-19 | Readiness gate passed (all six checks); status In development | Orchestrator, 2026-11-19 |
+| 6 | 2026-11-30 | FR-17, AC-14: warn when the local config repo is behind GitHub. Found in mesbot F-005: a manifest change pushed to GitHub (99ed169) didn't reach the engine, which read the old local `main`, so the test engineer ran six fix cycles under the old write rules | Draft: waits on the owner |
