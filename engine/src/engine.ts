@@ -4488,7 +4488,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       if (!base) throw new SessionRefused(`the branch ${branch} is gone`);
       const first = resumeId
         ? "The engine restarted. Continue where you left off."
-        : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "") + (role === "software-developer" ? lateNote(lateChoices(f)).map((x) => `\n\n${x}`).join("") : "");
+        : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, github: `${ctx.target.owner}/${ctx.target.repo}`, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "") + (role === "software-developer" ? lateNote(lateChoices(f)).map((x) => `\n\n${x}`).join("") : "");
       const group = await agents.group(runId);
       // FR-25: the role's only way to run tests, run as stage 6 runs them, joined to the test engineer's map.
       const cmds = repoCommands(m, ctx.target.name);
