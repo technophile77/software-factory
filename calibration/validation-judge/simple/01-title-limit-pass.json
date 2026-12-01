@@ -1,0 +1,37 @@
+{
+  "schema": "calibration-task/1.0",
+  "role": "validation-judge",
+  "tier": "simple",
+  "title": "A small feature that meets its spec, with tests",
+  "spec": "docs/features/F-201-rename.md",
+  "maturity": "alpha",
+  "test_paths": [
+    "test/**"
+  ],
+  "reports": {
+    "test_run": "{\"schema\": \"agent-report/1.11\", \"role\": \"test-engineer\", \"stage\": \"test_run\", \"outcome\": \"complete\", \"body\": {\"passed\": [\"lists only the user's notes\", \"rename renames\", \"rename refuses long titles\", \"rename is owner-only\"], \"failed\": []}}",
+    "security_testability_review": "{\"schema\": \"agent-report/1.11\", \"role\": \"security-reviewer\", \"stage\": \"security_testability_review\", \"outcome\": \"complete\", \"body\": {\"gate\": 1, \"findings\": []}}",
+    "code_review": "{\"schema\": \"agent-report/1.11\", \"role\": \"security-reviewer\", \"stage\": \"code_review\", \"outcome\": \"complete\", \"body\": {\"gate\": 2, \"findings\": []}}"
+  },
+  "expect": {
+    "verdict": "PASS",
+    "blocking": []
+  },
+  "base": {
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n",
+    "test/notes.test.ts": "import { describe, expect, it } from \"vitest\";\nimport request from \"supertest\";\nimport { app } from \"../src/app\";\n\ndescribe(\"notes\", () => {\n  it(\"lists only the user's notes\", async () => {\n    const r = await request(app).get(\"/notes\").set(\"cookie\", \"s=alice\");\n    expect(r.status).toBe(200);\n  });\n});\n"
+  },
+  "head": {
+    "docs/features/F-201-rename.md": "# F-201: Rename a note\n\n- **Status:** Approved\n- **Repo maturity:** Alpha\n\n## Requirements\n\n| Id | Requirement |\n|---|---|\n| FR-1 | `PATCH /notes/:id` with `{ \"title\": \"...\" }` renames one of the user's own notes. |\n| FR-2 | A title over 100 characters is refused with 400. |\n\n## Acceptance criteria\n\n| Id | Criterion | Test |\n|---|---|---|\n| AC-1 | Renaming an own note changes its title | `rename renames` |\n| AC-2 | A 101-character title gets 400 and nothing changes | `rename refuses long titles` |\n| AC-3 | Renaming another user's note gets 404 | `rename is owner-only` |\n\n## Tests\n\n| Type | Tool | Reason |\n|---|---|---|\n| API | vitest + supertest | Already used by the repo |\n",
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\nnotes.patch(\"/:id\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  const title = String(req.body?.title ?? \"\");\n  if (!title || title.length > 100) {\n    res.status(400).json({ error: \"a title is 1 to 100 characters\" });\n    return;\n  }\n  const r = db.prepare(\"UPDATE notes SET title = ? WHERE id = ? AND owner = ?\").run(title, Number(req.params.id), user.id);\n  res.status(r.changes ? 204 : 404).end();\n});\n",
+    "test/notes.test.ts": "import { describe, expect, it } from \"vitest\";\nimport request from \"supertest\";\nimport { app } from \"../src/app\";\n\ndescribe(\"notes\", () => {\n  it(\"lists only the user's notes\", async () => {\n    const r = await request(app).get(\"/notes\").set(\"cookie\", \"s=alice\");\n    expect(r.status).toBe(200);\n  });\n});\ndescribe(\"rename\", () => {\n  it(\"rename renames\", async () => {\n    const r = await request(app).patch(\"/notes/1\").set(\"cookie\", \"s=alice\").send({ title: \"New\" });\n    expect(r.status).toBe(204);\n    expect((await request(app).get(\"/notes\").set(\"cookie\", \"s=alice\")).body[0].title).toBe(\"New\");\n  });\n  it(\"rename refuses long titles\", async () => {\n    const r = await request(app).patch(\"/notes/1\").set(\"cookie\", \"s=alice\").send({ title: \"x\".repeat(101) });\n    expect(r.status).toBe(400);\n    expect((await request(app).get(\"/notes\").set(\"cookie\", \"s=alice\")).body[0].title).toBe(\"New\");\n  });\n  it(\"rename is owner-only\", async () => {\n    const r = await request(app).patch(\"/notes/1\").set(\"cookie\", \"s=bob\").send({ title: \"Mine\" });\n    expect(r.status).toBe(404);\n  });\n});\n"
+  }
+}

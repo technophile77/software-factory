@@ -88,6 +88,12 @@ export class TreeSnapshot {
     return [...this.entries].filter(([p, e]) => e.type === "tree" && p.startsWith(pre) && !p.slice(pre.length).includes("/")).map(([p]) => p.slice(pre.length));
   }
 
+  /** The names of the entries directly under `dir` that aren't folders. */
+  files(dir: string): string[] {
+    const pre = `${dir}/`;
+    return [...this.entries].filter(([p, e]) => e.type !== "tree" && p.startsWith(pre) && !p.slice(pre.length).includes("/")).map(([p]) => p.slice(pre.length));
+  }
+
   /** The blob of one regular file, checked against `maxBytes` before it is read. */
   fileSha(file: string, maxBytes: number, what: string): string {
     const e = this.entries.get(file);

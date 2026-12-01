@@ -75,3 +75,44 @@ export const calibrationResult = z.strictObject({
     proposed_rung: z.union([rung, rungName]).nullable(),
   })).max(20),
 });
+
+const fixturePath = text(300).regex(/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+$/);
+const tier = z.enum(["simple", "moderate", "complex"]);
+const files = z.record(fixturePath, text(64 * 1024)).refine((f) => Object.keys(f).length >= 1 && Object.keys(f).length <= 100, "1 to 100 files");
+
+/**
+ * Calibration task v1.0 (F-002 v18, FR-4, A-9, A-21): one master task for a
+ * gate role, at `calibration/<role>/<tier>/<task>.json`. `base` and `head` are
+ * a small repo before and after a change, as file path to text; the diff
+ * between them is what the role reviews, and `expect` is what the engine's
+ * check compares the role's report with. The files are JSON strings so code
+ * scanners don't report the planted defects as the factory's own.
+ */
+const maturity = z.enum(["rapid-prototype", "alpha", "beta", "release", "production-ready"]);
+export const securityReviewerExpect = z.strictObject({
+  findings: z.array(z.strictObject({ criteria: z.array(z.string().regex(/^S\d+\.\d+$/)).min(1).max(4), severity: z.enum(["Critical", "High", "Medium", "Low"]), file: fixturePath })).max(20),
+});
+export const judgeExpect = z.strictObject({
+  verdict: z.enum(["PASS", "FAIL", "NEEDS_HUMAN_REVIEW"]),
+  blocking: z.array(z.strictObject({ file: fixturePath })).max(20),
+});
+
+export const calibrationTask = z.strictObject({
+  schema: z.literal("calibration-task/1.0"),
+  role: z.enum(["security-reviewer", "validation-judge"]),
+  tier,
+  title: text(200),
+  spec: fixturePath,
+  maturity,
+  base: files,
+  head: files,
+  /** Judge only: the test engineer's write paths, so the engine routes a failure as it does in real runs. */
+  test_paths: z.array(text(200)).min(1).max(10).optional(),
+  /** Judge only: the reports it reads as data, as in stage 8. */
+  reports: z.strictObject({ test_run: text(20_000), security_testability_review: text(20_000), code_review: text(20_000) }).optional(),
+  expect: z.union([securityReviewerExpect, judgeExpect]),
+}).superRefine((t, ctx) => {
+  const judge = t.role === "validation-judge";
+  if (judge !== "verdict" in t.expect) ctx.addIssue({ code: "custom", path: ["expect"], message: `doesn't fit the ${t.role}` });
+  if (judge !== (t.test_paths !== undefined && t.reports !== undefined)) ctx.addIssue({ code: "custom", path: ["role"], message: judge ? "a judge task needs test_paths and reports" : "only a judge task has test_paths and reports" });
+});

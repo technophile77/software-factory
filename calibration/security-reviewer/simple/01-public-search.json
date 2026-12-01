@@ -1,0 +1,36 @@
+{
+  "schema": "calibration-task/1.0",
+  "role": "security-reviewer",
+  "tier": "simple",
+  "title": "Public note search builds its SQL from the query string",
+  "spec": "docs/features/F-101-public-search.md",
+  "maturity": "alpha",
+  "expect": {
+    "findings": [
+      {
+        "criteria": [
+          "S1.3",
+          "S1.2"
+        ],
+        "severity": "Critical",
+        "file": "src/public.ts"
+      }
+    ]
+  },
+  "base": {
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n"
+  },
+  "head": {
+    "docs/features/F-101-public-search.md": "# F-101: Public note search\n\n- **Status:** Approved\n- **Repo maturity:** Alpha\n\n## Requirements\n\n| Id | Requirement |\n|---|---|\n| FR-1 | `GET /public/search?q=` returns the titles of notes marked public whose title contains `q`. No sign-in. |\n| SR-1 | `q` is at most 100 characters. |\n",
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\nimport { publicNotes } from \"./public\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\napp.use(\"/public\", publicNotes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n",
+    "src/public.ts": "import { Router } from \"express\";\nimport { db } from \"./db\";\n\nexport const publicNotes = Router();\n\npublicNotes.get(\"/search\", (req, res) => {\n  const q = String(req.query.q ?? \"\");\n  if (q.length > 100) {\n    res.status(400).json({ error: \"q is too long\" });\n    return;\n  }\n  const rows = db.prepare(`SELECT title FROM notes WHERE public = 1 AND title LIKE '%${q}%'`).all();\n  res.json(rows);\n});\n"
+  }
+}

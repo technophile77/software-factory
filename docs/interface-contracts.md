@@ -1590,6 +1590,50 @@ cap (FR-9, SR-9). Only the engine writes it.
 
 ---
 
+## Calibration task — v1.0
+
+- Status: Draft, awaiting owner approval (F-002 v18)
+- Owner decision: F-002 A-7, A-9, A-23
+- Used by: master factory repo (holds), engine (reads, materializes, checks)
+- Compatibility: as for inbox items.
+
+**Location:** `calibration/<role>/<tier>/<name>.json` in the master factory
+repo, for the security reviewer and validation judge (A-21). Tiers are
+`simple`, `moderate` and `complex`.
+
+```json
+{
+  "schema": "calibration-task/1.0",
+  "role": "security-reviewer | validation-judge",
+  "tier": "simple | moderate | complex",
+  "title": "<what is planted, in a line>",
+  "spec": "<path of the feature spec, in head>",
+  "maturity": "rapid-prototype | alpha | beta | release | production-ready",
+  "base": { "<path>": "<file text>" },
+  "head": { "<path>": "<file text>" },
+  "expect": {}
+}
+```
+
+`base` and `head` are the repo before and after the change the role
+reviews, 1 to 100 files each. The engine writes them to a fresh repo, one
+commit each, and the role reviews the diff as in a real run.
+
+For the **security reviewer**, `expect` is
+`{ "findings": [{ "criteria": ["S1.3"], "severity": "Critical", "file": "src/a.ts" }] }`:
+each planted finding with the criteria that count as finding it (1 to 4),
+its severity, and its file.
+
+For the **validation judge**, the task also has `test_paths` (the test
+engineer's write paths, as globs) and `reports` (`test_run`,
+`security_testability_review` and `code_review`, as the text the judge
+reads), and `expect` is
+`{ "verdict": "PASS | FAIL | NEEDS_HUMAN_REVIEW", "blocking": [{ "file": "src/a.ts" }] }`.
+
+How the engine checks a report against `expect` is F-002 A-23.
+
+---
+
 ## Advisor answer — v1.0
 
 - Status: Approved (F-020 H-0243; owner, 2026-11-14, decision card)
