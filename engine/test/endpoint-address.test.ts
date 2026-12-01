@@ -94,6 +94,23 @@ describe("resolveEndpoint", () => {
     expect(calls).toBe(1);
   });
 
+  it("FR-2a: with ip 4, uses only the IPv4 answers, so public IPv6 answers beside a LAN address don't refuse it", async () => {
+    const mixed = answers("fe80::1", "2600:1700::5", "192.168.1.20");
+    await expect(resolveEndpoint(base, mixed, [])).rejects.toThrow(/both private and public/);
+    expect(await resolveEndpoint({ ...base, ip: 4 }, mixed, [])).toMatchObject({ class: "private", address: "192.168.1.20" });
+  });
+
+  it("FR-2a: with ip 6, uses only the IPv6 answers, and still refuses a mix of private and public among them", async () => {
+    await expect(resolveEndpoint({ ...base, ip: 6 }, answers("fd00::5", "2600:1700::5", "192.168.1.20"), [])).rejects.toThrow(/both private and public/);
+    expect(await resolveEndpoint({ ...base, ip: 6 }, answers("fd00::5", "192.168.1.20"), [])).toMatchObject({ address: "fd00::5" });
+  });
+
+  it("FR-2a: refuses a host with no answer of the chosen version, and reads the version from the address, not the reported family", async () => {
+    await expect(resolveEndpoint({ ...base, ip: 4 }, answers("fe80::1", "2600:1700::5"), [])).rejects.toThrow(/no IPv4 addresses/);
+    const mislabelled = async () => [{ address: "2600:1700::5", family: 4 }];
+    await expect(resolveEndpoint({ ...base, ip: 4 }, mislabelled, [])).rejects.toThrow(/no IPv4 addresses/);
+  });
+
   it("pins the first answer of a private name and splits the URL", async () => {
     const pinned = await resolveEndpoint(base, answers("192.168.1.20", "192.168.1.21"));
     expect(pinned).toEqual({ name: "ep", class: "private", scheme: "http", host: "llm.local", address: "192.168.1.20", port: 8080, basePath: "/v1" });

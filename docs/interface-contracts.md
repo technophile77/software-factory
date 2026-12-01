@@ -1303,9 +1303,9 @@ renew it (SR-5).
 
 ---
 
-## Model endpoints file — v1.0
+## Model endpoints file — v1.1
 
-- Status: Approved (H-0135, owner, decision card, 2026-11-13)
+- Status: Approved (H-0135, owner, decision card, 2026-11-13); v1.1 adds the optional `ip` key (F-013 FR-2a, owner, decision card, 2026-11-30)
 - Owner decision: F-013 (configurable model endpoints), ADR 0019
 - Used by: engine (reads it, generates the LiteLLM configuration, pins
   addresses), owner (edits it)
@@ -1329,6 +1329,7 @@ endpoints:
     billing: local                   # local | per_token | subscription
     deadline: { margin_s: 60 }       # optional, 10..3600, default 60
     allow_loopback: false            # default false
+    ip: 4                            # optional, 4 | 6: use only that IP version's addresses (v1.1)
   hosted:
     base_url: https://<provider host>
     model: <model id>

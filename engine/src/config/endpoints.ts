@@ -41,6 +41,8 @@ export type Endpoint = EndpointBilling & {
   max_sessions: number;
   deadline: { margin_s: number };
   allow_loopback: boolean;
+  /** F-013 FR-2a: only addresses of this IP version are used for the host; absent means both. */
+  ip?: 4 | 6;
 };
 
 /** The parsed endpoints file; empty when the file doesn't exist. */
@@ -110,7 +112,7 @@ function checkEndpoint(name: string, e: unknown): Endpoint {
   const where = `endpoint '${name}'`;
   const fail = (m: string) => new EndpointsError(`${ENDPOINTS_FILE}: ${where} ${m}`);
   if (!isObj(e)) throw fail("must be a mapping.");
-  onlyKeys(e, ["base_url", "model", "api", "api_key_ref", "max_sessions", "billing", "prices", "plan", "deadline", "allow_loopback"], where);
+  onlyKeys(e, ["base_url", "model", "api", "api_key_ref", "max_sessions", "billing", "prices", "plan", "deadline", "allow_loopback", "ip"], where);
   const base_url = checkBaseUrl(e.base_url, where);
   if (typeof e.model !== "string" || !MODEL_RE.test(e.model)) throw fail("needs a model id.");
   if (e.api !== "anthropic" && e.api !== "openai") throw fail("needs api: anthropic or openai.");
@@ -129,6 +131,7 @@ function checkEndpoint(name: string, e: unknown): Endpoint {
     }
   }
   if (e.allow_loopback !== undefined && typeof e.allow_loopback !== "boolean") throw fail("allow_loopback must be true or false.");
+  if (e.ip !== undefined && e.ip !== 4 && e.ip !== 6) throw fail("ip must be 4 or 6.");
   const billing = checkBilling(e, where);
   return {
     name,
@@ -139,6 +142,7 @@ function checkEndpoint(name: string, e: unknown): Endpoint {
     max_sessions,
     deadline: { margin_s },
     allow_loopback: e.allow_loopback === true,
+    ...(e.ip !== undefined ? { ip: e.ip as 4 | 6 } : {}),
     ...billing,
   };
 }
