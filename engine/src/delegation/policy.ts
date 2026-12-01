@@ -46,10 +46,11 @@ export interface Source {
 /**
  * FR-2: effect types that always go to the owner. Credentials (`pins`),
  * accepting a risk, MCP approvals, CI jobs, hygiene, spec sign-off and the
- * auto-merge hold; the item kinds below cover promotions, hygiene and
+ * auto-merge hold, and the validation judge's questions for the owner
+ * (`judgecall`, owner 2026-12-01: "always ask me"); the item kinds below cover promotions, hygiene and
  * sign-off whatever their effect.
  */
-const FLOOR_EFFECTS: ReadonlySet<string> = new Set(["pins", "st_review_risk", "st_review_choice", "late_owner_choice", "mcpapprove", "ci_jobs", "hygiene_pr", "spec_signoff", "automergehold", "release", "tag", "token"]);
+const FLOOR_EFFECTS: ReadonlySet<string> = new Set(["pins", "st_review_risk", "st_review_choice", "late_owner_choice", "mcpapprove", "ci_jobs", "hygiene_pr", "spec_signoff", "automergehold", "judgecall", "release", "tag", "token"]);
 const FLOOR_KINDS: ReadonlySet<string> = new Set(["hygiene", "spec", "maturity"]);
 /** FR-12, FR-13 (c): the only Security items the orchestrator may decide. */
 const SECURITY_EXCEPTIONS: ReadonlySet<string> = new Set(["breach", "ask"]);

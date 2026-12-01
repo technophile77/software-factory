@@ -853,22 +853,16 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
     return { w, gh, e, s, feature, turns };
   }
 
-  it("AC-1, AC-8: with the setting covering the repo, the orchestrator decides the judge's call, the feature goes on, and a Review is filed", async () => {
-    const { w, e, s, feature, turns } = await toJudge("rapid-prototype");
-    await until("the orchestrator's choice applied", () => e.feature("acme", feature)?.state.build.actions.includes("to_pull_request") ?? false, 90_000);
-    const item = items(w).find((i) => i.record.effect?.type === "builddecision")!;
-    expect(item.record).toMatchObject({ status: "decided", decided_by: "orchestrator", blocking: false, category: "Product" });
-    const actions = item.record.history.map((h: { action: string }) => h.action);
-    expect(actions).toEqual(expect.arrayContaining(["delegated", "decided", "effect_done"]));
-    expect(item.record.history.find((h: { action: string }) => h.action === "delegated")).toMatchObject({ policy_version: 3 });
-    const decided = item.record.history.find((h: { action: string }) => h.action === "decided");
-    expect(decided).toMatchObject({ by: "engine", option: "C", report_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    expect(item.record.history.some((h: { by: string }) => h.by === "owner")).toBe(false);
-    const stored = git(w.config, "show", `factory/state:runs/${feature}/decide/orchestrator-1.json`);
-    expect(JSON.parse(stored)).toMatchObject({ role: "orchestrator", stage: "decide", body: { gate: "decide", choice: "C" } });
-    expect(s.count.orchestrator).toBe(1);
-    expect(turns[0]).toContain(`Decide inbox item ${item.record.id} of ${feature}`);
-    expect(e.feature("acme", feature)!.state.build.events.find((x) => x.action === "to_pull_request")).toMatchObject({ item: item.record.id });
+  it("F-015 FR-37: even with the setting covering the repo, the judge's call is the owner's, and the owner's answer reaches the judge", async () => {
+    const { w, e, s, feature } = await toJudge("rapid-prototype");
+    await until("the judge's call", () => e.feature("acme", feature)?.state.build.actions.includes("needs_human") ?? false, 90_000);
+    await pollUntil(w, "a poll after the call", () => true);
+    await new Promise((r) => setTimeout(r, 1000));
+    const item = items(w).find((i) => i.record.effect?.type === "judgecall")!;
+    expect(item.record).toMatchObject({ status: "open", blocking: true, category: "Product", effect: { questions: 'needs the owner: "Export format"' } });
+    expect(item.record.decided_by).toBeUndefined();
+    expect(item.record.history.some((h: { action: string }) => h.action === "delegated")).toBe(false);
+    expect(s.count.orchestrator ?? 0).toBe(0);
   }, 150_000);
 
   it("AC-2: a repo above the setting keeps the judge's call for the owner, with no orchestrator session", async () => {
@@ -876,7 +870,7 @@ require("fs").writeFileSync(a[a.indexOf("--output") + 1], JSON.stringify({ resul
     await until("the judge's call", () => e.feature("acme", feature)?.state.build.actions.includes("needs_human") ?? false, 90_000);
     await pollUntil(w, "a poll after the call", () => true);
     await new Promise((r) => setTimeout(r, 1000));
-    const item = items(w).find((i) => i.record.effect?.type === "builddecision")!;
+    const item = items(w).find((i) => i.record.effect?.type === "judgecall")!;
     expect(item.record.status).toBe("open");
     expect(item.record.decided_by).toBeUndefined();
     expect(s.count.orchestrator ?? 0).toBe(0);

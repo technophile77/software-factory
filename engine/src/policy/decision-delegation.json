@@ -1,7 +1,8 @@
 {
   "schema": "decision-delegation/1.0",
-  "version": 3,
+  "version": 4,
   "sources": [
+    { "match": { "kind": "decision", "effect_type": "judgecall" }, "who": "owner", "rework": "none" },
     { "match": { "kind": "decision", "effect_type": "builddecision" }, "who": "delegable", "rework": "build" },
     { "match": { "kind": "decision", "effect_type": "whatnext" }, "who": "delegable", "rework": "build" },
     { "match": { "kind": "decision", "effect_type": "depcancelled" }, "who": "delegable", "rework": "build" },

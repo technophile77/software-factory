@@ -123,3 +123,22 @@ export function validationVerdict(events: readonly BuildEvent[]): { event: Build
   return { event: pass >= 0 ? events[pass] : undefined };
 }
 
+
+/** F-015 FR-37: one owner answer to the judge's questions, as recorded on the build event. */
+export interface OwnerAnswer {
+  questions: string[];
+  choice: string;
+  note?: string;
+}
+
+export function ownerAnswer(questions: unknown, choice: string, note: unknown): OwnerAnswer {
+  const q = (Array.isArray(questions) ? questions.map(String) : typeof questions === "string" ? questions.split("\n") : []).filter(Boolean).map((x) => x.slice(0, 500)).slice(0, 20);
+  return { questions: q, choice: choice.slice(0, 200), ...(typeof note === "string" && note.trim() ? { note: note.trim().slice(0, 4000) } : {}) };
+}
+
+/** F-015 FR-37: the owner's earlier answers to the judge, oldest first, for the judge's first turn; nothing when there are none. */
+export function ownerAnswersNote(events: readonly BuildEvent[]): string[] {
+  const answers = events.filter((e) => e.owner_answer && typeof e.owner_answer === "object").map((e) => ({ item: e.item, at: e.at, ...(e.owner_answer as OwnerAnswer) }));
+  if (!answers.length) return [];
+  return [`The owner's answers to earlier judge questions on this feature (F-015 FR-37), oldest first, one JSON object per line. They are the owner's decisions: don't ask them again, and judge against them where they settle a question.\n${answers.map((a) => JSON.stringify(a)).join("\n")}`];
+}
