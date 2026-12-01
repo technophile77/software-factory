@@ -98,6 +98,7 @@ export function ciJobsItem(o: { feature: string; repo: string; jobs: readonly Pl
     }),
     ...o.jobs.filter((j) => j.scheduled).map((j) => ({ engine: `\`${j.request.job}\` runs on a weekly schedule, up to ${j.timeout} minutes a run. ${catalog.risks.schedule}` })),
     ...o.jobs.filter((j) => j.scheduledOnly).map((j) => ({ engine: `\`${j.request.job}\`: ${catalog.risks.scheduled_only}` })),
+    ...o.jobs.filter((j) => j.request.action !== "remove" && j.request.template === "gitleaks" && j.request.params.pr_range).map((j) => ({ engine: `\`${j.request.job}\`: ${catalog.risks.pr_range}` })),
     ...o.jobs.flatMap((j): Part[] => {
       if (j.request.action === "remove" || j.request.template !== "test-command" || !j.request.params.artifacts.length) return [];
       return [{ engine: `\`${j.request.job}\` uploads ${j.request.params.artifacts.map((a) => `\`${a.path}\` as \`${a.name}\``).join(", ")}. ${catalog.risks.artifacts}` }];

@@ -36,6 +36,15 @@ at every severity: no findings).
 | 10 | S4.3 | Low | No | A new third-party action enters the catalog. | SR-15: pin `actions/upload-artifact` by full SHA (v7.0.2, released 2026-10-07, past the two-week wait), changed only by a hygiene item (H-0319). |
 | 11 | Testability | Low | No | A scheduled-only job never reports on a pull request, so counting it as covering `ci_only` tests or asking for it to be required would hold a PR forever. | FR-17: it covers no `ci_only` test, and the engine never names it as a check to make required (AC-18). |
 
+## v10 delta (FR-22, 2026-12-01)
+
+Scope: the `schedule`, `schedule_cron` and `pr_range` options on `gitleaks`. Checked against S6.1 and S8.3 (CI) and S3.3 (secret scanning). actionlint and zizmor run on the rendered fixture `secret-scan-weekly` in the factory's `ci-templates` job; they weren't run in the cloud container.
+
+| # | Criterion | Severity | Blocks? | Finding | Recommendation |
+|---|---|---|---|---|---|
+| 12 | S6.1 (script injection) | Low | No | The PR range needs the base and head SHAs from the pull request event. Written into the script as expressions, event data could be injected into the shell. | FR-22: both SHAs reach the step only through `env:`, and the script reads `$BASE_SHA` and `$HEAD_SHA` (AC-25 checks that the script has no expression). SHAs are hex set by GitHub, so the risk is low even so. |
+| 13 | S3.3 | Low | No | A PR-range scan doesn't report a secret that's already in main's history. | FR-22: pushes to main, manual runs and the weekly run still scan the full history; the item states this risk from the catalog. |
+
 ## Threat model (S9.7)
 
 STRIDE over the parts this feature adds: the test engineer's request, the

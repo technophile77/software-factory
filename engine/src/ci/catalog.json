@@ -57,6 +57,7 @@
     "branch": "Gates on branch coverage (the report's branch-rate) instead of line coverage.",
     "schedule": "Also runs weekly on main, so it uses Actions minutes even when nothing changes (billed on private repos).",
     "scheduled_only": "Runs only weekly on main and when started by hand, never on pull requests or pushes, so it can't be a required check and doesn't count for this feature's CI-only tests. Its failures show on the Actions tab, not on a pull request.",
-    "artifacts": "When the job fails, uploads the listed paths from the runner as a build artifact, kept for 7 days. Anyone who can read the repo can download it (anyone at all for a public repo). The job has no secrets and its checkout keeps no credentials, so it holds only what the job's own commands wrote there."
+    "artifacts": "When the job fails, uploads the listed paths from the runner as a build artifact, kept for 7 days. Anyone who can read the repo can download it (anyone at all for a public repo). The job has no secrets and its checkout keeps no credentials, so it holds only what the job's own commands wrote there.",
+    "pr_range": "On a pull request, scans only the pull request's own commits, so a secret already in main's history isn't reported there; pushes to main, runs started by hand and the weekly run (if set) still scan the full history."
   }
 }

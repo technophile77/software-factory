@@ -596,6 +596,36 @@ describe("F-026 v10 FR-21: the test run waits for the owner's answer on a CI ite
   });
 });
 
+describe("F-026 v10 FR-22: secret scan with a weekly run and a pull-request range (mesbot F-005 FR-21)", () => {
+  const scan = { repo: "mesbot", job: "secret-scan", action: "add", template: "gitleaks", params: { schedule: true, schedule_cron: "0 5 * * 0", pr_range: true }, covers: [], reason: "F-005 FR-21." };
+
+  it("AC-25: a weekly full-history run, and on a pull request only its own commits, with the SHAs passed through env", () => {
+    const out = rendered(scan);
+    const doc = YAML.parse(out.content) as { on: Record<string, unknown>; jobs: Record<string, { steps: Array<Record<string, unknown>> }> };
+    expect(Object.keys(doc.on).sort()).toEqual(["pull_request", "push", "schedule", "workflow_dispatch"]);
+    expect(doc.on.schedule).toEqual([{ cron: "0 5 * * 0" }]);
+    const steps = doc.jobs["factory-secret-scan"]!.steps;
+    const pr = steps.find((x) => x.name === "Scan the pull request's commits")!;
+    expect(pr).toMatchObject({ if: "github.event_name == 'pull_request'", env: { BASE_SHA: "${{ github.event.pull_request.base.sha }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" } });
+    expect(String(pr.run)).toContain('--log-opts="$BASE_SHA..$HEAD_SHA"');
+    expect(String(pr.run)).not.toContain("${{");
+    expect(steps.find((x) => x.name === "Scan history")).toMatchObject({ if: "github.event_name != 'pull_request'" });
+    expect(renderedProblems(out.path, out.content)).toEqual([]);
+    const item = ciJobsItem({ feature: "F-005", repo: "o/mesbot", jobs: planJobs([scan], "mesbot", EMPTY).jobs, record: "ci/x.json", diff: "d", key: "k" });
+    expect(JSON.stringify(item)).toContain("scans only the pull request's own commits");
+  });
+
+  it("AC-25: without the options the scan is as before; schedule_cron without schedule is refused", () => {
+    const plain = rendered({ ...scan, params: {} });
+    expect(plain.content).not.toContain("schedule:");
+    expect(plain.content).not.toContain("log-opts");
+    expect(plain.content).not.toContain("if:");
+    const refused = planJobs([{ ...scan, params: { schedule_cron: "0 5 * * 0" } }], "mesbot", EMPTY);
+    expect(refused.jobs).toEqual([]);
+    expect(refused.refused[0]!.why).toMatch(/schedule_cron needs schedule: true/);
+  });
+});
+
 describe("F-026 v8 FR-19: a scheduled job may set its weekly time (mesbot F-005 A-001)", () => {
   const fuzz = { repo: "mesbot", job: "fuzz", action: "add", template: "test-command", params: { runtime: py, run: ["python", "tests/fuzz_harness.py"], triggers: "scheduled", schedule_cron: "0 6 * * 1" }, covers: ["AC-14"], reason: "Bounded fuzz run." };
 

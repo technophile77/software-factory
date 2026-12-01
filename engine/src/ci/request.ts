@@ -89,7 +89,14 @@ const coverage = testCommand.extend({
   measure: z.enum(["line", "branch"]).default("line"),
 });
 
-const gitleaks = z.strictObject({ timeout_minutes: z.number().int().min(1).max(60).default(15) });
+const gitleaks = z.strictObject({
+  /** F-026 FR-22: also scan the full history weekly on main. */
+  schedule: z.boolean().default(false),
+  schedule_cron: weeklyAt.optional(),
+  /** F-026 FR-22: on a pull request, scan only the pull request's commits; pushes and the schedule still scan the full history. */
+  pr_range: z.boolean().default(false),
+  timeout_minutes: z.number().int().min(1).max(60).default(15),
+});
 
 const semgrep = z.strictObject({
   /** Registry rule sets (`p/<name>`) or rule files in the repo. */
@@ -112,7 +119,7 @@ const TIMED = "schedule_cron needs schedule: true or triggers: scheduled";
 export const PARAMS = {
   "test-command": testCommandJob.refine(timed, TIMED),
   coverage: coverage.refine(timed, TIMED),
-  gitleaks,
+  gitleaks: gitleaks.refine(timed, TIMED),
   semgrep,
   "osv-scanner": osv.refine(timed, TIMED),
 } as const;
