@@ -36,6 +36,14 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1000
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "simple",
+              "moderate",
+              "complex"
+            ]
           }
         },
         "required": [
@@ -90,6 +98,10 @@
       }
     },
     "trial_basis": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "tier_basis": {
       "type": "string",
       "maxLength": 2000
     }

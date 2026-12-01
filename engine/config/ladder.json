@@ -1,22 +1,23 @@
 {
   "schema": "factory.model-ladder/1",
   "rungs": [
-    { "rung": "claude-haiku-5-5@low", "model": "claude-haiku-5-5", "effort": "low", "trial_usd": 0.02 },
-    { "rung": "claude-haiku-5-5@medium", "model": "claude-haiku-5-5", "effort": "medium", "trial_usd": 0.025 },
-    { "rung": "claude-haiku-5-5@high", "model": "claude-haiku-5-5", "effort": "high", "trial_usd": 0.03 },
-    { "rung": "claude-sonnet-5-5@low", "model": "claude-sonnet-5-5", "effort": "low", "trial_usd": 0.4 },
-    { "rung": "claude-sonnet-5-5@medium", "model": "claude-sonnet-5-5", "effort": "medium", "trial_usd": 0.45 },
-    { "rung": "claude-sonnet-5-5@high", "model": "claude-sonnet-5-5", "effort": "high", "trial_usd": 0.55 },
-    { "rung": "claude-opus-5-5@low", "model": "claude-opus-5-5", "effort": "low", "trial_usd": 0.8 },
-    { "rung": "claude-opus-5-5@medium", "model": "claude-opus-5-5", "effort": "medium", "trial_usd": 0.9 },
-    { "rung": "claude-opus-5-5@high", "model": "claude-opus-5-5", "effort": "high", "trial_usd": 1.1 },
-    { "rung": "claude-opus-5-5@max", "model": "claude-opus-5-5", "effort": "max", "trial_usd": 1.6 },
-    { "rung": "claude-fable-5-2@high", "model": "claude-fable-5-2", "effort": "high", "trial_usd": 2.2 }
+    { "rung": "claude-haiku-5-5@low", "model": "claude-haiku-5-5", "effort": "low", "trial_usd": 0.02, "tier": "simple" },
+    { "rung": "claude-haiku-5-5@medium", "model": "claude-haiku-5-5", "effort": "medium", "trial_usd": 0.025, "tier": "simple" },
+    { "rung": "claude-haiku-5-5@high", "model": "claude-haiku-5-5", "effort": "high", "trial_usd": 0.03, "tier": "simple" },
+    { "rung": "claude-sonnet-5-5@low", "model": "claude-sonnet-5-5", "effort": "low", "trial_usd": 0.4, "tier": "simple" },
+    { "rung": "claude-sonnet-5-5@medium", "model": "claude-sonnet-5-5", "effort": "medium", "trial_usd": 0.45, "tier": "moderate" },
+    { "rung": "claude-sonnet-5-5@high", "model": "claude-sonnet-5-5", "effort": "high", "trial_usd": 0.55, "tier": "moderate" },
+    { "rung": "claude-opus-5-5@low", "model": "claude-opus-5-5", "effort": "low", "trial_usd": 0.8, "tier": "moderate" },
+    { "rung": "claude-opus-5-5@medium", "model": "claude-opus-5-5", "effort": "medium", "trial_usd": 0.9, "tier": "complex" },
+    { "rung": "claude-opus-5-5@high", "model": "claude-opus-5-5", "effort": "high", "trial_usd": 1.1, "tier": "complex" },
+    { "rung": "claude-opus-5-5@max", "model": "claude-opus-5-5", "effort": "max", "trial_usd": 1.6, "tier": "complex" },
+    { "rung": "claude-fable-5-2@high", "model": "claude-fable-5-2", "effort": "high", "trial_usd": 2.2, "tier": "complex" }
   ],
   "floors": {
     "security-reviewer": "claude-sonnet-5-5@medium",
     "validation-judge": "claude-sonnet-5-5@medium"
   },
   "prices": [],
+  "tier_basis": "Tier bands (F-002 A-26): Haiku and Sonnet at low effort stand for simple work, Sonnet at medium or high and Opus at low for moderate, and Opus at medium or above and Fable for complex. A run's derived complexity is the tier of the median rung its roles ran on (FR-16); it is reported only and never changes the manifest's preset.",
   "trial_basis": "Seed estimate of one gate-role calibration trial (F-002 A-25): about 150k input tokens and, by effort, 8k (low), 15k (medium), 25k (high) or 50k (max) output tokens, at list prices as of 2026-11-03 (Haiku 5.5 $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20, Fable 5.2 $8/$40 per million input/output tokens), rounded up. A role's measured median replaces it once that rung has 3 runs."
 }

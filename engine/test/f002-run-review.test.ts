@@ -132,3 +132,38 @@ describe("F-002 step-up and step-down triggers (A-5, FR-12 to FR-14)", () => {
     expect(triggers(history("test-engineer", 9, 0), review("test-engineer"), ladder)).toEqual([]);
   });
 });
+
+describe("F-002 FR-16, A-26: derived complexity from the ladder's tier bands", () => {
+  const rungs = (...rs: string[]) => input({ ladder, reports: rs.map((rung, i) => ({ role: `role-${i}`, rung })) });
+
+  it("every master rung has a tier, and a higher rung never has a simpler one", () => {
+    expect(ladder.order.every((r) => ladder.tiers.has(r))).toBe(true);
+    const doc = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "config", "ladder.json"), "utf8")) as { rungs: Array<{ tier?: string }> };
+    doc.rungs[0]!.tier = "complex";
+    expect(() => parseLadder(doc)).toThrow(/below a cheaper rung's tier/);
+  });
+
+  it("AC-16: a project whose roles all run on simple-tier rungs is derived simple, whatever its preset", () => {
+    expect(buildRunReview(rungs("claude-haiku-5-5@high", "claude-sonnet-5-5@low", "claude-haiku-5-5@low")).derived_complexity).toBe("simple");
+  });
+
+  it("is the median rung's tier, the lower middle rung on an even count, with bare model ids at their high rung", () => {
+    expect(buildRunReview(rungs("claude-haiku-5-5@low", "claude-sonnet-5-5@high", "claude-opus-5-5@max")).derived_complexity).toBe("moderate");
+    expect(buildRunReview(rungs("claude-sonnet-5-5@low", "claude-opus-5-5@high")).derived_complexity).toBe("simple");
+    expect(buildRunReview(rungs("claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5-5@medium")).derived_complexity).toBe("complex");
+  });
+
+  it("leaves out rungs off the ladder and is absent when nothing is on it or there is no ladder", () => {
+    expect(buildRunReview(rungs("lan/qwen3", "claude-opus-5-5@high")).derived_complexity).toBe("complex");
+    expect(buildRunReview(rungs("lan/qwen3")).derived_complexity).toBeUndefined();
+    expect(buildRunReview(input()).derived_complexity).toBeUndefined();
+  });
+
+  it("is kept with each role's run in the history, which moves to v1.1", () => {
+    const old: RoleHistory = { ...emptyHistory(), schema: "role-history/1.0" };
+    const h = addToHistory(old, buildRunReview(rungs("claude-sonnet-5-5@medium")), "2026-12-01T00:00:00Z");
+    expect(h.schema).toBe("role-history/1.1");
+    expect(h.roles["role-0"]![0]).toMatchObject({ rung: "claude-sonnet-5-5@medium", derived_complexity: "moderate" });
+    expect(() => jsonFileContent(".factory/tuning/history.json", h, roleHistory)).not.toThrow();
+  });
+});

@@ -362,6 +362,16 @@ export const INBOX_POLL_MS = 60_000;
 /** F-023 FR-4: how often projects/ is checked; AC-2 asks for a new project within 10 seconds. */
 export const PROJECT_POLL_MS = 5_000;
 
+/** F-023 FR-8: the engine folder's per-project folders and socket, by the project's name, never its path. */
+export function projectFolderKey(name: string): string {
+  return sha256Hex(`project:${name}`).slice(0, 16);
+}
+
+/** F-002 FR-25: the engine-owned folder for one project's promptfoo files, outside Git. */
+export function promptfooDir(home: string, name: string): string {
+  return path.join(home, "promptfoo", projectFolderKey(name));
+}
+
 export function defaultEngineHome(): string {
   if (process.platform === "win32") {
     return path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"), "software-factory", "engine");
@@ -741,8 +751,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return false;
   }
 
-  /** F-023 FR-8: the engine folder's per-project folders and socket, by the project's name, never its path. */
-  const folderKey = (p: Project) => sha256Hex(`project:${p.name}`).slice(0, 16);
+  const folderKey = (p: Project) => projectFolderKey(p.name!);
 
   /**
    * F-023 FR-8: state an engine kept under the config repo's path (pins, run
@@ -3638,7 +3647,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         const rung = typeof r.rung === "string" ? r.rung : typeof r.model === "string" ? r.model : null;
         if (typeof r.role === "string" && rung) reports.push({ role: r.role, rung, ...(r.usage ? { usage: r.usage } : {}) });
       }
-      const review = buildRunReview({ feature: f.id, outcome, reports, events: f.state.build.events, readinessSendBacks: f.state.readinessSendBacks });
+      const review = buildRunReview({ feature: f.id, outcome, reports, events: f.state.build.events, readinessSendBacks: f.state.readinessSendBacks, ladder: p.ladder ?? null });
       let history = addToHistory(await readRoleHistory(p), review, iso(clock.now()));
       for (const t of triggers(history, review, p.ladder ?? null)) {
         const entry = review.roles.find((x) => x.role === t.role)!;
@@ -6067,7 +6076,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const plan = await calibrationPlan(p, role, tier);
       // SR-9: the cap is 1.5 times what the owner approved, even if the estimate has moved since.
       const shown = Math.min(plan.estimate, approvedEstimate);
-      const configDir = path.join(home, "promptfoo", folderKey(p));
+      const configDir = promptfooDir(home, p.name!);
       ensureOwnerDir(configDir);
       const script = path.join(path.dirname(o.agents!.proxyScript), "calibration-child.mjs");
       const runners = new Map<string, ReturnType<typeof calibrationRunner>>();
@@ -6077,7 +6086,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         run: (rung, capLeft) => {
           const runner = calibrationRunner(p, rung, plan.tasks);
           runners.set(rung, runner);
-          return runBatch({ script, configDir, tasks: ids, repeat: REPEAT, cap: capLeft, perTrial: plan.perTrial.get(rung)!, runner });
+          return runBatch({ script, configDir, description: `${item}: ${role} at ${rung}`, tasks: ids, repeat: REPEAT, cap: capLeft, perTrial: plan.perTrial.get(rung)!, runner });
         },
         gate: (rung) => ({ missedCritical: runners.get(rung)?.missedCritical() ?? false }),
       });

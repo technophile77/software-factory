@@ -1,7 +1,7 @@
 /** F-002 SR-12: the messages between the engine and its promptfoo child process. */
 
 export type ParentMessage =
-  | { type: "evaluate"; tasks: string[]; repeat: number }
+  | { type: "evaluate"; tasks: string[]; repeat: number; description: string }
   | { type: "abort" }
   | { type: "trial_result"; id: number; output: string; cost: number; tokens: number; error?: string }
   | { type: "check_result"; id: number; pass: boolean; reason: string };

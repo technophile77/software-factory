@@ -1,4 +1,4 @@
-import type { Ladder } from "../config/ladder";
+import type { Ladder, TierName } from "../config/ladder";
 import type { z } from "zod";
 import type { roleHistory, runReview } from "../schemas/tuning";
 
@@ -45,6 +45,8 @@ export interface ReviewInput {
   events: readonly EventFacts[];
   /** Times the readiness gate sent the spec back (F-016). */
   readinessSendBacks: number;
+  /** FR-16: the master ladder, for the derived complexity; none on a factory version without one. */
+  ladder?: Ladder | null;
 }
 
 const ZERO: Usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0, duration_s: 0 };
@@ -97,10 +99,38 @@ export function buildRunReview(i: ReviewInput): RunReview {
       testing_escalation: escalated && attributed.length > 0,
     };
   });
-  return { schema: "run-review/1.1", feature: i.feature, outcome: i.outcome, not_tracked: [...NOT_TRACKED], roles };
+  const derived = i.ladder ? derivedComplexity(i.ladder, roles.map((r) => r.rung)) : null;
+  return { schema: "run-review/1.1", feature: i.feature, outcome: i.outcome, ...(derived ? { derived_complexity: derived } : {}), not_tracked: [...NOT_TRACKED], roles };
 }
 
-export const emptyHistory = (): RoleHistory => ({ schema: "role-history/1.0", roles: {}, suggestions: [] });
+/**
+ * Where a rung sits on the ladder's seed order. A bare model id is the model
+ * at its own default effort, placed at that model's `high` rung, the SDK's
+ * default for these models; -1 when the rung isn't on the ladder (an endpoint
+ * rung, or a model the ladder doesn't list).
+ */
+function ladderIndex(ladder: Ladder, rung: string): number {
+  let at = ladder.order.indexOf(rung);
+  if (at < 0 && !rung.includes("@")) {
+    at = ladder.order.indexOf(`${rung}@high`);
+    if (at < 0) at = ladder.order.map((x) => x.slice(0, x.lastIndexOf("@"))).lastIndexOf(rung);
+  }
+  return at;
+}
+
+/**
+ * FR-16, A-26: the tier of the median rung the roles ran on, from the tier
+ * bands in the ladder. With an even count the lower of the two middle rungs
+ * counts. Rungs off the ladder are left out; null when none is on it or the
+ * median rung has no tier. It never changes the manifest's preset (A-6).
+ */
+export function derivedComplexity(ladder: Ladder, rungs: readonly string[]): TierName | null {
+  const at = rungs.map((r) => ladderIndex(ladder, r)).filter((i) => i >= 0).sort((a, b) => a - b);
+  if (!at.length) return null;
+  return ladder.tiers.get(ladder.order[at[Math.floor((at.length - 1) / 2)]!]!) ?? null;
+}
+
+export const emptyHistory = (): RoleHistory => ({ schema: "role-history/1.1", roles: {}, suggestions: [] });
 
 /**
  * FR-17: adds the review's roles to the history. A feature reviewed again
@@ -110,14 +140,18 @@ export function addToHistory(h: RoleHistory, review: RunReview, at: string): Rol
   const roles = { ...h.roles };
   const dropped = new Map<string, number>();
   for (const r of review.roles) {
-    const entry = { feature: review.feature, at, rung: r.rung, attributed: r.attributed_failures.length, testing_escalation: r.testing_escalation ?? false, first_try_pass: r.first_try_pass };
+    const entry = {
+      feature: review.feature, at, rung: r.rung, attributed: r.attributed_failures.length, testing_escalation: r.testing_escalation ?? false, first_try_pass: r.first_try_pass,
+      ...(review.derived_complexity ? { derived_complexity: review.derived_complexity } : {}),
+    };
     const all = [...(roles[r.role] ?? []).filter((x) => x.feature !== review.feature), entry];
     dropped.set(r.role, Math.max(0, all.length - HISTORY_RUNS));
     roles[r.role] = all.slice(-HISTORY_RUNS);
   }
   // `runs_at_filing` counts the role's runs in the window, so it moves with the window when old runs drop out.
   const suggestions = h.suggestions.map((s) => (dropped.get(s.role) ? { ...s, runs_at_filing: Math.max(0, s.runs_at_filing - dropped.get(s.role)!) } : s));
-  return { ...h, roles, suggestions };
+  // v1.1 only adds an optional field, so a v1.0 file is carried forward as v1.1.
+  return { ...h, schema: "role-history/1.1", roles, suggestions };
 }
 
 /**
@@ -127,11 +161,7 @@ export function addToHistory(h: RoleHistory, review: RunReview, at: string): Rol
  * null when nothing is above it or the rung isn't on the ladder at all.
  */
 export function rungAbove(ladder: Ladder, rung: string): string | null {
-  let at = ladder.order.indexOf(rung);
-  if (at < 0 && !rung.includes("@")) {
-    at = ladder.order.indexOf(`${rung}@high`);
-    if (at < 0) at = ladder.order.map((x) => x.slice(0, x.lastIndexOf("@"))).lastIndexOf(rung);
-  }
+  const at = ladderIndex(ladder, rung);
   if (at < 0) return null;
   return ladder.order[at + 1] ?? null;
 }

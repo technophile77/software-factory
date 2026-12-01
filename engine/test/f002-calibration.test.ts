@@ -73,6 +73,14 @@ describe("F-002 calibration on promptfoo, through the engine (FR-22 to FR-25, SR
     expect(seen).toEqual(childEnv(configDir));
   }, 60_000);
 
+  it("FR-25: the batch is kept in promptfoo's own database in the engine-owned folder, under its description", async () => {
+    const dir = path.join(tmpdir(), "promptfoo");
+    await runBatch({ script, configDir: dir, description: "H-0001: security-reviewer at s@low", tasks: ["a"], repeat: 1, cap: 10, perTrial: 0.1, runner: runner(1) });
+    expect(fs.readdirSync(dir)).toContain("promptfoo.db");
+    // SQLite may still hold the new rows in its write-ahead log.
+    expect(fs.readdirSync(dir).some((f) => f.startsWith("promptfoo.db") && fs.readFileSync(path.join(dir, f)).includes("H-0001: security-reviewer at s@low"))).toBe(true);
+  }, 60_000);
+
   it("a trial the engine can't run is an error, never a failed answer (§ 6)", async () => {
     const b = await runBatch({ script, configDir, tasks: ["a"], repeat: 1, cap: 10, perTrial: 0.1, runner: { trial: async () => { throw new Error("no worktree"); }, check: async () => ({ pass: true, reason: "" }) } });
     expect(b.trials).toHaveLength(1);

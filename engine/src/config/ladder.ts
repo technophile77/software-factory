@@ -3,11 +3,14 @@ import type { TreeSnapshot } from "./factory-source";
 import { MODEL_RE, type Models, parseRungModel } from "./models";
 import { ConfigError } from "./paths-file";
 
-/** F-002 v14 FR-1, A-16: the master ladder of Claude rungs (Model ladder v1.0). */
+/** F-002 v14 FR-1, A-16: the master ladder of Claude rungs (Model ladder v1.0; v1.1 trial estimates, A-25; v1.2 tiers, A-26). */
 export const LADDER_FILE = "engine/config/ladder.json";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
+/** F-002 FR-4: the calibration task tiers, cheapest first. */
+export const TIER_NAMES = ["simple", "moderate", "complex"] as const;
+export type TierName = (typeof TIER_NAMES)[number];
 
 const MAX_FILE = 64 * 1024;
 const RUNG_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,149}@(low|medium|high|xhigh|max)$/;
@@ -26,6 +29,8 @@ export const ladderSchema = z.strictObject({
     rung: rungName, model: z.string().regex(MODEL_RE).max(150), effort: z.enum(EFFORTS),
     /** v1.1 (F-002 A-25): the seed estimate of one calibration trial, in US dollars. */
     trial_usd: z.number().min(0).max(1000).optional(),
+    /** v1.2 (F-002 A-26): the complexity tier this rung stands for when it is the median role rung (FR-16). */
+    tier: z.enum(TIER_NAMES).optional(),
   })).min(1).max(40),
   floors: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), rungName),
   prices: z.array(z.strictObject({
@@ -36,6 +41,8 @@ export const ladderSchema = z.strictObject({
   })).max(40),
   /** v1.1: how the trial estimates were worked out, for the owner reading the file. */
   trial_basis: z.string().max(2000).optional(),
+  /** v1.2: how the tier bands were chosen, for the owner reading the file. */
+  tier_basis: z.string().max(2000).optional(),
 });
 
 export interface Ladder {
@@ -46,6 +53,8 @@ export interface Ladder {
   floors: Map<string, string>;
   /** A-25: each rung's seed estimate of one calibration trial, where the file gives one. */
   trialUsd: Map<string, number>;
+  /** A-26: each rung's complexity tier, where the file gives one. */
+  tiers: Map<string, TierName>;
 }
 
 /**
@@ -71,7 +80,16 @@ export function parseLadder(doc: unknown): Ladder {
     floors.set(role, f);
   }
   const trialUsd = new Map(r.data.rungs.filter((x) => x.trial_usd !== undefined).map((x) => [x.rung, x.trial_usd!]));
-  return { order: r.data.rungs.map((x) => x.rung), rungs, floors, trialUsd };
+  const tiers = new Map(r.data.rungs.filter((x) => x.tier !== undefined).map((x) => [x.rung, x.tier!]));
+  // A-26: a higher rung never stands for a simpler tier, so the median rung's tier is the median tier.
+  let last = -1;
+  for (const x of r.data.rungs) {
+    if (!x.tier) continue;
+    const t = TIER_NAMES.indexOf(x.tier);
+    if (t < last) throw new LadderError(`${LADDER_FILE}: rung '${x.rung}' has tier ${x.tier}, below a cheaper rung's tier.`);
+    last = t;
+  }
+  return { order: r.data.rungs.map((x) => x.rung), rungs, floors, trialUsd, tiers };
 }
 
 /**

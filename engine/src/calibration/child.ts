@@ -49,7 +49,8 @@ async function run(m: Extract<ParentMessage, { type: "evaluate" }>): Promise<voi
     }],
   }));
   const res = await evaluate(
-    { prompts: ["{{task}}"], providers: [provider], tests, writeLatestResults: false, sharing: false },
+    // FR-25: kept in promptfoo's own database under PROMPTFOO_CONFIG_DIR, for the local viewer.
+    { description: m.description, prompts: ["{{task}}"], providers: [provider], tests, writeLatestResults: true, sharing: false },
     { maxConcurrency: 1, cache: false, repeat: m.repeat, abortSignal: abort.signal, showProgressBar: false },
   );
   const summary = await res.toEvaluateSummary();
