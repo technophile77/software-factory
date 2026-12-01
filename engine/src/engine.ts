@@ -5394,6 +5394,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         log.info(`${f.id}: filed ${id} for CI jobs ${plan.jobs.map((j) => j.request.job).join(", ")} in ${repo} (F-026).`);
       }
     }
+    for (const u of plan.unchanged) log.info(`${f.id}: CI job ${u.job} needs no change: ${u.why}.`);
     if (plan.refused.length) {
       const key = `cirefused:${f.id}:${sha256Hex(JSON.stringify(plan.refused)).slice(0, 16)}`;
       if (!(await p.inbox.openByKey(key))) {
