@@ -40,8 +40,7 @@
           "id",
           "role",
           "sha256",
-          "hard",
-          "item"
+          "hard"
         ],
         "additionalProperties": false
       }
