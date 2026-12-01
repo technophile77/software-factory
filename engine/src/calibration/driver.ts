@@ -22,6 +22,8 @@ export interface BatchInput {
   script: string;
   /** FR-25: the engine-owned folder for promptfoo's files, outside Git. */
   configDir: string;
+  /** FR-25: how the batch is named in promptfoo's viewer, such as "security-reviewer at claude-sonnet-5-5@medium". */
+  description?: string;
   tasks: string[];
   /** A-2: 5. */
   repeat: number;
@@ -63,7 +65,7 @@ export function runBatch(i: BatchInput): Promise<BatchResult> {
     child.on("exit", (code) => finish(new Error(`the calibration process ended (exit ${code}) before its results`)));
     child.on("message", (raw) => {
       const m = raw as ChildMessage;
-      if (m.type === "ready") send({ type: "evaluate", tasks: i.tasks, repeat: i.repeat });
+      if (m.type === "ready") send({ type: "evaluate", tasks: i.tasks, repeat: i.repeat, description: i.description ?? "calibration" });
       else if (m.type === "trial") {
         if (stoppedAtCap || spent + i.perTrial > i.cap) {
           if (!stoppedAtCap) send({ type: "abort" });

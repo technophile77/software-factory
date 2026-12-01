@@ -15,7 +15,8 @@ import { masterClone, readEngineConfig } from "./config/engine-config";
 import { DockerCli, DockerError, pickEndpoint } from "./docker/cli";
 import { type HostRuntime, resolveClaudeBinary } from "./agent/host";
 import { PinStore } from "./config/pins";
-import { type ProjectStatus, defaultEngineHome, startEngine } from "./engine";
+import { type ProjectStatus, defaultEngineHome, promptfooDir, startEngine } from "./engine";
+import { VIEWER_PORT, viewerLaunch } from "./calibration/viewer";
 import { factoryHolder } from "./os/factory-lock";
 import { factoryId } from "./state/lease";
 import { ensureOwnerDir, findOnPath } from "./fsutil";
@@ -62,6 +63,11 @@ const USAGE = `factory-engine <command>
           Asks the engine to calibrate a gate role (F-002): it files one inbox
           item with the rungs it would try and the estimated cost, and runs
           only once you approve that item. --project as for interview.
+  calibration view --project <project name or config repo path> [--port <n>] [--master <path>] [--home <path>]
+          Opens promptfoo's viewer on the project's calibration trials at
+          http://127.0.0.1:<port> (default 15500), on this computer only, until
+          you stop it with Ctrl+C (F-002 FR-25). The calibration result files on
+          factory/state stay the record.
   inbox [<item id>] [--project <path>] [-v | --verbose] [--plain]
           Lists the project's open inbox items and answers them in this terminal
           (F-021). Every item is still a GitHub issue; the first answer counts.
@@ -246,6 +252,38 @@ async function calibrate(args: string[]): Promise<number> {
   }
 }
 
+/**
+ * F-002 FR-25: promptfoo's viewer on one project's calibration trials, run in
+ * the foreground until Ctrl+C. The project's name picks its folder, as the
+ * engine names it.
+ */
+async function calibrationView(f: Record<string, string>, master: string, home: string): Promise<number> {
+  const port = f.port === undefined ? VIEWER_PORT : Number(f.port);
+  if (!f.project || Object.keys(f).some((k) => !["project", "port", "master", "home"].includes(k)) || !Number.isInteger(port) || port < 1024 || port > 65535) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  const gitPath = findOnPath("git");
+  if (!gitPath) throw new Error("git isn't on PATH");
+  const git = new Git({ gitPath, homeDir: path.join(home, "git"), children: new Children() });
+  const found = findProject(master, f.project, realOsApi());
+  // The engine names the folder after the manifest's name on main, so this does too.
+  const name = (await readManifest(git, await checkProjectPath(found.path, master, git))).name;
+  const configDir = promptfooDir(home, name);
+  if (!fs.existsSync(configDir)) {
+    process.stderr.write(`${name} has no calibration trials on this computer yet.\n`);
+    return 1;
+  }
+  const l = viewerLaunch({ configDir, port });
+  process.stderr.write(`Calibration trials for ${name}: http://127.0.0.1:${port} (this computer only; Ctrl+C stops it).\n`);
+  const child = spawn(l.command, l.args, { env: l.env, shell: false, windowsHide: true, stdio: ["ignore", "ignore", "inherit"] });
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => child.kill(sig));
+  return new Promise<number>((resolve) => {
+    child.on("error", () => resolve(127));
+    child.on("exit", (code, signal) => resolve(code ?? (signal ? 0 : 1)));
+  });
+}
+
 /** `interview` (F-018) and `inbox` (F-021) share their checks and their terminal. */
 async function interview(args: string[], command: "interview" | "inbox" = "interview"): Promise<number> {
   // F-024 FR-1, FR-7: windows unless --plain; the Transcript window from the start with -v.
@@ -376,12 +414,12 @@ async function main(argv: string[]): Promise<number> {
     process.stderr.write(`Stored ${name}.\n`);
     return 0;
   }
-  if (cmd !== "start" && cmd !== "confirm" && cmd !== "mcp") {
+  if (cmd !== "start" && cmd !== "confirm" && cmd !== "mcp" && !(cmd === "calibration" && rest[0] === "view")) {
     process.stderr.write(USAGE);
     return cmd === "--help" ? 0 : 2;
   }
   // `mcp list` and `mcp check <server>` put their words before the flags.
-  const f = flags(cmd === "mcp" ? rest.slice(rest[0] === "check" ? 2 : 1) : rest);
+  const f = flags(cmd === "mcp" ? rest.slice(rest[0] === "check" ? 2 : 1) : cmd === "calibration" ? rest.slice(1) : rest);
   const home = f.home ? path.resolve(f.home) : defaultEngineHome();
   ensureOwnerDir(home);
   let master: string;
@@ -431,6 +469,7 @@ async function main(argv: string[]): Promise<number> {
     };
     return sub === "list" ? mcpList(deps) : mcpCheck(deps, server!);
   }
+  if (cmd === "calibration") return calibrationView(f, master, home);
   const engineConfig = readEngineConfig(home);
   const gitleaks = f.gitleaks ?? engineConfig.gitleaks;
   if (!gitleaks || !path.isAbsolute(gitleaks)) {
