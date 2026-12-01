@@ -60,7 +60,7 @@ import { calibrateItem, calibratedItem, ratingItem, replayItem, stepDownItem, tr
 import { REPLAY_ROLES, type ReplayRecord, TRANSCRIPTS_FILE, type TranscriptSet, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, isReplayRole, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies } from "./tuning/transcripts";
 import { materialize } from "./calibration/fixture";
 import { type TrialRunner, runBatch } from "./calibration/driver";
-import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeCallType, JUDGE_CALL_WORDS, judgeQuestions, ownerAnswer, ownerAnswersNote, validationVerdict } from "./build/review";
+import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeCallType, JUDGE_CALL_WORDS, judgeQuestions, type JudgeCallRecord, ownerAnswer, ownerAnswersFromItems, ownerAnswersText, validationVerdict } from "./build/review";
 import { type Run as SemgrepRun, type SemgrepFinding, SemgrepError, runSemgrep, semgrepVenv } from "./build/semgrep";
 import { DockerError } from "./docker/cli";
 import { baseImageId, ensureAgentImage, skillsPluginDir, writeSkillsPlugins } from "./docker/image";
@@ -6773,7 +6773,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       block("The Security and Testability Review report", gate1),
       block("The Code Review report", gate2),
       block("Tests changed to fix test-code failures, with the spec section each cites, one JSON object per line", testChanges.join("\n")),
-      ...ownerAnswersNote(f.state.build.events),
+      ...ownerAnswersText(p.inbox ? ownerAnswersFromItems((await p.inbox.records()) as JudgeCallRecord[], f.id) : []),
       ...ciNote(f),
       ...lateNote(lateChoices(f)),
       ...co.overlay,

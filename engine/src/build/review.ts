@@ -136,12 +136,6 @@ export function ownerAnswer(questions: unknown, choice: string, note: unknown): 
   return { questions: q, choice: choice.slice(0, 200), ...(typeof note === "string" && note.trim() ? { note: note.trim().slice(0, 4000) } : {}) };
 }
 
-/** F-015 FR-37: the owner's earlier answers to the judge, oldest first, for the judge's first turn; nothing when there are none. */
-export function ownerAnswersNote(events: readonly BuildEvent[]): string[] {
-  const answers = events.filter((e) => e.owner_answer && typeof e.owner_answer === "object").map((e) => ({ item: e.item, at: e.at, ...(e.owner_answer as OwnerAnswer) }));
-  if (!answers.length) return [];
-  return [`The owner's answers to earlier judge questions on this feature (F-015 FR-37), oldest first, one JSON object per line. They are the owner's decisions: don't ask them again, and judge against them where they settle a question.\n${answers.map((a) => JSON.stringify(a)).join("\n")}`];
-}
 
 /** F-015 FR-37: the judge call item's title words, so a call filed before `judgecall` existed is still known. */
 export const JUDGE_CALL_WORDS = "the validation judge needs your call";
@@ -149,4 +143,41 @@ export const JUDGE_CALL_WORDS = "the validation judge needs your call";
 /** F-015 FR-37: a judge call filed as `builddecision` (before c85066f) counts as `judgecall`, so it stays the owner's after a restart. */
 export function judgeCallType(type: string, title: string): string {
   return type === "builddecision" && new RegExp(`^F-\\d+: ${JUDGE_CALL_WORDS}$`).test(title) ? "judgecall" : type;
+}
+
+/** The parts of an inbox item the judge's answer list reads. */
+export interface JudgeCallRecord {
+  id: string;
+  title: string;
+  feature?: string;
+  effect?: Record<string, unknown> | null;
+  options?: Array<{ id: string; label: string }>;
+  history: ReadonlyArray<{ at: string; by: string; action: string; option?: string; note?: string }>;
+}
+
+/**
+ * F-015 FR-37: the owner's answers to a feature's judge calls, read from the
+ * items themselves, so an answer given as "Request changes" with a note
+ * counts as well as a chosen option with one (mesbot D-0079).
+ */
+export function ownerAnswersFromItems(records: readonly JudgeCallRecord[], feature: string): Array<OwnerAnswer & { item: string; at: string }> {
+  const out: Array<OwnerAnswer & { item: string; at: string }> = [];
+  for (const r of records) {
+    const type = typeof r.effect?.type === "string" ? judgeCallType(r.effect.type, r.title) : "";
+    const fid = typeof r.effect?.feature === "string" ? r.effect.feature : r.feature;
+    if (type !== "judgecall" || fid !== feature) continue;
+    const questions = typeof r.effect?.questions === "string" ? r.effect.questions : [];
+    for (const h of r.history) {
+      if (h.by !== "owner" || (!h.option && !h.note)) continue;
+      const choice = h.option ? (r.options?.find((o) => o.id === h.option)?.label ?? h.option) : h.action.replace(/_/g, " ");
+      out.push({ item: r.id, at: h.at, ...ownerAnswer(questions, choice, h.note) });
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** F-015 FR-37: the judge's list of the owner's answers, from the items. */
+export function ownerAnswersText(answers: ReadonlyArray<OwnerAnswer & { item: string; at: string }>): string[] {
+  if (!answers.length) return [];
+  return [`The owner's answers to earlier judge questions on this feature (F-015 FR-37), oldest first, one JSON object per line. They are the owner's decisions: don't ask them again, and judge against them where they settle a question.\n${answers.map((a) => JSON.stringify(a)).join("\n")}`];
 }
