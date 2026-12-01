@@ -38,7 +38,7 @@ describe("F-026 requests and templates (FR-1 to FR-3)", () => {
   it("AC-1: a valid request renders factory-<job>.yml with the engine's header and the job's check name", () => {
     const out = rendered(contract);
     expect(out.path).toBe(".github/workflows/factory-contract.yml");
-    expect(readHeader(out.content)).toEqual({ template: "test-command", catalog: 2, job: "contract" });
+    expect(readHeader(out.content)).toEqual({ template: "test-command", catalog: 3, job: "contract" });
     const doc = YAML.parse(out.content) as { jobs: Record<string, { name: string; steps: Array<{ run?: string }> }> };
     expect(doc.jobs["factory-contract"]!.name).toBe(checkName("contract"));
     expect(doc.jobs["factory-contract"]!.steps.map((s) => s.run).filter(Boolean)).toEqual(["pip install -r requirements-dev.txt", "python -m pytest -m contract"]);
@@ -472,5 +472,62 @@ describe("F-026 diff hash matches the hygiene auto-merge's", () => {
   it("diffHash over prFiles is what autoMergeHygiene compares", () => {
     const files = [{ path: ".github/workflows/factory-x.yml", content: "a\n", before: null }];
     expect(filesDiff(files)).toBe(diffHash([{ filename: ".github/workflows/factory-x.yml", status: "added", sha: blobSha("a\n") }]));
+  });
+});
+
+describe("F-026 v6 FR-17, SR-15: scheduled-only jobs and failure artifacts (mesbot F-005 AC-14, AC-16)", () => {
+  const fuzz = { repo: "mesbot", job: "fuzz", action: "add", template: "test-command", params: { runtime: py, run: ["python", "tests/fuzz_harness.py", "--artifact-dir", "fuzz-artifacts"], triggers: "scheduled", artifacts: [{ name: "crashing-input", path: "fuzz-artifacts" }], timeout_minutes: 30 }, covers: ["tests/test_deploy.py", "AC-14"], reason: "Bounded fuzz run." };
+
+  it("AC-18: a scheduled-only job triggers only on its schedule and by hand, and uploads its artifacts only on failure from a pinned action", () => {
+    const out = rendered(fuzz);
+    const doc = YAML.parse(out.content) as { on: Record<string, unknown>; permissions: unknown; jobs: Record<string, { steps: Array<Record<string, unknown>> }> };
+    expect(Object.keys(doc.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(doc.permissions).toEqual({ contents: "read" });
+    expect(out.content).not.toContain("secrets.");
+    const steps = doc.jobs["factory-fuzz"]!.steps;
+    expect(steps.at(-1)).toEqual({
+      name: "Upload crashing-input on failure", if: "failure()", uses: catalogDoc.actions["upload-artifact"].uses,
+      with: { name: "crashing-input", path: "fuzz-artifacts", "if-no-files-found": "ignore", "retention-days": 7, "include-hidden-files": false },
+    });
+    expect(catalogDoc.actions["upload-artifact"].uses).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/);
+    // The default stays as before: pull requests and pushes, and no upload step.
+    const plain = YAML.parse(rendered(contract).content) as { on: Record<string, unknown>; jobs: Record<string, { steps: Array<Record<string, unknown>> }> };
+    expect(Object.keys(plain.on).sort()).toEqual(["pull_request", "push", "workflow_dispatch"]);
+    expect(JSON.stringify(plain.jobs)).not.toContain("upload-artifact");
+  });
+
+  it("AC-19: an artifact path outside the repo, a bad name, a repeated name, more than 3, or the options on another template are refused", () => {
+    const withArt = (artifacts: unknown) => parseRequest({ ...fuzz, params: { ...fuzz.params, artifacts } });
+    expect(withArt([{ name: "x", path: "/etc" }]).ok).toBe(false);
+    expect(withArt([{ name: "x", path: "../up" }]).ok).toBe(false);
+    expect(withArt([{ name: "Bad Name", path: "a" }]).ok).toBe(false);
+    expect(withArt([{ name: "x", path: "a" }, { name: "x", path: "b" }]).ok).toBe(false);
+    expect(withArt([1, 2, 3, 4].map((n) => ({ name: `a${n}`, path: "a" }))).ok).toBe(false);
+    expect(withArt([{ name: "x", path: "a", retention: 90 }]).ok).toBe(false);
+    expect(parseRequest({ ...fuzz, params: { ...fuzz.params, triggers: "push" } }).ok).toBe(false);
+    expect(parseRequest({ ...contract, template: "coverage", params: { ...contract.params, report: "c.xml", min_percent: 50, triggers: "scheduled" } }).ok).toBe(false);
+  });
+
+  it("AC-18: the item names the scheduled-only job and the upload's risk, and doesn't ask to make it required", () => {
+    const plan = planJobs([fuzz, contract], "mesbot", EMPTY);
+    expect(plan.refused).toEqual([]);
+    const item = ciJobsItem({ feature: "F-005", repo: "o/mesbot", jobs: plan.jobs, record: "r", diff: "0".repeat(64), key: "k" });
+    const risks = JSON.stringify(item.sections.Risks);
+    expect(risks).toContain("`fuzz`: Runs only weekly on main and when started by hand");
+    expect(risks).toContain("`fuzz` uploads `fuzz-artifacts` as `crashing-input`");
+    expect(risks).toContain("Anyone who can read the repo can download it");
+    const rec = (item.sections.Recommendation![0] as { engine: string }).engine;
+    expect(rec).toMatch(/mark `factory-contract` required/);
+    expect(rec).not.toContain("factory-fuzz");
+  });
+
+  it("AC-18: a scheduled-only job covers no CI-only test on the pull request and is never asked to be required", () => {
+    const rec = changeRecord("F-005", "o/mesbot", SHA, planJobs([fuzz], "mesbot", EMPTY).jobs);
+    const ciOnly = [{ test: "tests/test_deploy.py" }];
+    const landed: CiItem = { id: "H-0500", status: "approved", change: rec, landed: true };
+    expect(ciOnlyCovered([{ ...landed, status: "open", landed: false }], ciOnly)).toBe(false);
+    expect(ciHold({ items: [landed], ciOnly, required: [], specJobs: [], mainJobs: [] })).toEqual({ kind: "none" });
+    const rejected: CiItem = { id: "H-0499", status: "rejected", change: changeRecord("F-005", "o/mesbot", SHA, planJobs([contract], "mesbot", EMPTY).jobs), landed: false };
+    expect(ciHold({ items: [rejected, landed], ciOnly, required: [], specJobs: [], mainJobs: [] })).toMatchObject({ kind: "stuck" });
   });
 });

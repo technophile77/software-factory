@@ -60,13 +60,26 @@ function runtimeStep(r: Params<"test-command">["runtime"]): Step {
     : { name: `Set up Node ${r.version}`, uses: catalog.actions["setup-node"].uses, with: { "node-version": r.version } };
 }
 
-function commandSteps(p: Params<"test-command">): Step[] {
+function commandSteps(p: Pick<Params<"test-command">, "runtime" | "setup" | "run">): Step[] {
   return [
     checkout(),
     runtimeStep(p.runtime),
     ...p.setup.map((a, i) => ({ name: `Install (${i + 1})`, run: line(a) })),
     { name: "Run", run: line(p.run) },
   ];
+}
+
+/**
+ * F-026 FR-17, SR-15: only on failure, kept 7 days, hidden files left out
+ * (the action's default, kept explicit), and a missing path isn't an error.
+ */
+function uploadSteps(p: Params<"test-command">): Step[] {
+  return p.artifacts.map((a) => ({
+    name: `Upload ${a.name} on failure`,
+    if: "failure()",
+    uses: catalog.actions["upload-artifact"].uses,
+    with: { name: a.name, path: a.path, "if-no-files-found": "ignore", "retention-days": 7, "include-hidden-files": false },
+  }));
 }
 
 /** Coverage from a Cobertura report, checked by fixed code; the path and minimum arrive as environment values. */
@@ -83,7 +96,7 @@ const COVERAGE_CHECK = [
 function steps(r: Extract<CiJobRequest, { action: "add" | "update" }>): Step[] {
   switch (r.template) {
     case "test-command":
-      return commandSteps(r.params);
+      return [...commandSteps(r.params), ...uploadSteps(r.params)];
     case "coverage":
       return [
         ...commandSteps(r.params),
@@ -152,15 +165,18 @@ function jobServices(r: Extract<CiJobRequest, { action: "add" | "update" }>): Re
   };
 }
 
+/** FR-17: a job that runs only on its schedule and by hand. */
+const scheduledOnly = (r: Extract<CiJobRequest, { action: "add" | "update" }>): boolean =>
+  r.template === "test-command" && r.params.triggers === "scheduled";
+
 const scheduled = (r: Extract<CiJobRequest, { action: "add" | "update" }>): boolean =>
-  (r.template === "test-command" || r.template === "coverage" || r.template === "osv-scanner") && r.params.schedule;
+  scheduledOnly(r) || ((r.template === "test-command" || r.template === "coverage" || r.template === "osv-scanner") && r.params.schedule);
 
 /** FR-2 to FR-4: the workflow file for an add or update request. */
 export function renderWorkflow(r: Extract<CiJobRequest, { action: "add" | "update" }>, base = "main"): { path: string; content: string } {
   const name = checkName(r.job);
   const on: Record<string, unknown> = {
-    pull_request: { branches: [base] },
-    push: { branches: [base] },
+    ...(scheduledOnly(r) ? {} : { pull_request: { branches: [base] }, push: { branches: [base] } }),
     workflow_dispatch: {},
     ...(scheduled(r) ? { schedule: [{ cron: weeklyCron(r.job) }] } : {}),
   };
@@ -183,10 +199,10 @@ export function renderWorkflow(r: Extract<CiJobRequest, { action: "add" | "updat
   return { path: workflowPath(r.job), content: header(r.template, r.job) + body };
 }
 
-/** Whether a rendered workflow runs on a schedule, and its timeout, for the item (SR-12). */
-export function scheduleOf(r: CiJobRequest): { scheduled: boolean; timeout: number | null } {
-  if (r.action === "remove") return { scheduled: false, timeout: null };
-  return { scheduled: scheduled(r), timeout: r.params.timeout_minutes };
+/** Whether a rendered workflow runs on a schedule, only on it (FR-17), and its timeout, for the item (SR-12). */
+export function scheduleOf(r: CiJobRequest): { scheduled: boolean; scheduledOnly: boolean; timeout: number | null } {
+  if (r.action === "remove") return { scheduled: false, scheduledOnly: false, timeout: null };
+  return { scheduled: scheduled(r), scheduledOnly: scheduledOnly(r), timeout: r.params.timeout_minutes };
 }
 
 /** Each command argument list a request runs, for the item and the flag check (SR-6). */
