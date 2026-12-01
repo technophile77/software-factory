@@ -15,7 +15,8 @@ export type ReplayRole = ReplayRecord["role"];
 
 /** A-29: the roles increment 4 records and replays. */
 export const REPLAY_ROLES: readonly ReplayRole[] = ["security-reviewer", "validation-judge"];
-export const TRANSCRIPTS_FILE = "calibration/transcripts.json";
+/** On factory/state since F-002 v23 (A-35), next to the role history. */
+export const TRANSCRIPTS_FILE = "tuning/transcripts.json";
 /** A-10: a role's set replaces master tasks once it has this many, at least one of them hard. */
 export const TRANSCRIPTS_MIN = 5;
 
@@ -55,9 +56,19 @@ export function checkReplay(r: ReplayRecord, output: string): CheckResult {
 }
 
 /**
+ * A-35: whether the role's set still takes a record. It stops once it meets
+ * A-10; at A-10's size with no hard case it takes only a hard case.
+ */
+export function roleTakes(set: TranscriptSet, role: string, hard: boolean): boolean {
+  if (setQualifies(set, role)) return false;
+  return roleTranscripts(set, role).length < TRANSCRIPTS_MIN || hard;
+}
+
+/**
  * A-28: at most one new record per role from this review, a hard case before
  * any other, the latest first. Records already in the set, or flagged by the
- * secret scan (SR-5, `clean` false), are never proposed.
+ * secret scan (SR-5, `clean` false), are never picked; nor is any record for a
+ * role whose set no longer takes it (A-35).
  */
 export function pickProposals(records: ReadonlyArray<{ record: ReplayRecord; clean: boolean }>, set: TranscriptSet): ReplayRecord[] {
   const have = new Set(set.transcripts.map((t) => t.id));
@@ -65,16 +76,23 @@ export function pickProposals(records: ReadonlyArray<{ record: ReplayRecord; cle
   for (const role of REPLAY_ROLES) {
     const mine = records.filter((x) => x.clean && x.record.role === role && !have.has(x.record.id)).map((x) => x.record).reverse();
     const pick = mine.find((x) => x.hard) ?? mine[0];
-    if (pick) out.push(pick);
+    if (pick && roleTakes(set, role, pick.hard)) out.push(pick);
   }
   return out;
 }
 
-/** The set with the approved records added; a record already there keeps its first entry. */
-export function addToSet(set: TranscriptSet, add: ReadonlyArray<{ id: string; role: ReplayRole; sha256: string; hard: boolean }>, item: string): TranscriptSet {
-  const have = new Set(set.transcripts.map((t) => t.id));
-  const fresh = add.filter((a) => !have.has(a.id)).map((a) => ({ id: a.id, role: a.role, sha256: a.sha256, hard: a.hard, item }));
-  return { ...set, transcripts: [...set.transcripts, ...fresh] };
+/**
+ * The set with the records added in order, each only while its role's set
+ * takes it (A-35); a record already there keeps its first entry. `item` names
+ * the approved item a carried-over record came from.
+ */
+export function addToSet(set: TranscriptSet, add: ReadonlyArray<{ id: string; role: ReplayRole; sha256: string; hard: boolean }>, item?: string): TranscriptSet {
+  let out = set;
+  for (const a of add) {
+    if (out.transcripts.some((t) => t.id === a.id) || !roleTakes(out, a.role, a.hard)) continue;
+    out = { ...out, transcripts: [...out.transcripts, { id: a.id, role: a.role, sha256: a.sha256, hard: a.hard, ...(item ? { item } : {}) }] };
+  }
+  return out;
 }
 
 /** The set with the named records taken out (§ 6: a record whose replay can't run). */

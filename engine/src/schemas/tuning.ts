@@ -154,8 +154,8 @@ export const replayRecord = z.strictObject({
 
 /**
  * Transcript set v1.0 (F-002 v21 A-28, A-7): the replay records selected as a
- * project's calibration tasks, in the config repo at
- * `calibration/transcripts.json`. Each entry names a record and pins its hash,
+ * project's calibration tasks, on `factory/state` at
+ * `tuning/transcripts.json` since v23 (A-35). Each entry names a record and pins its hash,
  * so a record changed since it was approved is never replayed.
  */
 export const transcriptSet = z.strictObject({
@@ -165,6 +165,7 @@ export const transcriptSet = z.strictObject({
     role: z.enum(["security-reviewer", "validation-judge"]),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
     hard: z.boolean(),
-    item: hygieneId,
+    // F-002 v23 A-35: only a record carried over from an approved item names one.
+    item: hygieneId.optional(),
   })).max(500),
 });

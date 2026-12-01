@@ -75,32 +75,6 @@ export function calibratedItem(o: { role: string; from: string | null; to: strin
 }
 
 /**
- * F-002 v21 A-28, FR-6: the records engine code proposes for the project's
- * transcript set after one run review. Approving opens a pull request on the
- * config repo; nothing changes until the owner merges it.
- */
-export function transcriptsItem(o: { feature: string; add: ReadonlyArray<{ id: string; role: string; hard: boolean }> }): ItemInput {
-  const list = o.add.map((a) => `${a.id} (${a.role}${a.hard ? ", a hard case" : ""})`).join(", ");
-  return {
-    kind: "hygiene",
-    title: `Add ${o.add.length === 1 ? "a run" : `${o.add.length} runs`} of ${o.feature} to the calibration transcripts`,
-    priority: "low",
-    blocking: false,
-    created_by: "engine",
-    key: `transcripts:${o.add.map((a) => a.id).join(",")}`,
-    effect: { type: "transcripts", ids: o.add.map((a) => a.id).join(" ") },
-    sections: {
-      File: [{ engine: "calibration/transcripts.json on the config repo's main (Transcript set v1.0)." }],
-      Reason: [{ engine: `These runs of ${o.feature} can be replayed later to test a cheaper rung for their role (F-002 A-27, A-28): ${list}. The records stay on this computer, outside Git; the file lists them with a hash, so a record changed since can't be replayed. They passed the secret scan (SR-5).` }],
-      Diff: [{ engine: o.add.map((a) => `+ ${a.id}`).join("\n") }],
-      Benefits: [{ engine: "A role moves down a rung only after replays of its own runs pass on that rung (FR-13). Once a role has 5, one of them a hard case, its calibrations use them instead of the factory's master tasks (A-10)." }],
-      Risks: [{ engine: "A run that turns out unusual could hold a role on a rung it doesn't need, or let it down too early. You can remove any entry later." }],
-      Recommendation: [{ engine: "Approve. The engine then opens a pull request on the config repo with the change; you merge it and pull the config repo. No restart is needed." }],
-    },
-  };
-}
-
-/**
  * F-002 v21 A-30: the request to replay gate roles' transcripts at the rung
  * below, with the estimate the owner approves. Nothing runs until then.
  */
@@ -143,27 +117,6 @@ export function stepDownItem(o: { moves: ReadonlyArray<{ role: string; from: str
       Benefits: [{ engine: "Each role runs on a cheaper rung that passed its own past work." }],
       Risks: [{ engine: `The transcripts are a sample. The run reviews keep counting failures, and a step back up is suggested if they pile up (A-5). The replays cost ${usd(o.cost)}.` }],
       Recommendation: [{ engine: "Approve. The engine then opens one pull request on the config repo with these lines; you merge it, then pull the config repo and restart the engine (F-002 A-19)." }],
-    },
-  };
-}
-
-/** F-002 § 6 (v21): selected transcripts whose record is gone or changed, proposed for removal. */
-export function transcriptsRemoveItem(o: { ids: readonly string[] }): ItemInput {
-  return {
-    kind: "hygiene",
-    title: `Remove ${o.ids.length === 1 ? "a calibration transcript" : `${o.ids.length} calibration transcripts`} that can't be replayed`,
-    priority: "low",
-    blocking: false,
-    created_by: "engine",
-    key: `transcripts_remove:${o.ids.join(",")}`,
-    effect: { type: "transcripts_remove", ids: o.ids.join(" ") },
-    sections: {
-      File: [{ engine: "calibration/transcripts.json on the config repo's main (Transcript set v1.0)." }],
-      Reason: [{ engine: `The replay record for ${o.ids.join(", ")} is missing on this computer or no longer matches the hash the set holds, so it is skipped (F-002 § 6).` }],
-      Diff: [{ engine: o.ids.map((id) => `- ${id}`).join("\n") }],
-      Benefits: [{ engine: "Replays and calibrations stop skipping it." }],
-      Risks: [{ engine: "The role has fewer transcripts; below 5, or with no hard case, its calibrations use the factory's master tasks again (A-10)." }],
-      Recommendation: [{ engine: "Approve, unless you can restore the record from a backup of the engine folder." }],
     },
   };
 }

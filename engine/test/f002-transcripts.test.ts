@@ -5,10 +5,10 @@ import { parseLadder } from "../src/config/ladder";
 import { renderBody } from "../src/inbox/render";
 import { jsonFileContent } from "../src/schemas/json-file";
 import { replayRecord, transcriptSet } from "../src/schemas/tuning";
-import { replayItem, stepDownItem, transcriptsItem, transcriptsRemoveItem } from "../src/tuning/item";
+import { replayItem, stepDownItem } from "../src/tuning/item";
 import { addToHistory, buildRunReview, emptyHistory, recordSuggestion, triggers } from "../src/tuning/review";
 import {
-  type ReplayRecord, REPLAY_ROLES, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, judgeExpectOf, pickProposals, removeFromSet, rungBelow, setQualifies,
+  type ReplayRecord, REPLAY_ROLES, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies,
 } from "../src/tuning/transcripts";
 
 const ladder = parseLadder(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "config", "ladder.json"), "utf8")));
@@ -88,15 +88,24 @@ describe("F-002 A-28: proposing transcripts", () => {
     set = addToSet(set, [{ id: "F-009/security-reviewer-1", role: "security-reviewer", sha256: "d".repeat(64), hard: true }], "H-0002");
     expect(setQualifies(set, "security-reviewer")).toBe(true);
     expect(setQualifies(set, "validation-judge")).toBe(false);
-    expect(() => jsonFileContent("calibration/transcripts.json", set, transcriptSet)).not.toThrow();
+    expect(() => jsonFileContent("tuning/transcripts.json", set, transcriptSet)).not.toThrow();
     expect(removeFromSet(set, ["F-009/security-reviewer-1"]).transcripts).toHaveLength(5);
   });
 
-  it("the items say what changes and nothing changes until approval", () => {
-    const t = transcriptsItem({ feature: "F-002", add: [b] });
-    expect(t.effect).toEqual({ type: "transcripts", ids: "F-002/security-reviewer-2" });
-    expect(renderBody("H-0001", 1, t)).toContain("a hard case");
-    expect(transcriptsRemoveItem({ ids: ["F-001/validation-judge-2"] }).effect).toEqual({ type: "transcripts_remove", ids: "F-001/validation-judge-2" });
+  it("A-35: a role stops taking records once its set meets A-10; at 5 without a hard case it takes only a hard case", () => {
+    const entry = (n: number, hard = false) => ({ id: `F-00${n}/security-reviewer-1`, role: "security-reviewer" as const, sha256: "c".repeat(64), hard });
+    let set = addToSet(emptySet(), [1, 2, 3, 4, 5, 6].map((n) => entry(n)));
+    expect(roleTranscripts(set, "security-reviewer")).toHaveLength(5);
+    expect(pickProposals([{ record: a, clean: true }], set)).toEqual([]);
+    expect(pickProposals([{ record: b, clean: true }], set).map((x) => x.id)).toEqual([b.id]);
+    set = addToSet(set, [entry(7, true), entry(8, true)]);
+    expect(roleTranscripts(set, "security-reviewer").map((x) => x.id)).toEqual([1, 2, 3, 4, 5, 7].map((n) => `F-00${n}/security-reviewer-1`));
+    expect(setQualifies(set, "security-reviewer")).toBe(true);
+    expect(pickProposals([{ record: b, clean: true }, { record: j, clean: true }], set).map((x) => x.id)).toEqual([j.id]);
+    // A record kept by the engine names no item; a carried-over one names the item it came from.
+    expect(set.transcripts[0]).not.toHaveProperty("item");
+    expect(addToSet(emptySet(), [entry(1)], "H-0007").transcripts[0]!.item).toBe("H-0007");
+    expect(() => jsonFileContent("tuning/transcripts.json", set, transcriptSet)).not.toThrow();
   });
 });
 
