@@ -1657,7 +1657,7 @@ How the engine checks a report against `expect` is F-002 A-23.
 
 ## Replay record — v1.0
 
-- Status: Draft (F-002 v21 A-27), awaiting owner approval
+- Status: Approved (F-002 v21 A-27; owner, 2026-12-01 06:56Z, decision card, as drafted)
 - Owner decision: F-002 FR-5, A-27, A-29
 - Used by: engine (writes after each gate-role review, reads to replay)
 - Compatibility: as for inbox items.
@@ -1702,7 +1702,7 @@ and gives the role `first` unchanged (SR-6).
 
 ## Transcript set — v1.0
 
-- Status: Draft (F-002 v21 A-28), awaiting owner approval
+- Status: Approved (F-002 v21 A-28; owner, 2026-12-01 06:56Z, decision card, as drafted)
 - Owner decision: F-002 FR-6, A-7, A-10, A-28
 - Used by: engine (proposes changes, reads), owner (approves and merges)
 - Compatibility: as for inbox items.

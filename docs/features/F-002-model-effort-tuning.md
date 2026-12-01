@@ -1,7 +1,7 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Draft v21 (increment 4: replay records, transcript sets and step-down replays for the gate roles, A-27 to A-30; v20 approved 2026-12-01 06:16Z)
+- **Status:** Approved v21 (owner, 2026-12-01 06:56Z, decision card, as drafted)
 - **Requested by / date:** Alex, 2026-11-10
 - **Spec version:** 19
 
@@ -314,7 +314,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
-| 21 | 2026-12-01 | Increment 4 for the gate roles: Replay record v1.0 (A-27), engine-proposed transcript sets in `calibration/transcripts.json` (A-28, Transcript set v1.0), replays from the recorded checkout (A-29), step-down replays approved with an estimate (A-30); Calibration result `source: transcripts` when a role's set meets A-10 | Draft (A-27 to A-30 approved 2026-12-01 06:19Z to 06:20Z by decision cards) |
+| 21 | 2026-12-01 | Increment 4 for the gate roles: Replay record v1.0 (A-27), engine-proposed transcript sets in `calibration/transcripts.json` (A-28, Transcript set v1.0), replays from the recorded checkout (A-29), step-down replays approved with an estimate (A-30); Calibration result `source: transcripts` when a role's set meets A-10 | Approved 2026-12-01 06:56Z (decision card, as drafted; A-27 to A-30 chosen 06:19Z to 06:20Z) |
 | 20 | 2026-12-01 | Increment 3c: derived complexity from tier bands in the ladder (A-26, Model ladder v1.2, Role history v1.1); calibration batches kept in promptfoo's database and the `factory-engine calibration view` command (FR-25) | Approved 2026-12-01 06:16Z (decision card, as drafted; A-26 chosen 06:04Z) |
 | 19 | 2026-12-01 | Calibration is asked for with `factory-engine calibrate <role>`, which files one inbox item with the estimate and cap that the owner approves (A-24, channel v1.14); seed trial estimates in the ladder until a rung has 3 measured runs (A-25, Model ladder v1.1) | Approved 2026-12-01 05:40Z (decision card, as drafted; A-24, A-25 chosen 05:13Z) |
 | 18 | 2026-12-01 | Gate-role calibration tasks: Calibration task v1.0 and its checks (A-23); 12 master tasks for the security reviewer and validation judge, two per tier | Approved (owner, 2026-12-01 03:53Z, decision card) |
