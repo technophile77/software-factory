@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ladderSchema } from "../config/ladder";
 import { endpointsFile, engineFile, limitsFile, manifestFile, modelsFile, projectFile, projectsFile } from "./config";
 import { ROLE_BODIES, modelReport, storedReport } from "./agent-report";
 import { advisorAnswer } from "./advisor-answer";
@@ -54,6 +55,7 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "project-file-1": projectFile,
   "engine-models": modelsFile,
   "engine-limits": limitsFile,
+  "model-ladder-1": ladderSchema,
   "engine-home": engineFile,
 };
 

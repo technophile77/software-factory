@@ -1,8 +1,8 @@
-# The model each agent role runs on until F-002 wires its rungs: owner
-# decision, F-007 spec v32. Change-controlled. The engine reads this file
-# from the master clone commit that the project's `factory.version` tag
-# names, like limits.yaml; a project can't override it yet (that arrives with
-# F-002's settings.agents.<role>.rung).
+# Each agent role's master default rung, at the model's own default effort:
+# owner decision, F-007 spec v32. Change-controlled. The engine reads this
+# file from the master clone commit that the project's `factory.version` tag
+# names, like limits.yaml; a project picks another rung from ladder.json with
+# settings.agents.<role>.rung (F-002 FR-2).
 requirements-analyst: claude-opus-5-5
 web-reader: claude-haiku-5-5
 security-reviewer: claude-sonnet-5-5 # owner's choice, H-0095 (F-008)

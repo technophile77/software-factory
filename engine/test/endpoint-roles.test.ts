@@ -110,7 +110,7 @@ describe("project manifest settings.agents (v1.5, provisional)", () => {
   };
 
   it("accepts the endpoint keys beside existing ones", () => {
-    const m = withAgents({ "security-reviewer": { advisory: "lan/qwen3", rung: 1 } });
+    const m = withAgents({ "security-reviewer": { advisory: "lan/qwen3", rung: "claude-sonnet-5-5@medium" } });
     expect(manifestAssignments(m.raw).get("security-reviewer")?.advisory).toEqual({ endpoint: "lan", model: "qwen3" });
   });
 

@@ -2,6 +2,7 @@ import * as crypto from "node:crypto";
 import type { Git } from "../git";
 import { CORE_ROLES, ROLE_RE } from "../policy/role-policy";
 import { LIMITS_FILE } from "./limits";
+import { LADDER_FILE } from "./ladder";
 import { MODELS_FILE } from "./models";
 import { SourceError, TreeFile, TreeSnapshot, checkRepoPath, readDirAt, readFileAt } from "./factory-source";
 
@@ -19,7 +20,7 @@ const FAMILY_FILE_RE = /^([a-z0-9-]{1,64})\.(md|json)$/;
 const SKILL_BOUNDS = { files: 100, bytes: 2 * 1024 * 1024 };
 
 /** What the engine reads from the master commit at every start: agent sources, the limit defaults and the models. */
-export const MASTER_SOURCE_PATHS = ["skills", "agents", LIMITS_FILE, MODELS_FILE, PROFILES_DIR];
+export const MASTER_SOURCE_PATHS = ["skills", "agents", LIMITS_FILE, MODELS_FILE, LADDER_FILE, PROFILES_DIR];
 
 export type SourceOrigin = "master" | "project";
 

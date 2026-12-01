@@ -45,7 +45,8 @@ export function parseRungModel(id: string): { endpoint: string | null; model: st
 /**
  * Reads the models from the master commit `factory.version` names, never a
  * working tree. Missing, unreadable, an unknown role, a missing required role
- * or an empty model id refuses the project. There is no per-project override yet.
+ * or an empty model id refuses the project. A project picks another rung per
+ * role with `resolveRoleRungs` (F-002 FR-2).
  */
 export async function readDefaultModels(tree: TreeSnapshot): Promise<Models> {
   const e = tree.entry(MODELS_FILE);

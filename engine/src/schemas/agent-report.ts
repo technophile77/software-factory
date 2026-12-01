@@ -119,7 +119,8 @@ const facts = {
   artifacts: list(z.strictObject({ kind: text(40), ref: text(2000) })),
   model: text(200).optional(),
   effort: text(20).optional(),
-  rung: z.number().int().min(1).max(20).optional(),
+  /** v1.11 (F-002 A-15): the rung's name, such as claude-sonnet-5-5@medium or lan/qwen3. */
+  rung: text(200).optional(),
   usage: usage.optional(),
   transcript_ref: text(2000).optional(),
   fallback: fallback.optional(),

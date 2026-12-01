@@ -76,6 +76,8 @@ export interface SessionOptions {
   maxTurns: number;
   maxBudgetUsd?: number;
   model?: string;
+  /** F-002 FR-3: the rung's effort; left out, the model runs at its own default. */
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
   resume?: string;
   /** F-020 FR-9: the report's JSON Schema; the session's result then carries the report as `structured_output`. */
   outputFormat?: { type: "json_schema"; schema: Record<string, unknown> };
