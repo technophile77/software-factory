@@ -3236,7 +3236,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       const action = type === "buildtesting" ? (label ? TESTING_ACTIONS[label] : undefined) : chosen === "A" ? "to_developer" : chosen === "B" ? "to_test_engineer" : chosen === "C" ? "to_pull_request" : undefined;
       const { machine, refused } = buildMachine(f.state.build.actions);
-      if (!action || refused || jobs.has(f) || !machine.act(action)) return done("record_only");
+      if (!action || refused || jobs.has(f) || !machine.act(action)) {
+        await done("record_only");
+        // FR-21 (b): an answer that moves nothing, such as changes with a note, leaves the feature a What next item that carries the note.
+        await whatNext(p, f);
+        return;
+      }
       // F-015 FR-21: the owner's note on a step that sends the failures to a role is that role's instructions.
       const said = (action === "to_developer" || action === "to_test_engineer") && typeof e.note === "string" && e.note.trim() ? { note: e.note.trim().slice(0, 4000) } : {};
       await done("build_sent_on", [{ type: "build", action, item: r.id, ...said }], STAGE_OF[machine.state()]);
