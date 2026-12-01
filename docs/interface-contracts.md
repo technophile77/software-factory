@@ -1548,7 +1548,7 @@ order always uses it. Token counts are kept either way.
 
 From v1.2 (F-002 A-15), `schema` is `tuning-metrics/1.2` and the keys of
 `rungs` and the entries of `ladder_order` are rung names
-(`claude-sonnet-5-5@medium`, `lan/qwen3.8-27b`), not numbers.
+(`claude-sonnet-5-5@medium`, `lan/qwen3.8-27b`), not numbers. Until the engine can read plan usage, `cost_unit` is `usd` in both budget modes and costs are the Agent SDK's dollar figures (F-002 A-20, owner, 2026-12-01 03:22Z, decision card).
 
 ---
 

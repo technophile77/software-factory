@@ -22,7 +22,7 @@ export function stepUpItem(t: Extract<Trigger, { kind: "up" }>): ItemInput {
       Diff: [{ engine: line ? `+ ${line}` : "None: there is no rung above this one on the factory's ladder." }],
       Benefits: [{ engine: t.to ? `${t.role} runs on ${t.to}, which should fail less and cause fewer fix cycles.` : "None from a rung change." }],
       Risks: [{ engine: t.to ? `Each ${t.role} run costs more on ${t.to}. The run reviews keep counting its failures, and a move back down needs ${t.role}'s own transcripts to pass first (FR-13).` : "Leaving it as it is keeps the failures coming." }],
-      Recommendation: [{ engine: t.to ? `Approve. The engine then commits the line to the config repo's main with this item's id (F-002 A-19).` : `Reject, and look at ${t.role}'s instructions and the failures in these runs instead: a stronger model isn't available (AC-15).` }],
+      Recommendation: [{ engine: t.to ? `Approve. The engine then opens a pull request on the config repo with this line; you merge it, then pull the config repo and restart the engine (F-002 A-19).` : `Reject, and look at ${t.role}'s instructions and the failures in these runs instead: a stronger model isn't available (AC-15).` }],
     },
   };
 }

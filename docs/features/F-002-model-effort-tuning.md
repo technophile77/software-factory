@@ -1,9 +1,9 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Approved v15 (increment 2 decisions A-17 to A-19; owner, 2026-12-01 03:12Z, decision card)
+- **Status:** Approved v16 (A-19 revised to a config repo pull request, A-20 added; owner, 2026-12-01 03:22Z, decision cards)
 - **Requested by / date:** Alex, 2026-11-10
-- **Spec version:** 15
+- **Spec version:** 16
 
 ## 1. Objective and business purpose
 Run each agent on the cheapest model and lowest effort level that still does
@@ -58,10 +58,10 @@ agent up to a stronger model or higher effort is always the owner's call.
 | FR-12 | When a role meets the step-up trigger (A-5), the run review files a hygiene item proposing exactly one rung up, with the run ids and failures as evidence. |
 | FR-13 | When a role meets the step-down trigger (A-5), the engine first replays the project's selected transcripts for that role at the next cheaper rung, against the A-2 pass bar; only if they pass is a move down proposed, with the replay results attached. Master tasks are never used for this test; a role with no selected transcripts gets no move-down proposal, and the review says so. All move-downs from one review go in one grouped hygiene item, low priority. |
 | FR-14 | No suggestion is filed while an earlier one for the same role is still open. |
-| FR-15 | Every applied change to a role's rung is a commit with the hygiene item id, so it can be traced and rolled back. **v15:** when the owner approves the item, the engine commits the one-line `settings.agents.<role>.rung` change to the project config repo's `main`, with a message that starts with the item id, and reloads the manifest (A-19). |
+| FR-15 | Every applied change to a role's rung is a commit with the hygiene item id, so it can be traced and rolled back. **v15:** when the owner approves the item, the engine commits the one-line `settings.agents.<role>.rung` change to the project config repo's `main`, with a message that starts with the item id, and reloads the manifest (A-19). **v16:** the engine opens a pull request on the config repo instead (branch `hygiene/<item>`, commit message starting with the item id); the owner merges it, pulls and restarts, and the engine never moves the local `main` (F-023 FR-17). |
 | FR-16 | Derived complexity: the tier whose master calibration tasks best match the rungs the roles currently need (median role rung mapped to a tier), recorded in each run review and in history. It does not edit the manifest preset. |
 | FR-17 | Run reviews and per-role history (last 20 runs) are readable by the owner as plain files on `factory/state`. **v15:** history is `.factory/tuning/history.json` (Role history v1.0). |
-| FR-18 | Effort metrics are built from measurement: every calibration trial, replay, and real agent run adds its tokens, cost, duration, pass/fail and member repo to a per-project record for its role and rung (`.factory/tuning/metrics.json` on the project config repo's `factory/state`). The ladder order for a role is recomputed from these as median cost per passing task. A rung with no measurements is marked unmeasured, and the review shows how many samples each figure rests on. |
+| FR-18 | Effort metrics are built from measurement: every calibration trial, replay, and real agent run adds its tokens, cost, duration, pass/fail and member repo to a per-project record for its role and rung (`.factory/tuning/metrics.json` on the project config repo's `factory/state`). The ladder order for a role is recomputed from these as median cost per passing task. A rung with no measurements is marked unmeasured, and the review shows how many samples each figure rests on. **v16:** costs are the Agent SDK's dollar figures in both budget modes for now (A-20). |
 | FR-19 | Project evaluator: when the project's software spec is complete, and again when the owner asks, an evaluator agent reads it and files a Product decision proposing the complexity preset, with per-role reasons (for example: many interfaces raise the test engineer's tier; untrusted input raises the security reviewer's). It never sets rungs; calibration does. |
 | FR-20 | Per-task complexity: before stage 5 of each feature, the project evaluator rates the feature's complexity and predicts the rung each role will need. The prediction and the rung actually needed are recorded in the run review, giving the evaluator's running accuracy. |
 | FR-22 | Calibration trials and transcript replays (FR-7, FR-13) run on promptfoo, driven by engine code (ADR 0023, A-7). The engine builds one promptfoo evaluation per role and rung: each task is a test case, the trial count is promptfoo's `repeat` (5, A-2), and each objective check (A-9) is a promptfoo assertion that calls the engine's check code. The analyst's rubric grader is a promptfoo `llm-rubric` assertion whose grading provider is also the engine adapter. The engine reads promptfoo's results and applies the pass bar, floors, ladder order and hygiene items itself. |
@@ -192,7 +192,8 @@ each role attributed a failure in that run.
 | A-16 | **Master ladder (Product).** Haiku 5.5, Sonnet 5.5 and Opus 5.5 at `low`, `medium` and `high`; Opus 5.5 at `max`; Fable 5.2 at `high` (11 rungs). Each role's master default stays today's `engine/config/models.yaml` model at its own default effort until calibration proposes otherwise. | Owner, 2026-12-01 (decision card) | Approved |
 | A-17 | **Who writes the run review (Architecture).** Engine code, from recorded facts, never a model session; `agents/orchestrator/AGENT.md` and `workflows/feature-development/workflow.yaml` say so (H-0317). | Owner, 2026-12-01 (decision card) | Approved |
 | A-18 | **What is attributed in increment 2 (Product).** Only the causes the engine already records (table above); the other rows are listed in each review as not tracked yet until a later change tracks them. | Owner, 2026-12-01 (decision card) | Approved |
-| A-19 | **Applying an approved rung change (Product).** The engine commits it to the project config repo's `main` itself (FR-15), so the owner edits nothing by hand. | Owner, 2026-12-01 (decision card) | Approved |
+| A-19 | **Applying an approved rung change (Product).** ~~The engine commits it to the project config repo's `main` itself~~ **v16:** the engine opens a pull request on the config repo with the one-line change; the owner merges it, then pulls and restarts (FR-15). F-023 FR-17 is unchanged. | Owner, 2026-12-01 (decision card; revised 03:22Z by decision card) | Approved |
+| A-20 | **Cost measure on a subscription plan, for now (Product).** The engine can't read how much of the plan a Claude run used, so metrics rank rungs by the Agent SDK's dollar figure in both budget modes (`cost_unit: usd`) until it can; A-1's plan-usage measure replaces it then. | Owner, 2026-12-01 03:22Z (decision card) | Approved |
 | A-13 | **Where cost figures come from (Product).** A Claude run's cost is the Agent SDK's own `total_cost_usd`; a run on an F-013 endpoint uses LiteLLM's price table; FR-1's hand-kept prices only where neither has one. This applies to every agent run (FR-3), not only to calibration trials, so a role's real runs and its calibration trials are measured the same way for the ladder order (FR-18). On a subscription plan A-1's plan-usage measure still applies. ADR 0023 set this for trials; extending it to every run is new in v13. | ADR 0023 (trials); owner approved for every run, 2026-11-13 (decision card) | Approved |
 
 ### Master calibration tasks per role (shape, not content)
@@ -273,7 +274,7 @@ All changes are additive (A-8):
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [x] Assumptions explicit and approved (A-1 to A-19; A-14 to A-19 approved 2026-12-01)
+- [x] Assumptions explicit and approved (A-1 to A-20; A-14 to A-20 approved 2026-12-01)
 - [x] Blocking decisions resolved (v13: OQ-1 to OQ-3 decided; Security and Testability Review re-review done)
 
 ## 12. Change log
@@ -291,6 +292,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
+| 16 | 2026-12-01 | A-19 revised: an approved rung change becomes a config repo pull request the owner merges (F-023 FR-17 unchanged); A-20: metrics use the SDK's dollar figure in both budget modes for now | Owner, 2026-12-01 03:22Z (decision cards) |
 | 15 | 2026-12-01 | Increment 2 decisions: engine writes the run review (A-17), recorded causes only (A-18), engine commits approved rung changes (A-19); Run review v1.1, Role history v1.0, Tuning metrics v1.2 (H-0318); derived complexity moves to increment 3 | Owner, 2026-12-01 (A-17 to A-19 by decision cards at 03:10Z; v15, H-0317, H-0318 signed off 03:12Z) |
 | 14 | 2026-12-01 | Aligned with F-013 and F-017: rung names (A-15), endpoint rungs per project after F-017 (FR-26), master ladder (A-16), build increments (A-14, § 13) | Owner, 2026-12-01 (decision cards: A-14, A-16; v14 sign-off with A-15 and H-0315 at 03:01Z) |
 | 13 | 2026-11-13 | Calibration and replays run on promptfoo (ADR 0023): A-7 revised; FR-1, FR-3 cost sources (A-13 new); FR-22 to FR-25, AC-21 to AC-24; constraints, edge cases, dependencies; Security and Testability Review re-review adds SR-11 to SR-13; OQ-1 to OQ-3 decided (child process, review accepted, local viewer) | Owner, 2026-11-13 (decision cards) |
