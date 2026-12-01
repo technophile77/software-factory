@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Pull, RequiredCheck } from "../src/build/pulls";
 import { type ChangedFile, diffHash } from "../src/inbox/auto-merge";
 import type { IssueComment } from "../src/inbox/github-issues";
-import { approvedOverlay, ciHold, ciOnlyCovered, type CiItem, overlayNote, pushedHead, testedHead, withPending } from "../src/ci/hold";
+import { approvedOverlay, ciHold, ciOnlyCovered, type CiItem, overlayNote, pendingCiItems, pushedHead, testedHead, withPending } from "../src/ci/hold";
 import { changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "../src/ci/item";
 import { type MainView, blobSha, commandFlags, coveredCiOnly, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
 import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange } from "../src/ci/push";
@@ -578,6 +578,21 @@ describe("F-026 v9 FR-20: Code Review and the judge see approved CI jobs before 
     expect(src).toContain('reviewCheckout(p, f, ctx, "ci")');
     expect(src).toContain('reviewCheckout(p, f, ctx, "auto-merge")');
     expect(src.match(/\.\.\.co\.overlay,/g)).toHaveLength(2);
+  });
+});
+
+describe("F-026 v10 FR-21: the test run waits for the owner's answer on a CI item (mesbot H-0014, T-0014)", () => {
+  it("AC-24: only the repo's open, unlanded items hold the run", () => {
+    const rec = { ...changeRecord("F-005", "o/mesbot", SHA, planJobs([contract], "mesbot", EMPTY).jobs) };
+    const items: CiItem[] = [
+      { id: "H-0014", status: "open", landed: false, change: rec },
+      { id: "H-0013", status: "approved", landed: false, change: rec },
+      { id: "H-0012", status: "rejected", landed: false, change: rec },
+      { id: "H-0011", status: "deferred", landed: false, change: rec },
+      { id: "H-0010", status: "open", landed: false, change: { ...rec, repo: "o/other" } },
+    ];
+    expect(pendingCiItems(items, "o/mesbot")).toEqual(["H-0014"]);
+    expect(pendingCiItems(items.slice(1), "o/mesbot")).toEqual([]);
   });
 });
 

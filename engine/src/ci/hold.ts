@@ -158,3 +158,8 @@ export function overlayNote(o: { items: string[]; files: Array<{ path: string; c
   if (!o.files.length) return [];
   return [`This checkout also has the owner's approved CI changes from ${o.items.join(", ")} (F-026 FR-20): ${o.files.map((x) => `${x.path}${x.content === null ? " (removed)" : ""}`).join(", ")}. They land on the feature branch when its pull request waits on CI, so the diff below doesn't show them yet. Judge these files as the checkout has them; they are part of the feature, not hand edits, and a test that reads them may pass against them.`];
 }
+
+/** F-026 FR-21: CI items for the repo still waiting on the owner's first answer; the stage 6 test run waits for them. */
+export function pendingCiItems(items: readonly CiItem[], repo: string): string[] {
+  return items.filter((i) => i.status === "open" && !i.landed && i.change?.repo === repo).map((i) => i.id);
+}

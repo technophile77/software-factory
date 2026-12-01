@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-11-27 ("how is the test engineer
   supposed to add test to CI today?"; "Spec it"; "f5 should use the new
   ability to propose CI jobs")
-- **Spec version:** 9
+- **Spec version:** 10
 - **Depends on:** F-011 (one inbox, hygiene items and their auto-merge),
   F-015 (build to PR: SR-2 token, SR-3 CI files denied, FR-28 configuration
   changes table, FR-29 CI-only tests, FR-31 required checks), F-020 (JSON
@@ -90,6 +90,7 @@ write a workflow file, and nothing lands without the owner's approval.
 | FR-18 | **The local test run sees approved CI jobs (owner, 2026-12-01 06:23Z, decision card "Test with approved CI files").** Before the engine's stage 6 test run (F-015 FR-6), it writes the rendered files of every approved item for the feature's code repo whose files aren't on the feature branch yet into the run's test copy, oldest item first, and removes the files a removal names. Only `.github/workflows/factory-*.yml` paths are written. Nothing is committed or pushed, and the items still land on the feature branch when its pull request waits on CI (FR-8). The run's log names the items and files. Agents' `run_tests` calls don't get them. Found in mesbot F-005, whose tests of the rendered fuzz workflow failed three test-engineer cycles while H-0005 waited to land (T-0011). |
 | FR-19 | **A scheduled job may set its weekly time (owner, 2026-12-01 06:37Z, decision card "Let jobs set their weekly time").** `test-command`, `coverage` and `osv-scanner` take optional `schedule_cron`: one weekly time in UTC, `minute hour * * weekday`, with single numbers only (minute 0-59, hour 0-23, weekday 0-6, 0 being Sunday); ranges, steps, lists, names and other fields are refused, so a job still runs at most once a week (SR-12). It is refused on a job that doesn't run weekly (`schedule: true` or `triggers: scheduled`). Without it, the engine picks a time spread by job name, as before. Found in mesbot F-005, whose approved A-001 puts the fuzz job on Monday at 06:00 (`0 6 * * 1`). |
 | FR-20 | **Code Review and the judge see approved CI jobs (owner, 2026-12-01 17:19Z, decision card "Reviewers see approved files too").** The read-only checkouts for Code Review (F-015 FR-8) and the validation judge (F-015 FR-9) get the same approved, unlanded files as the stage 6 test run (FR-18), and the reviewer's first turn names the items and files and says they aren't in the diff yet because they land when the pull request waits on CI. The checkouts for red CI and auto-merge stay exactly the branch. Nothing is committed or pushed. Found in mesbot F-005, whose judge failed the fuzz workflow three times (D-0074) because it read the branch's older file while the test run passed against the approved one. |
+| FR-21 | **The test run waits for the owner's answer on a CI item.** While a CI item for the feature's code repo is open (filed and not yet answered), the stage 6 test run doesn't start; the engine logs which items it waits for. Any answer starts it: an approval puts the approved files in the run (FR-18), and a rejection or deferral runs it without them. Found in mesbot F-005, where test run 59 started 8 seconds before the owner approved H-0014 and its failures came back as T-0014. |
 
 ## 4. Acceptance criteria
 
@@ -118,6 +119,7 @@ write a workflow file, and nothing lands without the owner's approval.
 | AC-21 | Given a scheduled request with `schedule_cron: "0 6 * * 1"`, then the rendered workflow's only `schedule` entry is that cron; without it, the engine's spread time is rendered. | FR-19 |
 | AC-22 | Given `schedule_cron` with a range, step, list, name, extra text or an out-of-range number, or on a job that doesn't run weekly, then the request is refused with the reason. | FR-19 |
 | AC-23 | Given an approved CI item whose files aren't on the feature branch, then the Code Review and validation checkouts have those files and the reviewer's first turn names the item and files as approved and not yet in the diff; with none, nothing is said; the red-CI and auto-merge checkouts don't get them. | FR-20 |
+| AC-24 | Given a CI item the feature filed that is still open, then the stage 6 test run doesn't start and the log names the item; once the owner answers it, the run starts, with the approved files if approved. Items for other repos, and approved, rejected or deferred items, don't hold the run. | FR-21 |
 
 ## 5. Constraints
 
@@ -255,3 +257,4 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | 7 | 2026-12-01 | FR-18, AC-20: the stage 6 test run includes approved CI files that haven't landed yet. Found in mesbot F-005 (T-0011) | Owner (decision card 2026-12-01 06:23Z; approved as drafted 06:25Z) |
 | 8 | 2026-12-01 | FR-19, AC-21, AC-22, H-0321: a scheduled CI job may set its weekly time. Found in mesbot F-005 (A-001) | Owner (decision card 2026-12-01 06:37Z; approved as drafted 06:56Z) |
 | 9 | 2026-12-01 | FR-20, AC-23: Code Review and the validation judge see approved CI files that haven't landed yet. Found in mesbot F-005 (D-0074) | Owner (decision card 2026-12-01 17:19Z; approved as drafted 17:21Z) |
+| 10 | 2026-12-01 | FR-21, AC-24: the stage 6 test run waits for the owner's answer on an open CI item. Found in mesbot F-005 (H-0014, T-0014) | Pending owner sign-off |
