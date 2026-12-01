@@ -168,7 +168,19 @@ export function rungAbove(ladder: Ladder, rung: string): string | null {
 
 export type Trigger =
   | { role: string; kind: "up"; from: string; to: string | null; evidence: string[]; why: string }
-  | { role: string; kind: "down_unproven"; reason: string };
+  | { role: string; kind: "down_unproven"; reason: string }
+  /** v21 (A-29, A-30): a gate role with selected transcripts and a cheaper rung to replay them on. */
+  | { role: string; kind: "down"; from: string; to: string; records: number };
+
+/** v21: what triggers() needs to know about the project's transcript set. */
+export interface DownContext {
+  /** Selected transcripts per role. */
+  transcripts: ReadonlyMap<string, number>;
+  /** The roles increment 4 replays (A-29). */
+  replayRoles: readonly string[];
+  /** The rung below a role's current one, within its floor. */
+  below: (role: string, rung: string) => string | null;
+}
 
 /**
  * A-5, FR-12 to FR-14: what each reviewed role's history now calls for.
@@ -178,7 +190,7 @@ export type Trigger =
  * the review says why (AC-17). Nothing is refiled while a suggestion for the
  * role is open, or within 5 runs of a rejected one.
  */
-export function triggers(h: RoleHistory, review: RunReview, ladder: Ladder | null): Trigger[] {
+export function triggers(h: RoleHistory, review: RunReview, ladder: Ladder | null, down?: DownContext): Trigger[] {
   const out: Trigger[] = [];
   for (const r of review.roles) {
     const runs = h.roles[r.role] ?? [];
@@ -199,15 +211,26 @@ export function triggers(h: RoleHistory, review: RunReview, ladder: Ladder | nul
     }
     const clean = runs.slice(-STEP_DOWN_CLEAN);
     if (clean.length === STEP_DOWN_CLEAN && clean.every((x) => x.attributed === 0 && x.first_try_pass)) {
-      out.push({ role: r.role, kind: "down_unproven", reason: `${STEP_DOWN_CLEAN} clean runs in a row, but the role has no selected transcripts to replay at a cheaper rung, so no move down is proposed; a transcript is needed (FR-13).` });
+      const clean10 = `${STEP_DOWN_CLEAN} clean runs in a row`;
+      const n = down?.transcripts.get(r.role) ?? 0;
+      const to = down?.below(r.role, r.rung) ?? null;
+      if (down && !down.replayRoles.includes(r.role)) {
+        out.push({ role: r.role, kind: "down_unproven", reason: `${clean10}, but transcript replays don't cover this role yet, so no move down is proposed (F-002 A-29).` });
+      } else if (!n) {
+        out.push({ role: r.role, kind: "down_unproven", reason: `${clean10}, but the role has no selected transcripts to replay at a cheaper rung, so no move down is proposed; a transcript is needed (FR-13).` });
+      } else if (!to) {
+        out.push({ role: r.role, kind: "down_unproven", reason: `${clean10}, but ${r.rung} is the lowest rung the role may use (A-3), so there is nothing to move down to.` });
+      } else {
+        out.push({ role: r.role, kind: "down", from: r.rung, to, records: n });
+      }
     }
   }
   return out;
 }
 
 /** The suggestion record for an item the engine filed. */
-export function recordSuggestion(h: RoleHistory, t: Extract<Trigger, { kind: "up" }>, item: string): RoleHistory {
-  const s: RoleHistory["suggestions"][number] = { role: t.role, item, direction: "up", from: t.from, to: t.to, state: "open", runs_at_filing: (h.roles[t.role] ?? []).length };
+export function recordSuggestion(h: RoleHistory, t: Extract<Trigger, { kind: "up" | "down" }>, item: string): RoleHistory {
+  const s: RoleHistory["suggestions"][number] = { role: t.role, item, direction: t.kind, from: t.from, to: t.to, state: "open", runs_at_filing: (h.roles[t.role] ?? []).length };
   return { ...h, suggestions: [...h.suggestions, s].slice(-500) };
 }
 
