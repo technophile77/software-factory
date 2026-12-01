@@ -932,6 +932,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     await checkRemote(p);
     await checkConfigBehind(p);
     await carryOverTranscripts(p);
+    await withdrawCiNotices(p);
   }
 
   /** OQ-3: a project held for a pins confirm keeps its inbox; the token is looked up under the pinned name, never the changed manifest's. */
@@ -6202,6 +6203,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     for (const r of items.filter((x) => x.status === "open")) {
       await p.inbox.withdraw(r.id, "the engine now keeps calibration transcripts itself (F-002 A-35).").catch((e) => log.warn(`${r.id}: not withdrawn (${engineWords(e)}).`));
+    }
+  }
+
+  /** F-026 FR-24: CI request notices from before v12 had nothing for the owner to do, so they leave the inbox. */
+  async function withdrawCiNotices(p: Project): Promise<void> {
+    if (!p.inbox) return;
+    for (const r of (await p.inbox.records()).filter((x) => x.status === "open" && x.kind === "notice" && x.key?.startsWith("cirefused:"))) {
+      await p.inbox.withdraw(r.id, "CI job requests the engine can't use now go back to the test engineer (F-026 FR-24).").catch((e) => log.warn(`${r.id}: not withdrawn (${engineWords(e)}).`));
     }
   }
 

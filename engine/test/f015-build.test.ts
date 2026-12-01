@@ -224,6 +224,41 @@ describe("F-015 M1: stage 5 on the engine", () => {
     expect(e.feature("acme", feature)!.state.build.actions).not.toEqual(expect.arrayContaining(["passed"]));
     expect(e.feature("acme", feature)!.state.build.actions).not.toEqual(expect.arrayContaining(["failed"]));
   }, 90_000);
+  it("F-026 FR-24, AC-27: a CI job request the engine can't use goes back to the test engineer once, and the owner gets no notice", async () => {
+    const { w, d, gh, id } = await signedOff();
+    const feature = id.value;
+    const seen = { refused: [] as string[], first: "" };
+    const plain = tester(() => feature, seen);
+    let last: SdkMessage | null = null;
+    const job = (repo: string, action: string) => [{ repo, job: "contract", action, template: "test-command", params: { runtime: { language: "node", version: "22" }, setup: [["npm", "ci"]], run: ["npm", "test"] }, covers: ["AC-1"], reason: "Contract tests run on Linux in CI." }];
+    const asks = async function* (sc: Script, n: number): AsyncGenerator<SdkMessage> {
+      if (n === 1) {
+        for await (const m of plain(sc)) {
+          const out = (m as { structured_output?: { body: Record<string, unknown> } }).structured_output;
+          if (out) out.body.ci_jobs = job("other-repo", "add");
+          last = m;
+          yield m;
+        }
+        return;
+      }
+      // The correction resumes the session; this one asks for a job that still can't be used.
+      await sc.next();
+      const again = JSON.parse(JSON.stringify(last)) as { structured_output: { body: Record<string, unknown> } };
+      again.structured_output.body.ci_jobs = job("acme-web", "remove");
+      yield again as unknown as SdkMessage;
+    };
+    const s = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {}, developer: developer(() => feature, seen), tester: asks });
+    const { e } = await boot(w, onPc(d, s.sdk), { issues: () => gh, pulls: () => new FakePulls(path.join(w.root, "remote", "example-org", "acme-web.git")) });
+    await until("both done", () => (e.feature("acme", feature)?.state.build.actions ?? []).filter((x) => x === "done").length === 2, 60_000).catch((err) => {
+      throw new Error(`${(err as Error).message}; actions ${JSON.stringify(e.feature("acme", feature)?.state.build.actions)}; testers ${s.count.tester}; log: ${w.log.lines.slice(-12).map((l) => l.message ?? l.action).join(" | ")}`);
+    });
+    // The second session is the correction; its still-refused request is logged, not sent to the owner.
+    expect(s.count.tester).toBe(2);
+    const back = s.prompts.find((x) => x.role === "tester" && x.text.includes("can't use these CI job requests"))!;
+    expect(back.text).toContain("other-repo");
+    await until("the log line", () => w.log.lines.some((l) => String(l.message ?? "").includes("CI job contract wasn't filed")), 30_000);
+    expect(items(w).filter((i) => i.record.kind === "notice" || i.record.effect?.type === "ci_jobs")).toEqual([]);
+  }, 90_000);
 });
 
 /** GitHub's pull request API for acme-web: one PR, a required "ci" check that passes on the second look. */
