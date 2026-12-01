@@ -167,7 +167,7 @@ describe("F-026 planning against main (FR-5, FR-6, SR-6, SR-8)", () => {
     expect(planJobs([{ ...contract, action: "update" }], "mesbot", hand).refused[0]!.why).toMatch(/wasn't rendered by the engine/);
     const mine: MainView = { ...EMPTY, workflows: [rendered(contract)].map((w) => ({ path: w.path, text: w.content })) };
     expect(planJobs([contract], "mesbot", mine).refused[0]!.why).toMatch(/ask for update/);
-    expect(planJobs([{ ...contract, action: "update" }], "mesbot", mine).refused[0]!.why).toMatch(/already what this update asks for/);
+    expect(planJobs([{ ...contract, action: "update" }], "mesbot", mine).unchanged[0]!.why).toMatch(/already what this update asks for/);
     const changed = planJobs([{ ...contract, action: "update", params: { ...contract.params, run: ["pytest"] } }], "mesbot", mine);
     expect(changed.jobs[0]!.file.before).toBe(mine.workflows[0]!.text);
     expect(planJobs([{ repo: "mesbot", job: "gone", action: "remove", reason: "x" }], "mesbot", mine).refused[0]!.why).toMatch(/nothing to remove/);
@@ -458,7 +458,9 @@ describe("F-026 v5: approved jobs land in the feature's pull request (FR-8, FR-1
     expect(plan.refused).toEqual([]);
     expect(plan.jobs[0]!.file.before).toBe(rec.files[0]!.content);
     // N-0004: the same request again names the approval, not main.
-    expect(planJobs([{ ...contract, action: "update" }], "mesbot", pending).refused[0]!.why).toBe(`${workflowPath("contract")} is already approved as this update asks for; it lands with the feature's pull request`);
+    // N-0009: a request that changes nothing isn't refused, so the owner gets no notice for it.
+    expect(planJobs([{ ...contract, action: "update" }], "mesbot", pending).refused).toEqual([]);
+    expect(planJobs([{ ...contract, action: "update" }], "mesbot", pending).unchanged[0]!.why).toBe(`${workflowPath("contract")} is already approved as this update asks for; it lands with the feature's pull request`);
     expect(withPending(EMPTY, [{ id: "H-0002", status: "open", change: rec, landed: false }], "o/mesbot").workflows).toEqual([]);
     expect(withPending(EMPTY, [{ id: "H-0002", status: "approved", change: rec, landed: false }], "o/other").workflows).toEqual([]);
   });

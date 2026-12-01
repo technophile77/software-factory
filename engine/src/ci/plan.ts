@@ -40,7 +40,8 @@ export interface PlannedJob {
   timeout: number | null;
 }
 
-export type Planned = { jobs: PlannedJob[]; refused: Array<{ job: string; why: string }> };
+/** `unchanged`: requests that would change nothing; nothing in them needs the owner (N-0009), so they are only logged. */
+export type Planned = { jobs: PlannedJob[]; refused: Array<{ job: string; why: string }>; unchanged: Array<{ job: string; why: string }> };
 
 /** SR-6: arguments the catalog's flag table matches; code reads the table, the item recommends Reject on any. */
 export function commandFlags(argvs: readonly string[][]): string[] {
@@ -111,6 +112,7 @@ function factoryOwner(main: MainView, job: string): { path: string; text: string
 export function planJobs(raw: readonly unknown[], repo: string, main: MainView): Planned {
   const jobs: PlannedJob[] = [];
   const refused: Array<{ job: string; why: string }> = [];
+  const unchanged: Array<{ job: string; why: string }> = [];
   const seen = new Set<string>();
   for (const r of raw) {
     const parsed = parseRequest(r);
@@ -161,7 +163,7 @@ export function planJobs(raw: readonly unknown[], repo: string, main: MainView):
     const out = renderWorkflow(q);
     if (mine && mine.text === out.content) {
       // N-0004: an approved item's file isn't on main yet; naming main sent the owner looking for it there.
-      refused.push({ job: q.job, why: main.pending?.includes(path) ? `${path} is already approved as this update asks for; it lands with the feature's pull request` : `${path} on main is already what this update asks for` });
+      unchanged.push({ job: q.job, why: main.pending?.includes(path) ? `${path} is already approved as this update asks for; it lands with the feature's pull request` : `${path} on main is already what this update asks for` });
       continue;
     }
     const problems = renderedProblems(out.path, out.content);
@@ -172,7 +174,7 @@ export function planJobs(raw: readonly unknown[], repo: string, main: MainView):
     const s = scheduleOf(q);
     jobs.push({ request: q, file: { path: out.path, content: out.content, before: mine?.text ?? null }, flags: commandFlags(commandsOf(q)), scheduled: s.scheduled, scheduledOnly: s.scheduledOnly, timeout: s.timeout });
   }
-  return { jobs, refused };
+  return { jobs, refused, unchanged };
 }
 
 /**
