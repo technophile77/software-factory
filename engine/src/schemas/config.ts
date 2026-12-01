@@ -73,6 +73,7 @@ const endpoint = z.strictObject({
   billing: z.enum(["local", "per_token", "subscription"]),
   deadline: z.strictObject({ margin_s: z.number().int().min(10).max(3600) }).optional(),
   allow_loopback: z.boolean().optional(),
+  ip: z.union([z.literal(4), z.literal(6)]).optional(),
   prices: z.strictObject({ input_per_mtok: z.number().min(0), output_per_mtok: z.number().min(0) }).optional(),
   plan: z.strictObject({
     limits: z.array(z.strictObject({ kind: z.enum(["requests", "input_tokens", "output_tokens"]), count: posInt, window: z.enum(["5h", "day", "week", "month"]) })).max(10),
