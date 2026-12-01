@@ -17,8 +17,8 @@ reviews record whether you were right, so you may not read them.
 - When a project's software spec is complete, rate it simple, moderate, or
   complex, with a reason per agent role (for example: many interfaces raise
   the test engineer's tier; untrusted input raises the security reviewer's).
-  Propose it as one Product decision in your report's `proposed_items`;
-  the orchestrator files it.
+  Put the rating in your report's `complexity` and `predictions`; the
+  engine files it as one Product decision for the owner (F-002 A-32).
 - Before stage 5 of each feature, rate the feature and predict the rung each
   role will need. Record the prediction in your report.
 - When asked, give the orchestrator your prediction for a task. It may use
