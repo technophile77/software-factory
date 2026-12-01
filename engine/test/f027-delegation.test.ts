@@ -68,6 +68,9 @@ describe("F-027 policy table and floor (FR-1, FR-2, SR-1, SR-3)", () => {
     expect(lookup(table, { kind: "decision", category: "Security", effectType: "ask", held: "orchestrator" })).toMatchObject({ who: "delegable", rework: "command" });
     expect(lookup(table, { kind: "decision", category: "Security", effectType: "ask", held: "owner" }).who).toBe("owner");
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "builddecision" })).toMatchObject({ who: "delegable", rework: "build" });
+    // F-015 FR-37 (owner, 2026-12-01): the judge's questions for the owner are never delegated, whatever a table says.
+    expect(lookup(table, { kind: "decision", category: "Product", effectType: "judgecall" })).toMatchObject({ who: "owner", floor: "judgecall items are always the owner's" });
+    expect(() => checkTable({ ...table, sources: [{ match: { kind: "decision", effect_type: "judgecall" }, who: "delegable", rework: "build" }, ...table.sources] })).toThrow(/floor item delegable/);
     expect(lookup(table, { kind: "decision", category: "Architecture" })).toMatchObject({ who: "delegable", rework: "spec" });
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "automergehold" }).who).toBe("owner");
     expect(lookup(table, { kind: "decision", category: "Product", effectType: "something_new" }).who).toBe("owner");

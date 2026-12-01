@@ -60,7 +60,7 @@ import { calibrateItem, calibratedItem, ratingItem, replayItem, stepDownItem, tr
 import { REPLAY_ROLES, type ReplayRecord, TRANSCRIPTS_FILE, type TranscriptSet, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, isReplayRole, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies } from "./tuning/transcripts";
 import { materialize } from "./calibration/fixture";
 import { type TrialRunner, runBatch } from "./calibration/driver";
-import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeQuestions, validationVerdict } from "./build/review";
+import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeQuestions, ownerAnswer, ownerAnswersNote, validationVerdict } from "./build/review";
 import { type Run as SemgrepRun, type SemgrepFinding, SemgrepError, runSemgrep, semgrepVenv } from "./build/semgrep";
 import { DockerError } from "./docker/cli";
 import { baseImageId, ensureAgentImage, skillsPluginDir, writeSkillsPlugins } from "./docker/image";
@@ -3374,7 +3374,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
 
     // F-015 FR-7: the owner's answer to a stage 6 escalation sends the build on; the step is fixed in code.
-    if ((type === "buildtesting" || type === "builddecision") && f) {
+    if ((type === "buildtesting" || type === "builddecision" || type === "judgecall") && f) {
       await jobs.get(f)?.done;
       // F-027 FR-18: the orchestrator's choice, or an overrule, names a step as an option letter; the step is known by its label.
       const label = type !== "buildtesting" ? undefined
@@ -3401,7 +3401,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       // F-015 FR-21: the owner's note on a step that sends the failures to a role is that role's instructions.
       const said = (action === "to_developer" || action === "to_test_engineer") && typeof e.note === "string" && e.note.trim() ? { note: e.note.trim().slice(0, 4000) } : {};
-      await done("build_sent_on", [{ type: "build", action, item: r.id, ...said }], STAGE_OF[machine.state()]);
+      // F-015 FR-37: the owner's answer to the judge's questions is shown to the judge in later rounds.
+      const answer = type === "judgecall" ? { owner_answer: ownerAnswer(r.effect?.questions, itemChoices(r).find((x) => x.id === chosen)?.label ?? String(chosen ?? ""), e.note) } : {};
+      await done("build_sent_on", [{ type: "build", action, item: r.id, ...said, ...answer }], STAGE_OF[machine.state()]);
       startBuild(p, f);
       return;
     }
@@ -6752,6 +6754,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       block("The Security and Testability Review report", gate1),
       block("The Code Review report", gate2),
       block("Tests changed to fix test-code failures, with the spec section each cites, one JSON object per line", testChanges.join("\n")),
+      ...ownerAnswersNote(f.state.build.events),
       ...ciNote(f),
       ...lateNote(lateChoices(f)),
       ...co.overlay,
@@ -6800,7 +6803,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       kind: "decision", title: `${f.id}: the validation judge needs your call`, category: "Product", priority: "high", blocking: true, created_by: "engine", feature: f.id,
       options: [{ id: "A", label: "Send it to the developer to change the product code" }, { id: "B", label: "Send it to the test engineer to change the tests" }, { id: "C", label: "Accept it as it is and open the pull request" }],
       recommendation: "A",
-      effect: { type: "builddecision", feature: f.id },
+      // F-015 FR-37: the judge's questions are the owner's (never delegated, F-027 floor); the owner's answer reaches the judge.
+      effect: { type: "judgecall", feature: f.id, questions: got.reasons.slice(0, 20).join("\n").slice(0, 8000) },
       links: [{ kind: "file", ref: report }],
       sections: {
         Context: [
@@ -6808,7 +6812,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           ...(summary ? [{ outside: summary, author: "validation-judge" }] : []),
           ...(questions ? [{ outside: questions, author: "validation-judge" }] : []),
         ],
-        Options: [{ engine: "A sends the feature back to the developer, B to the test engineer; either way it is tested and reviewed again. C opens the pull request now." }],
+        Options: [{ engine: "A sends the feature back to the developer, B to the test engineer; either way it is tested and reviewed again. C opens the pull request now. Answer the judge's questions in your note: the role you choose gets it, and the judge sees your answers in every later round." }],
         "Project impact": [{ engine: `${f.id} waits until you decide.` }],
         Recommendation: [{ engine: "A, unless the judge's question is one you have already settled." }],
         "Cost of delay": [{ engine: "The feature doesn't move." }],
