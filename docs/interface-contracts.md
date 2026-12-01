@@ -253,7 +253,7 @@ The engine never reads its own comments as commands (F-011 SR-17).
   v1.8 CI job requests (F-026 FR-1, H-0282) approved (owner, decision card, 2026-11-28 07:07Z);
   v1.9 the orchestrator's `decide` body (F-027 FR-4, H-0294) approved (owner, decision card, 2026-11-29 03:35Z);
   v1.10 CI job params `services`, `env`, `measure` (F-026 v4, H-0308) approved (owner, decision card, 2026-11-30 15:00Z);
-  v1.11 `rung` is a rung name (F-002 v14 A-15, H-0315), draft, awaiting owner approval
+  v1.11 `rung` is a rung name (F-002 v14 A-15, H-0315) approved (owner, decision card, 2026-12-01 03:01Z)
 - Owner decision: follows ADR 0001; v1.1 adds optional fields (F-002 A-8);
   v1.2 adds the context-hygiene body and `proposed_items`, requested by the
   owner 2026-11-10 (PR #17)
@@ -1024,7 +1024,7 @@ section allows nothing); a role missing from the policy may not run.
   approved (F-015 H-0193, owner, decision card, 2026-11-14); v1.8 approved
   (F-018 H-0227, owner, decision card, 2026-11-14); v1.9 approved (F-015
   SR-6 H-0249, owner, decision card and thread, 2026-11-14); v1.10 approved
-  (F-015 FR-18 H-0253, owner, decision card, 2026-11-15); v1.11 approved (F-015 v26 FR-25, `commands.test_one`; owner, 2026-11-21, decision card); v1.12 approved (F-025 H-0270, project MCP servers; owner, 2026-11-21, decision card); v1.13 approved (F-027 H-0294, `settings.delegate_decisions_up_to`; owner, 2026-11-29 03:35Z, decision card); v1.14 (F-002 v14 A-15, H-0315, `rung` by name) draft, awaiting owner approval
+  (F-015 FR-18 H-0253, owner, decision card, 2026-11-15); v1.11 approved (F-015 v26 FR-25, `commands.test_one`; owner, 2026-11-21, decision card); v1.12 approved (F-025 H-0270, project MCP servers; owner, 2026-11-21, decision card); v1.13 approved (F-027 H-0294, `settings.delegate_decisions_up_to`; owner, 2026-11-29 03:35Z, decision card); v1.14 (F-002 v14 A-15, H-0315, `rung` by name) approved (owner, 2026-12-01 03:01Z, decision card)
 - Owner decision: ADR 0010; requirements from the owner (2026-11-09); v1.1
   adds `policy` and `repos[].policy` (owner, 2026-11-10, H-0008); v1.2 adds
   `complexity` and `settings.agents` (F-002 A-6, A-8); v1.3 adds `enabled`,
@@ -1401,7 +1401,7 @@ agent's environment (SR-2).
 
 ## Model ladder — v1.0
 
-- Status: Draft, awaiting owner approval (F-002 v14 A-15, A-16, H-0315)
+- Status: Approved (F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card)
 - Owner decision: F-002 FR-1, A-15, A-16
 - Used by: engine (reads), owner (approves changes)
 - Compatibility: as for inbox items.

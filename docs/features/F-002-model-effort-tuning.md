@@ -1,7 +1,7 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Draft v14 (aligned with F-013 endpoints and F-017 isolation; built in increments, § 13). v13 approved 2026-11-13
+- **Status:** Approved v14 (aligned with F-013 endpoints and F-017 isolation; built in increments, § 13; owner, 2026-12-01 03:01Z, decision card)
 - **Requested by / date:** Alex, 2026-11-10
 - **Spec version:** 14
 
@@ -185,7 +185,7 @@ agent up to a stronger model or higher effort is always the owner's call.
 | A-11 | **Project evaluator agent (Product + Architecture).** A seventh agent role, `project-evaluator`. (a) It reviews the completed project spec and proposes the complexity preset (FR-19). (b) It also rates the complexity of each feature before stage 5 and predicts the rung each role will need (FR-20). Its predictions are scored against the rungs the run review shows were actually needed. (c) Once it proves reliable (A-12), the orchestrator may use its advice per task, but only to run a role on a cheaper rung than the approved one; going above the approved rung still needs the owner. It is advisory throughout and runs on its own rung, calibrated on specs and features of known complexity. Adding a role amends spec § 2 (six agents) and needs `agents/project-evaluator/AGENT.md` and a role policy entry, each through a hygiene item. | Owner, 2026-11-10 (PR #8 review; decision card) | Approved |
 | A-12 | **When the evaluator counts as reliable (Product).** Its predicted rung matches the rung actually needed, or errs one rung high, in at least 90% of the last 30 features, and it never predicts lower than needed for the security reviewer or validation judge. Below that bar its advice is recorded but not used; it is re-checked in every run review. | Owner, 2026-11-10 (decision card: stricter bar) | Approved |
 | A-14 | **Build increments (Product).** F-002 is built in five increments, each its own PR (§ 13). | Owner, 2026-12-01 (decision card) | Approved |
-| A-15 | **Rung names (Interfaces).** A rung is named `<model>@<effort>`; endpoint rungs keep F-013's `<endpoint>/<model>` and join a project's ladder per FR-26. Names replace v13's numbers because numbers shift whenever a model is added, and the master repo may not hold endpoint names (F-013 FR-1). | Pending owner (decision card, 2026-12-01) | Proposed |
+| A-15 | **Rung names (Interfaces).** A rung is named `<model>@<effort>`; endpoint rungs keep F-013's `<endpoint>/<model>` and join a project's ladder per FR-26. Names replace v13's numbers because numbers shift whenever a model is added, and the master repo may not hold endpoint names (F-013 FR-1). | Owner, 2026-12-01 03:01Z (decision card, v14 sign-off) | Approved |
 | A-16 | **Master ladder (Product).** Haiku 5.5, Sonnet 5.5 and Opus 5.5 at `low`, `medium` and `high`; Opus 5.5 at `max`; Fable 5.2 at `high` (11 rungs). Each role's master default stays today's `engine/config/models.yaml` model at its own default effort until calibration proposes otherwise. | Owner, 2026-12-01 (decision card) | Approved |
 | A-13 | **Where cost figures come from (Product).** A Claude run's cost is the Agent SDK's own `total_cost_usd`; a run on an F-013 endpoint uses LiteLLM's price table; FR-1's hand-kept prices only where neither has one. This applies to every agent run (FR-3), not only to calibration trials, so a role's real runs and its calibration trials are measured the same way for the ladder order (FR-18). On a subscription plan A-1's plan-usage measure still applies. ADR 0023 set this for trials; extending it to every run is new in v13. | ADR 0023 (trials); owner approved for every run, 2026-11-13 (decision card) | Approved |
 
@@ -258,7 +258,7 @@ All changes are additive (A-8):
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [x] Assumptions explicit and approved (A-1 to A-13; A-7 v13 change and A-13 approved 2026-11-13)
+- [x] Assumptions explicit and approved (A-1 to A-16; A-14 to A-16 approved 2026-12-01)
 - [x] Blocking decisions resolved (v13: OQ-1 to OQ-3 decided; Security and Testability Review re-review done)
 
 ## 12. Change log
@@ -276,7 +276,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
-| 14 | 2026-12-01 | Aligned with F-013 and F-017: rung names (A-15), endpoint rungs per project after F-017 (FR-26), master ladder (A-16), build increments (A-14, § 13) | Draft (A-14, A-16 approved 2026-12-01; A-15 pending) |
+| 14 | 2026-12-01 | Aligned with F-013 and F-017: rung names (A-15), endpoint rungs per project after F-017 (FR-26), master ladder (A-16), build increments (A-14, § 13) | Owner, 2026-12-01 (decision cards: A-14, A-16; v14 sign-off with A-15 and H-0315 at 03:01Z) |
 | 13 | 2026-11-13 | Calibration and replays run on promptfoo (ADR 0023): A-7 revised; FR-1, FR-3 cost sources (A-13 new); FR-22 to FR-25, AC-21 to AC-24; constraints, edge cases, dependencies; Security and Testability Review re-review adds SR-11 to SR-13; OQ-1 to OQ-3 decided (child process, review accepted, local viewer) | Owner, 2026-11-13 (decision cards) |
 
 ## 13. Build increments (A-14)
