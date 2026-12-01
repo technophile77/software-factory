@@ -247,6 +247,8 @@ describe("FR-15: inputs", () => {
       links: ["do", "feature", "target"],
       // F-027: the console's delegation pause and Precedents menu.
       delegation: ["do", "feature", "target"],
+      // F-002 A-24: the console's calibration request.
+      calibrate: ["feature", "role"],
     });
   });
 });
