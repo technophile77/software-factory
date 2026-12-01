@@ -195,9 +195,17 @@ export function prFiles(files: readonly PlannedFile[]): Array<{ filename: string
 }
 
 /** SR-10: the `ci_only` tests a job runs, by the request's `covers`. */
-export function coveredCiOnly(covers: readonly string[], ciOnly: ReadonlyArray<{ test: string }>): string[] {
-  const set = new Set(covers);
-  return ciOnly.map((t) => t.test).filter((t) => set.has(t));
+/**
+ * The CI-only tests a job runs, by what it covers: a test or test file named
+ * outright, or an AC id whose tests in the criteria map are in that file. A
+ * request that names only AC ids covers their tests too (mesbot F-005: H-0002
+ * named AC ids, its rejected predecessor the files, and D-0069 said the files
+ * had no job).
+ */
+export function coveredCiOnly(covers: readonly string[], ciOnly: ReadonlyArray<{ test: string }>, criteria: Readonly<Record<string, readonly string[]>> = {}): string[] {
+  const named = new Set(covers.flatMap((c) => [c, ...(Object.hasOwn(criteria, c) && Array.isArray(criteria[c]) ? criteria[c]! : [])]));
+  const runs = (t: string) => [...named].some((n) => n === t || n.startsWith(`${t}::`) || t.startsWith(`${n}::`));
+  return ciOnly.map((t) => t.test).filter(runs);
 }
 
 export { WORKFLOW_DIR };

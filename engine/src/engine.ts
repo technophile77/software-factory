@@ -4927,7 +4927,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const log = await scrubOutput(out.join("\n"));
     const { criteria, tools, ciOnly } = latestCriteria(f);
     // F-026: CI-only tests a requested CI job will run stay pending; stage 9 waits for that job (FR-9).
-    const noCheck = ciOnly.length && !(p.inbox && ciOnlyCovered(await ciItems(p, f), ciOnly)) ? await noRequiredCheck(p, ctx) : false;
+    const noCheck = ciOnly.length && !(p.inbox && ciOnlyCovered(await ciItems(p, f), ciOnly, criteria)) ? await noRequiredCheck(p, ctx) : false;
     const report = runReport(head, cases, criteria, problem ?? (typeof noCheck === "string" ? noCheck : null), logPath, ciOnly, noCheck === true);
     lastRuns.set(f, { report, cases, worktree: wt.path, gitDir: wt.gitDir, snapshot: await worktreeSnapshot(wt.path, wt.gitDir) });
     await p.state_repo!.commit([
@@ -5337,7 +5337,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       return "wait";
     }
     const mainJobs = view.workflows.map((w) => readHeader(w.text)).filter((h): h is NonNullable<typeof h> => !!h).map((h) => h.job);
-    const hold = ciHold({ items: fresh, ciOnly: latestCriteria(f).ciOnly, required: view.required, specJobs, mainJobs });
+    const { ciOnly: fciOnly, criteria } = latestCriteria(f);
+    const hold = ciHold({ items: fresh, ciOnly: fciOnly, criteria, required: view.required, specJobs, mainJobs });
     if (hold.kind === "none") return "clear";
     if (hold.kind === "stuck") {
       const n = f.state.build.events.filter((e) => e.action === "refused").length;
