@@ -283,6 +283,13 @@ All changes are additive (A-8):
 - **Calibration task v1.0 (new, v18):** `calibration/<role>/<tier>/<name>.json`
   in the master repo: the role, tier, spec path, maturity, the repo before and
   after the change, and what the check expects (A-23).
+- **Replay record v1.0 (new, v21):** `replays/<project folder>/<feature>/<role>-<n>.json`
+  in the engine folder, outside Git: what one gate-role session was given and
+  the accepted report, with the check's expectation and whether it is a hard
+  case (A-27).
+- **Transcript set v1.0 (new, v21):** `calibration/transcripts.json` in the
+  project config repo: the selected records, each pinned by its SHA-256
+  (A-28).
 
 ## 11. Readiness gate
 - [x] Clear objective

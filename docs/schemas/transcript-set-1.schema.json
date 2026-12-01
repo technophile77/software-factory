@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "transcript-set/1.0"
+    },
+    "transcripts": {
+      "maxItems": 500,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^F-\\d{3,6}\\/(security-reviewer|validation-judge)-\\d{1,4}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "security-reviewer",
+              "validation-judge"
+            ]
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "hard": {
+            "type": "boolean"
+          },
+          "item": {
+            "type": "string",
+            "pattern": "^H-\\d{4,}$"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "sha256",
+          "hard",
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "transcripts"
+  ],
+  "additionalProperties": false
+}

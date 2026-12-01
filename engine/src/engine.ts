@@ -3761,7 +3761,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         if (ok.length) {
           const est = Math.round(ok.reduce((s, x) => s + x.per * x.t.records * REPEAT, 0) * 1e6) / 1e6;
           const encoded = encodeMoves(ok.map((x) => x.t));
-          const id = await p.inbox!.file({ ...replayItem({ moves: ok.map((x) => x.t), estimate: est, cap: Math.round(est * CAP_FACTOR * 1e6) / 1e6, encoded }), feature: f.id });
+          const id = await p.inbox!.file(replayItem({ moves: ok.map((x) => x.t), estimate: est, cap: Math.round(est * CAP_FACTOR * 1e6) / 1e6, encoded }));
           for (const { t } of ok) {
             review.roles.find((x) => x.role === t.role)!.suggestions_filed.push(id);
             history = recordSuggestion(history, t, id);
@@ -3771,7 +3771,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       // A-28: at most one new record per gate role from this run, hard cases first, in one item.
       const picks = pickProposals(await featureReplays(p, f.id), set);
       if (picks.length) {
-        await p.inbox!.file({ ...transcriptsItem({ feature: f.id, add: picks }), feature: f.id });
+        // Not tied to the feature: an open item on it would hold its pull request (F-015 FR-18).
+        await p.inbox!.file(transcriptsItem({ feature: f.id, add: picks }));
         review.transcripts_proposed = picks.map((x) => ({ role: x.role, ref: x.id, action: "add" as const }));
       }
       const reviewFile = `runs/${f.id}/review.json`;
