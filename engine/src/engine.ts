@@ -45,7 +45,7 @@ import { HttpPulls, type Pull, type PullsApi } from "./build/pulls";
 import { HttpTokenCheck, type TokenCheckApi, tokenProblems, tokensToCheck } from "./build/token-check";
 import { HttpMerge, type MergeApi, autoMergeFeature, autoMergeHygiene } from "./inbox/auto-merge";
 import { type CiChange, changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "./ci/item";
-import { type CiItem, approvedOverlay, ciHold, ciOnlyCovered, pushedHead, testedHead, withPending } from "./ci/hold";
+import { type CiItem, approvedOverlay, ciHold, overlayNote, ciOnlyCovered, pushedHead, testedHead, withPending } from "./ci/hold";
 import { type MainView, impostorChecks, planJobs } from "./ci/plan";
 import { CI_TOKEN_MAX_DAYS, CI_TOKEN_RENEW_DAYS, type CiChangeApi, HttpCiChange, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange, loadCiToken } from "./ci/push";
 import { readHeader } from "./ci/render";
@@ -5191,16 +5191,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!head) throw new SessionRefused(`the branch ${ctx.branches.feature} is gone`);
     const wt = await prepareWorktree(git, ctx.repo.localDir, path.join(buildRoot(p), f.id, "test-run"), ctx.branches.feature, undefined, head);
     // F-026 FR-18: approved CI jobs that haven't landed yet are in the test copy only; they still land with the PR.
-    const overlay = p.inbox ? approvedOverlay(await ciItems(p, f), `${ctx.target.owner}/${ctx.target.repo}`) : { items: [], files: [] };
-    for (const x of overlay.files) {
-      if (!/^\.github\/workflows\/factory-[a-z0-9-]+\.yml$/.test(x.path)) continue;
-      const to = path.join(wt.path, ...x.path.split("/"));
-      if (x.content === null) fs.rmSync(to, { force: true });
-      else {
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.writeFileSync(to, x.content);
-      }
-    }
+    const overlay = await overlayApproved(p, f, ctx, wt.path);
     const platform = o.agents?.platform ?? process.platform;
     const runEnv = testEnv(env, platform);
     const n = (await nextBuildReport(p, f.id, "test-engineer", "test_run"));
@@ -6019,14 +6010,31 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return true;
   }
 
+  /** F-026 FR-18, FR-20: writes approved CI files not yet on the feature branch into a checkout the engine made; nothing is committed. */
+  async function overlayApproved(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>, dir: string): Promise<{ items: string[]; files: Array<{ path: string; content: string | null }> }> {
+    const overlay = p.inbox ? approvedOverlay(await ciItems(p, f), `${ctx.target.owner}/${ctx.target.repo}`) : { items: [], files: [] };
+    const files = overlay.files.filter((x) => /^\.github\/workflows\/factory-[a-z0-9-]+\.yml$/.test(x.path));
+    for (const x of files) {
+      const to = path.join(dir, ...x.path.split("/"));
+      if (x.content === null) fs.rmSync(to, { force: true });
+      else {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, x.content);
+      }
+    }
+    return { items: overlay.items, files };
+  }
+
   /** A detached, read-only checkout of the feature branch for a reviewer (SR-10). */
-  async function reviewCheckout(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>, name: string): Promise<{ path: string; gitDir: string; head: string; base: string }> {
+  async function reviewCheckout(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>, name: string, approved = false): Promise<{ path: string; gitDir: string; head: string; base: string; overlay: string[] }> {
     await ctx.repo.init();
     const head = await ctx.repo.head(ctx.branches.feature);
     if (!head) throw new SessionRefused(`the branch ${ctx.branches.feature} is gone`);
     const base = await git.out(ctx.repo.localDir, ["merge-base", "refs/heads/main", head]);
     const wt = await prepareWorktree(git, ctx.repo.localDir, path.join(buildRoot(p), f.id, name), ctx.branches.feature, undefined, head);
-    return { path: wt.path, gitDir: wt.gitDir, head, base };
+    // F-026 FR-20: Code Review and the judge see what the test run saw; CI and auto-merge checks see the branch as it is.
+    const overlay = approved ? overlayNote(await overlayApproved(p, f, ctx, wt.path)) : [];
+    return { path: wt.path, gitDir: wt.gitDir, head, base, overlay };
   }
 
   /** The feature diff as a labelled data block, cut at the H-0190 output cap (SR-10). */
@@ -6632,7 +6640,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const model = p.models!["security-reviewer"];
     if (!model) throw new BuildStop("models.yaml has no security-reviewer entry (FR-13)");
     const ctx = await buildContext(p, f);
-    const co = await reviewCheckout(p, f, ctx, "code-review");
+    const co = await reviewCheckout(p, f, ctx, "code-review", true);
     const platform = o.agents?.platform ?? process.platform;
     const n = await nextBuildReport(p, f.id, "security-reviewer", "code_review");
     let semgrep: SemgrepFinding[];
@@ -6656,6 +6664,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       semgrepData,
       ...ciNote(f),
       ...lateNote(lateChoices(f)),
+      ...co.overlay,
       await diffData(ctx, co.base, co.head, caps.testRun.outputBytes),
     ].join("\n\n");
     let findings: CodeReviewFinding[] = [];
@@ -6722,7 +6731,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const model = p.models!["validation-judge"];
     if (!model) throw new BuildStop("models.yaml has no validation-judge entry (FR-13)");
     const ctx = await buildContext(p, f);
-    const co = await reviewCheckout(p, f, ctx, "validation");
+    const co = await reviewCheckout(p, f, ctx, "validation", true);
     const folder = await specFolder(p, f, ctx);
     const maturity = repoMaturity(p, ctx.target.name);
     const latest = async (dir: string, prefix: string): Promise<string> => {
@@ -6745,6 +6754,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       block("Tests changed to fix test-code failures, with the spec section each cites, one JSON object per line", testChanges.join("\n")),
       ...ciNote(f),
       ...lateNote(lateChoices(f)),
+      ...co.overlay,
       await diffData(ctx, co.base, co.head, caps.testRun.outputBytes),
     ].join("\n\n");
     const testGlobs = buildPolicy(m.raw, "test-engineer", ctx.target.name).write.allow;
