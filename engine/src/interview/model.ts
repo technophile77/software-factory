@@ -186,6 +186,8 @@ export interface BuildRecord {
   cycle?: number;
   /** F-027 FR-9: the overrule a rework cycle carries out, for the developer's first run. */
   rework?: { item: string; answer: string; note?: string };
+  /** Items whose "Stop the feature" once cancelled the build; they now replay as a stop (FR-21). */
+  repairedStops?: string[];
 }
 
 /** Everything the engine knows about one feature's interview, rebuilt from its transcript. */
@@ -357,6 +359,13 @@ export class InterviewState {
         this.stage = "cancelled";
         break;
       case "build": {
+        // F-015 FR-21: "Stop the feature" on a Testing or conflict item keeps the build stopped. Until
+        // 2026-12-01 it ended the build as cancelled, with no way back (mesbot F-005, T-0009); such an
+        // answer replays as a stop, and the item is kept so the owner is asked what next.
+        if (e.action === "owner_closed" && typeof e.item === "string" && e.pr === undefined) {
+          (this.build.repairedStops ??= []).push(e.item);
+          break;
+        }
         const { type: _t, at: _a, ...data } = e as Record<string, unknown>;
         this.build.actions.push(String(e.action));
         this.build.events.push({ ...data, at: e.at } as BuildEvent);
@@ -366,6 +375,7 @@ export class InterviewState {
         // F-027 FR-9: the build starts again; a spec rework also needs the owner's sign-off again.
         this.build.actions.length = 0;
         this.build.events.length = 0;
+        delete this.build.repairedStops;
         this.build.cycle = Number(e.cycle ?? this.build.cycle ?? 0);
         if (e.rework) this.build.rework = e.rework as BuildRecord["rework"];
         else delete this.build.rework;

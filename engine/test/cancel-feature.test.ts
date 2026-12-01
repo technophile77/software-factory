@@ -4,7 +4,8 @@ import { buildMachine } from "../src/build/lifecycle";
 import { RPC } from "../src/constants";
 import { EngineHandle } from "../src/engine";
 import { activityOf } from "../src/interview/activity";
-import { parseTranscript } from "../src/state/transcript";
+import { InterviewState } from "../src/interview/model";
+import { makeEntry, parseTranscript } from "../src/state/transcript";
 import { RpcClient, engineJson, git, makeWorld, start } from "./helpers";
 
 let engines: EngineHandle[] = [];
@@ -24,6 +25,25 @@ describe("cancelled and closed (F-015 FR-27)", () => {
     expect(buildMachine([...ready, "engine_merged"]).machine.state()).toBe("closed");
     expect(buildMachine([...ready, "owner_closed"]).machine.state()).toBe("cancelled");
     expect(buildMachine([...ready, "owner_closed"]).machine.isFinal()).toBe(true);
+  });
+
+  it("FR-21, mesbot T-0009: a Testing item's \"Stop the feature\" that once cancelled the build replays as a stop; a closed PR still cancels", () => {
+    const replay = (events: Array<Record<string, unknown>>) => {
+      const s = new InterviewState();
+      let prev = null;
+      for (const [i, b] of events.entries()) {
+        prev = makeEntry(prev, { type: "build", ...b } as never, `2026-12-01T03:${String(10 + i).padStart(2, "0")}:00Z`);
+        s.apply(prev);
+      }
+      return s;
+    };
+    const stopped = ["dependencies_merged", "done", "done", "branches_merged", "escalate"].map((action) => ({ action }));
+    const fromItem = replay([...stopped, { action: "owner_closed", item: "T-0009" }]);
+    expect(buildMachine(fromItem.build.actions).machine.state()).toBe("blocked");
+    expect(fromItem.build.repairedStops).toEqual(["T-0009"]);
+    const fromPr = replay([...ready.map((action) => ({ action })), { action: "owner_closed", pr: 57 }]);
+    expect(buildMachine(fromPr.build.actions).machine.state()).toBe("cancelled");
+    expect(fromPr.build.repairedStops).toBeUndefined();
   });
 
   it("a cancelled feature reports cancelled, even paused or with items open", () => {

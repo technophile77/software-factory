@@ -3289,11 +3289,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     // ADR 0013: after three failed resolution cycles the owner sends the agents back or stops the feature.
     if (type === "buildconflict" && f) {
       await jobs.get(f)?.done;
-      const steps: Record<number, BuildAction> = { 1: "resolve", 2: "owner_closed" };
+      // Step 2, "Stop the feature", keeps the build stopped (FR-21); only the owner's cancel ends it (FR-27).
+      const steps: Record<number, BuildAction> = { 1: "resolve" };
       const step = e.action === "step_chosen" && typeof e.step === "number" ? e.step : stepOfChoice(chosen);
       const action = step ? steps[step] : undefined;
       const { machine, refused } = buildMachine(f.state.build.actions);
-      if (!action || refused || jobs.has(f) || !machine.act(action)) return done("record_only");
+      if (!action || refused || jobs.has(f) || !machine.act(action)) {
+        await done("record_only");
+        await whatNext(p, f);
+        return;
+      }
       await done("build_sent_on", [{ type: "build", action, item: r.id }], STAGE_OF[machine.state()]);
       startBuild(p, f);
       return;
@@ -4310,7 +4315,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
 
   /** F-015 FR-7: what each Testing item step does, by its label, so items filed with fewer steps still map. */
   const TESTING_ACTIONS: Record<string, BuildAction> = {
-    "Run the tests again": "retest", "Send the failures to the developer": "to_developer", "Send the failures to the test engineer": "to_test_engineer", [STOP_THE_FEATURE]: "owner_closed",
+    "Run the tests again": "retest", "Send the failures to the developer": "to_developer", "Send the failures to the test engineer": "to_test_engineer",
   };
 
   /** F-015 FR-21 (a): a stopped build step can go to either build role instead, with the owner's note. */
@@ -4347,8 +4352,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (refused || machine.state() !== "blocked" || p.inbox.waitingOn(f.id).length) return;
     // An answer recorded but not carried out yet, such as the orchestrator's (F-027 FR-6), is what moves the build next.
     if ((await p.inbox.pendingEffects()).some((x) => x.record.feature === f.id || x.record.effect?.feature === f.id)) return;
-    const kept = await keptStopped(p, f.id);
+    const repaired = f.state.build.repairedStops ?? [];
+    const kept = await keptStopped(p, f.id, repaired);
     if (kept === "owner") return;
+    // A stop that once cancelled the build is the owner's to restart, never the orchestrator's.
+    if (repaired.length) ownerOnly = true;
     // F-027: once the owner has overruled a decision about the feature, or the orchestrator chose to keep it
     // stopped, what happens next is the owner's to say: an orchestrator's hold never parks a feature for good.
     if (!ownerOnly) ownerOnly = kept === "orchestrator" || (await overruledAbout(p, f.id));
@@ -4408,14 +4416,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * did: the owner's keeps FR-21 (b) from asking again; the orchestrator's
    * sends the next question to the owner instead (F-027).
    */
-  async function keptStopped(p: Project, fid: string): Promise<"owner" | "orchestrator" | null> {
+  async function keptStopped(p: Project, fid: string, repaired: readonly string[] = []): Promise<"owner" | "orchestrator" | null> {
     let newest: { at: string; held: "owner" | "orchestrator" | null } | null = null;
     for (const r of await p.inbox!.records().catch(() => [])) {
       if (r.feature !== fid && r.effect?.feature !== fid) continue;
       for (const h of r.history) {
         if ((h.by !== "owner" && h.action !== "decided") || !h.at || (newest && h.at <= newest.at)) continue;
-        const label = h.action === "chosen" || h.action === "decided" || h.action === "overruled" ? r.options?.find((o) => o.id === h.option)?.label ?? "" : "";
-        const held = /^Keep the feature (stopped|paused)$/.test(label);
+        const label = h.action === "chosen" || h.action === "decided" || h.action === "overruled" ? r.options?.find((o) => o.id === h.option)?.label ?? ""
+          : h.action === "step_chosen" && typeof h.step === "number" ? r.steps?.[h.step - 1] ?? "" : "";
+        // A stop that once cancelled the build (repaired on replay) doesn't hold it: the owner was never asked what next.
+        const held = /^Keep the feature (stopped|paused)$/.test(label) || (label === STOP_THE_FEATURE && !repaired.includes(r.id));
         newest = { at: h.at, held: held ? (h.by === "owner" ? "owner" : "orchestrator") : null };
       }
     }
