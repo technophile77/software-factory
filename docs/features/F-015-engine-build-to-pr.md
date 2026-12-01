@@ -482,4 +482,4 @@ Asked one at a time on decision cards. None is assumed.
 | 38 | 2026-11-30 | FR-35 and AC-67 added: a Testing item can send the spec back to the analyst (owner only); older open items gain the step at start-up | Owner, decision card 2026-11-30 08:48Z |
 | 39 | 2026-11-30 | FR-35: a spec sent back from a Testing item gives the analyst the item as filed and the build roles' latest reports, and the F-026 rule for CI requirements | Owner, in words 2026-11-30 14:52Z |
 | 40 | 2026-12-01 | FR-36 and AC-68 added: build turns state the task's scope and edges, and the repo's GitHub address, instead of a list of commands to avoid | Owner, in words 2026-12-01 03:12Z |
-| 41 | 2026-12-01 | FR-37 and AC-69 added: the judge's questions for the owner are never delegated, and the owner's answers reach the judge in later rounds | Pending owner sign-off |
+| 41 | 2026-12-01 | FR-37 and AC-69 added: the judge's questions for the owner are never delegated, and the owner's answers reach the judge in later rounds | Owner (decision card 2026-12-01 17:22Z; approved as drafted 17:26Z) |
