@@ -254,4 +254,4 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | 6 | 2026-12-01 | FR-17, AC-18, AC-19, SR-15, H-0319, H-0320; FR-4 allows a scheduled-only job: `test-command` may run only on its schedule and upload artifacts on failure. Found in mesbot F-005 (T-0008) | Owner (approved as drafted on a decision card, 2026-12-01 03:33Z) |
 | 7 | 2026-12-01 | FR-18, AC-20: the stage 6 test run includes approved CI files that haven't landed yet. Found in mesbot F-005 (T-0011) | Owner (decision card 2026-12-01 06:23Z; approved as drafted 06:25Z) |
 | 8 | 2026-12-01 | FR-19, AC-21, AC-22, H-0321: a scheduled CI job may set its weekly time. Found in mesbot F-005 (A-001) | Owner (decision card 2026-12-01 06:37Z; approved as drafted 06:56Z) |
-| 9 | 2026-12-01 | FR-20, AC-23: Code Review and the validation judge see approved CI files that haven't landed yet. Found in mesbot F-005 (D-0074) | Pending owner sign-off |
+| 9 | 2026-12-01 | FR-20, AC-23: Code Review and the validation judge see approved CI files that haven't landed yet. Found in mesbot F-005 (D-0074) | Owner (decision card 2026-12-01 17:19Z; approved as drafted 17:21Z) |
