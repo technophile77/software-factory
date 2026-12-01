@@ -254,7 +254,8 @@ The engine never reads its own comments as commands (F-011 SR-17).
   v1.9 the orchestrator's `decide` body (F-027 FR-4, H-0294) approved (owner, decision card, 2026-11-29 03:35Z);
   v1.10 CI job params `services`, `env`, `measure` (F-026 v4, H-0308) approved (owner, decision card, 2026-11-30 15:00Z);
   v1.11 `rung` is a rung name (F-002 v14 A-15, H-0315) approved (owner, decision card, 2026-12-01 03:01Z);
-  v1.12 `test-command` params `triggers` and `artifacts` (F-026 v6 FR-17, H-0320) approved (owner, decision card, 2026-12-01 03:33Z)
+  v1.12 `test-command` params `triggers` and `artifacts` (F-026 v6 FR-17, H-0320) approved (owner, decision card, 2026-12-01 03:33Z);
+  v1.13 `schedule_cron` on scheduled CI job params (F-026 v8 FR-19, H-0321) approved (owner, decision card, 2026-12-01 06:56Z)
 - Owner decision: follows ADR 0001; v1.1 adds optional fields (F-002 A-8);
   v1.2 adds the context-hygiene body and `proposed_items`, requested by the
   owner 2026-11-10 (PR #17)
@@ -352,6 +353,9 @@ Additive.
 From F-026 v6 (H-0320) `test-command` also takes `triggers` (`all`, the
 default, or `scheduled`: weekly and by hand only) and `artifacts` (up to 3
 `{ name, path }`, uploaded only when the job fails). Additive.
+From F-026 v8 (H-0321) `test-command`, `coverage` and `osv-scanner` also
+take `schedule_cron`, one weekly UTC time `minute hour * * weekday` with
+single numbers, only on a job that runs weekly. Additive.
 
 **Schemas (v1.6, F-020).** `docs/schemas/agent-report-1.schema.json` is
 the stored report; `agent-report-1.<role>.schema.json` is what each role's

@@ -550,3 +550,24 @@ describe("F-026 v7 FR-18: the local test run sees approved CI jobs before they l
     expect(approvedOverlay([], "o/mesbot")).toEqual({ items: [], files: [] });
   });
 });
+
+describe("F-026 v8 FR-19: a scheduled job may set its weekly time (mesbot F-005 A-001)", () => {
+  const fuzz = { repo: "mesbot", job: "fuzz", action: "add", template: "test-command", params: { runtime: py, run: ["python", "tests/fuzz_harness.py"], triggers: "scheduled", schedule_cron: "0 6 * * 1" }, covers: ["AC-14"], reason: "Bounded fuzz run." };
+
+  it("AC-21: the requested weekly time is rendered; without one the engine's spread time stays", () => {
+    const doc = (raw: unknown) => YAML.parse(rendered(raw).content) as { on: { schedule?: Array<{ cron: string }> } };
+    expect(doc(fuzz).on.schedule).toEqual([{ cron: "0 6 * * 1" }]);
+    const { schedule_cron: _c, ...rest } = fuzz.params;
+    expect(doc({ ...fuzz, params: rest }).on.schedule![0]!.cron).toMatch(/^\d{1,2} \d{1,2} \* \* [1-5]$/);
+    expect(doc({ repo: "mesbot", job: "deps", action: "add", template: "osv-scanner", params: { schedule_cron: "30 23 * * 0" }, covers: [], reason: "r" }).on.schedule).toEqual([{ cron: "30 23 * * 0" }]);
+  });
+
+  it("AC-22: a time that isn't one fixed weekly time, or one on a job that doesn't run weekly, is refused", () => {
+    const at = (c: string) => parseRequest({ ...fuzz, params: { ...fuzz.params, schedule_cron: c } }).ok;
+    for (const bad of ["0 6 * * 1-5", "*/5 * * * *", "0 6 1 * *", "0 6 * * 7", "60 6 * * 1", "0 24 * * 1", "0 6 * * 1,3", "0 6 * * MON", "0 6 * * 1 # x"]) expect(at(bad)).toBe(false);
+    expect(at("59 23 * * 6")).toBe(true);
+    const q = parseRequest({ ...contract, params: { ...contract.params, schedule_cron: "0 6 * * 1" } });
+    expect(!q.ok && q.error).toMatch(/schedule_cron needs schedule: true or triggers: scheduled/);
+    expect(parseRequest({ ...contract, params: { ...contract.params, schedule: true, schedule_cron: "0 6 * * 1" } }).ok).toBe(true);
+  });
+});
