@@ -142,3 +142,11 @@ export function ownerAnswersNote(events: readonly BuildEvent[]): string[] {
   if (!answers.length) return [];
   return [`The owner's answers to earlier judge questions on this feature (F-015 FR-37), oldest first, one JSON object per line. They are the owner's decisions: don't ask them again, and judge against them where they settle a question.\n${answers.map((a) => JSON.stringify(a)).join("\n")}`];
 }
+
+/** F-015 FR-37: the judge call item's title words, so a call filed before `judgecall` existed is still known. */
+export const JUDGE_CALL_WORDS = "the validation judge needs your call";
+
+/** F-015 FR-37: a judge call filed as `builddecision` (before c85066f) counts as `judgecall`, so it stays the owner's after a restart. */
+export function judgeCallType(type: string, title: string): string {
+  return type === "builddecision" && new RegExp(`^F-\\d+: ${JUDGE_CALL_WORDS}$`).test(title) ? "judgecall" : type;
+}

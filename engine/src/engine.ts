@@ -60,7 +60,7 @@ import { calibrateItem, calibratedItem, ratingItem, replayItem, stepDownItem, tr
 import { REPLAY_ROLES, type ReplayRecord, TRANSCRIPTS_FILE, type TranscriptSet, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, isReplayRole, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies } from "./tuning/transcripts";
 import { materialize } from "./calibration/fixture";
 import { type TrialRunner, runBatch } from "./calibration/driver";
-import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeQuestions, ownerAnswer, ownerAnswersNote, validationVerdict } from "./build/review";
+import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeCallType, JUDGE_CALL_WORDS, judgeQuestions, ownerAnswer, ownerAnswersNote, validationVerdict } from "./build/review";
 import { type Run as SemgrepRun, type SemgrepFinding, SemgrepError, runSemgrep, semgrepVenv } from "./build/semgrep";
 import { DockerError } from "./docker/cli";
 import { baseImageId, ensureAgentImage, skillsPluginDir, writeSkillsPlugins } from "./docker/image";
@@ -3993,7 +3993,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   }
 
   const sourceOf = (r: InboxRecord): Source => {
-    const type = typeof r.effect?.type === "string" ? currentType(r.effect.type) : undefined;
+    const filed = typeof r.effect?.type === "string" ? currentType(r.effect.type) : undefined;
+    // F-015 FR-37: a judge call filed as builddecision before judgecall existed is the owner's too (owner rule: today's rules apply to open items).
+    const type = filed ? judgeCallType(filed, r.title) : undefined;
     return {
       kind: r.kind,
       ...(r.category ? { category: r.category } : {}),
@@ -6800,7 +6802,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const questions = judgeQuestions(body);
     const summary = String((r.structured as { summary?: unknown }).summary ?? "").slice(0, 4000);
     const id = await p.inbox!.file({
-      kind: "decision", title: `${f.id}: the validation judge needs your call`, category: "Product", priority: "high", blocking: true, created_by: "engine", feature: f.id,
+      kind: "decision", title: `${f.id}: ${JUDGE_CALL_WORDS}`, category: "Product", priority: "high", blocking: true, created_by: "engine", feature: f.id,
       options: [{ id: "A", label: "Send it to the developer to change the product code" }, { id: "B", label: "Send it to the test engineer to change the tests" }, { id: "C", label: "Accept it as it is and open the pull request" }],
       recommendation: "A",
       // F-015 FR-37: the judge's questions are the owner's (never delegated, F-027 floor); the owner's answer reaches the judge.

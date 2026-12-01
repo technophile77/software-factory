@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownerAnswer, ownerAnswersNote } from "../src/build/review";
+import { judgeCallType, ownerAnswer, ownerAnswersNote } from "../src/build/review";
 
 describe("F-015 FR-37: the owner's answers to the judge's questions reach the judge", () => {
   it("AC-69: an answer keeps the questions, the chosen option and the note; the judge's next turn lists every answer, oldest first", () => {
@@ -17,5 +17,12 @@ describe("F-015 FR-37: the owner's answers to the judge's questions reach the ju
     expect(lines.map((l) => l.item)).toEqual(["D-0080", "D-0081"]);
     expect(lines[0]).toMatchObject({ note: "Use the factory-<job> names. Use Hypothesis; keep the stdlib fuzzer." });
     expect(ownerAnswersNote([{ action: "to_developer", at: "t", item: "D-1" }])).toEqual([]);
+  });
+
+  it("AC-69: a judge call filed as builddecision before the change is the owner's after a restart; other build decisions aren't", () => {
+    expect(judgeCallType("builddecision", "F-005: the validation judge needs your call")).toBe("judgecall");
+    expect(judgeCallType("builddecision", "F-005: developer and test engineer disagree on a test")).toBe("builddecision");
+    expect(judgeCallType("buildtesting", "F-005: the validation judge needs your call")).toBe("buildtesting");
+    expect(judgeCallType("judgecall", "anything")).toBe("judgecall");
   });
 });
