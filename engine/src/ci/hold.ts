@@ -152,3 +152,9 @@ export function approvedOverlay(items: readonly CiItem[], repo: string): { items
   for (const i of due) for (const f of i.change!.files) files.set(f.path, f.content);
   return { items: due.map((i) => i.id), files: [...files].map(([path, content]) => ({ path, content })) };
 }
+
+/** F-026 FR-20: tells a reviewer which files in its checkout are approved CI files that aren't in the diff yet. */
+export function overlayNote(o: { items: string[]; files: Array<{ path: string; content: string | null }> }): string[] {
+  if (!o.files.length) return [];
+  return [`This checkout also has the owner's approved CI changes from ${o.items.join(", ")} (F-026 FR-20): ${o.files.map((x) => `${x.path}${x.content === null ? " (removed)" : ""}`).join(", ")}. They land on the feature branch when its pull request waits on CI, so the diff below doesn't show them yet. Judge these files as the checkout has them; they are part of the feature, not hand edits, and a test that reads them may pass against them.`];
+}

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Pull, RequiredCheck } from "../src/build/pulls";
 import { type ChangedFile, diffHash } from "../src/inbox/auto-merge";
 import type { IssueComment } from "../src/inbox/github-issues";
-import { approvedOverlay, ciHold, ciOnlyCovered, type CiItem, pushedHead, testedHead, withPending } from "../src/ci/hold";
+import { approvedOverlay, ciHold, ciOnlyCovered, type CiItem, overlayNote, pushedHead, testedHead, withPending } from "../src/ci/hold";
 import { changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "../src/ci/item";
 import { type MainView, blobSha, commandFlags, coveredCiOnly, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
 import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange } from "../src/ci/push";
@@ -550,6 +550,26 @@ describe("F-026 v7 FR-18: the local test run sees approved CI jobs before they l
       files: [{ path: ".github/workflows/factory-fuzz.yml", content: "new fuzz" }, { path: ".github/workflows/factory-gone.yml", content: null }],
     });
     expect(approvedOverlay([], "o/mesbot")).toEqual({ items: [], files: [] });
+  });
+});
+
+describe("F-026 v9 FR-20: Code Review and the judge see approved CI jobs before they land (mesbot D-0074)", () => {
+  it("AC-23: the reviewer is told which checkout files are approved but not in the diff; nothing approved, nothing said", () => {
+    const note = overlayNote({ items: ["H-0003", "H-0006"], files: [{ path: ".github/workflows/factory-fuzz.yml", content: "on: schedule" }, { path: ".github/workflows/factory-gone.yml", content: null }] });
+    expect(note).toHaveLength(1);
+    expect(note[0]).toContain("approved CI changes from H-0003, H-0006 (F-026 FR-20)");
+    expect(note[0]).toContain(".github/workflows/factory-fuzz.yml, .github/workflows/factory-gone.yml (removed)");
+    expect(note[0]).toContain("the diff below doesn't show them yet");
+    expect(overlayNote({ items: [], files: [] })).toEqual([]);
+  });
+
+  it("AC-23: Code Review and validation checkouts get the overlay; CI and auto-merge checkouts don't", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../src/engine.ts"), "utf8");
+    expect(src).toContain('reviewCheckout(p, f, ctx, "code-review", true)');
+    expect(src).toContain('reviewCheckout(p, f, ctx, "validation", true)');
+    expect(src).toContain('reviewCheckout(p, f, ctx, "ci")');
+    expect(src).toContain('reviewCheckout(p, f, ctx, "auto-merge")');
+    expect(src.match(/\.\.\.co\.overlay,/g)).toHaveLength(2);
   });
 });
 
