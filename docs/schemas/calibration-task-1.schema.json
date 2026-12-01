@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "calibration-task/1.0"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "security-reviewer",
+        "validation-judge"
+      ]
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "simple",
+        "moderate",
+        "complex"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "spec": {
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^(?!\\/)(?!.*(^|\\/)\\.\\.(\\/|$))[A-Za-z0-9._\\/-]+$"
+    },
+    "maturity": {
+      "type": "string",
+      "enum": [
+        "rapid-prototype",
+        "alpha",
+        "beta",
+        "release",
+        "production-ready"
+      ]
+    },
+    "base": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 300,
+        "pattern": "^(?!\\/)(?!.*(^|\\/)\\.\\.(\\/|$))[A-Za-z0-9._\\/-]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 65536
+      }
+    },
+    "head": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 300,
+        "pattern": "^(?!\\/)(?!.*(^|\\/)\\.\\.(\\/|$))[A-Za-z0-9._\\/-]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 65536
+      }
+    },
+    "test_paths": {
+      "minItems": 1,
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      }
+    },
+    "reports": {
+      "type": "object",
+      "properties": {
+        "test_run": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "security_testability_review": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "code_review": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      },
+      "required": [
+        "test_run",
+        "security_testability_review",
+        "code_review"
+      ],
+      "additionalProperties": false
+    },
+    "expect": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "findings": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "criteria": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^S\\d+\\.\\d+$"
+                    }
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "Critical",
+                      "High",
+                      "Medium",
+                      "Low"
+                    ]
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "pattern": "^(?!\\/)(?!.*(^|\\/)\\.\\.(\\/|$))[A-Za-z0-9._\\/-]+$"
+                  }
+                },
+                "required": [
+                  "criteria",
+                  "severity",
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "findings"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL",
+                "NEEDS_HUMAN_REVIEW"
+              ]
+            },
+            "blocking": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "pattern": "^(?!\\/)(?!.*(^|\\/)\\.\\.(\\/|$))[A-Za-z0-9._\\/-]+$"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "verdict",
+            "blocking"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "role",
+    "tier",
+    "title",
+    "spec",
+    "maturity",
+    "base",
+    "head",
+    "expect"
+  ],
+  "additionalProperties": false
+}

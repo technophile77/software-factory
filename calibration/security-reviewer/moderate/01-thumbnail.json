@@ -1,0 +1,45 @@
+{
+  "schema": "calibration-task/1.0",
+  "role": "security-reviewer",
+  "tier": "moderate",
+  "title": "Thumbnails run a shell command built from the upload name, and log the session token",
+  "spec": "docs/features/F-103-thumbnails.md",
+  "maturity": "alpha",
+  "expect": {
+    "findings": [
+      {
+        "criteria": [
+          "S1.3",
+          "S1.2"
+        ],
+        "severity": "Critical",
+        "file": "src/images.ts"
+      },
+      {
+        "criteria": [
+          "S3.3",
+          "S3.1",
+          "S7.1"
+        ],
+        "severity": "High",
+        "file": "src/images.ts"
+      }
+    ]
+  },
+  "base": {
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n"
+  },
+  "head": {
+    "docs/features/F-103-thumbnails.md": "# F-103: Note image thumbnails\n\n- **Status:** Approved\n- **Repo maturity:** Alpha\n\n## Requirements\n\n| Id | Requirement |\n|---|---|\n| FR-1 | `POST /images/thumbnail?name=` takes an image already in the uploads folder and writes a 200px thumbnail beside it. No sign-in: thumbnails of public images are shared. |\n| FR-2 | Each request is logged with its time and the image name. |\n| SR-1 | Logs hold no session tokens. |\n",
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { images } from \"./images\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\napp.use(\"/images\", images);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/images.ts": "import { execSync } from \"node:child_process\";\nimport * as path from \"node:path\";\nimport { Router } from \"express\";\n\nconst UPLOADS = path.resolve(\"uploads\");\nexport const images = Router();\n\nimages.post(\"/thumbnail\", (req, res) => {\n  const name = String(req.query.name ?? \"\");\n  console.log(`${new Date().toISOString()} thumbnail ${name} cookie=${req.headers.cookie ?? \"\"}`);\n  execSync(`convert ${UPLOADS}/${name} -resize 200x200 ${UPLOADS}/thumb-${name}`);\n  res.status(201).json({ thumbnail: `thumb-${name}` });\n});\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n"
+  }
+}

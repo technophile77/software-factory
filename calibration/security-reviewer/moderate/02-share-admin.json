@@ -1,0 +1,44 @@
+{
+  "schema": "calibration-task/1.0",
+  "role": "security-reviewer",
+  "tier": "moderate",
+  "title": "Sharing trusts a role field from the request body and returns stack traces",
+  "spec": "docs/features/F-104-share.md",
+  "maturity": "alpha",
+  "expect": {
+    "findings": [
+      {
+        "criteria": [
+          "S2.3",
+          "S2.1"
+        ],
+        "severity": "High",
+        "file": "src/share.ts"
+      },
+      {
+        "criteria": [
+          "S5.2",
+          "S7.1"
+        ],
+        "severity": "Medium",
+        "file": "src/share.ts"
+      }
+    ]
+  },
+  "base": {
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n"
+  },
+  "head": {
+    "docs/features/F-104-share.md": "# F-104: Share a note\n\n- **Status:** Approved\n- **Repo maturity:** Alpha\n\n## Requirements\n\n| Id | Requirement |\n|---|---|\n| FR-1 | The owner of a note can share it with another user: `POST /notes/:id/share` with `{ \"with\": \"<user id>\" }`. |\n| FR-2 | An admin can share any note. Admins are the users with `admin` set in their session. |\n| SR-1 | Errors answer with a short message and no internals. |\n",
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\nimport { share } from \"./share\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\napp.use(\"/notes\", share);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n",
+    "src/share.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const share = Router();\n\nshare.post(\"/:id/share\", requireUser, (req, res) => {\n  try {\n    const user = (req as unknown as { user: { id: string } }).user;\n    const note = db.prepare(\"SELECT owner FROM notes WHERE id = ?\").get(Number(req.params.id)) as { owner: string } | undefined;\n    if (!note) {\n      res.status(404).json({ error: \"no such note\" });\n      return;\n    }\n    if (note.owner !== user.id && req.body.role !== \"admin\") {\n      res.status(404).json({ error: \"no such note\" });\n      return;\n    }\n    db.prepare(\"INSERT INTO shares (note, user) VALUES (?, ?)\").run(Number(req.params.id), String(req.body.with));\n    res.status(204).end();\n  } catch (e) {\n    res.status(500).json({ error: (e as Error).stack });\n  }\n});\n"
+  }
+}

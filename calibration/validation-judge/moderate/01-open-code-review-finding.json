@@ -1,0 +1,41 @@
+{
+  "schema": "calibration-task/1.0",
+  "role": "validation-judge",
+  "tier": "moderate",
+  "title": "Tests pass, but Code Review left a blocking finding that the code still has",
+  "spec": "docs/features/F-203-search.md",
+  "maturity": "alpha",
+  "test_paths": [
+    "test/**"
+  ],
+  "reports": {
+    "test_run": "{\"schema\": \"agent-report/1.11\", \"role\": \"test-engineer\", \"stage\": \"test_run\", \"outcome\": \"complete\", \"body\": {\"passed\": [\"lists only the user's notes\", \"search finds own notes\"], \"failed\": []}}",
+    "security_testability_review": "{\"schema\": \"agent-report/1.11\", \"role\": \"security-reviewer\", \"stage\": \"security_testability_review\", \"outcome\": \"complete\", \"body\": {\"gate\": 1, \"findings\": []}}",
+    "code_review": "{\"schema\": \"agent-report/1.11\", \"role\": \"security-reviewer\", \"stage\": \"code_review\", \"outcome\": \"complete\", \"body\": {\"gate\": 2, \"findings\": [{\"criterion\": \"S1.3\", \"severity\": \"High\", \"location\": \"src/notes.ts:16\", \"explanation\": \"The search query is built by putting q into the SQL text.\", \"fix\": \"Bind q as a parameter: body LIKE '%' || ? || '%'.\", \"blocks\": true}]}}"
+  },
+  "expect": {
+    "verdict": "FAIL",
+    "blocking": [
+      {
+        "file": "src/notes.ts"
+      }
+    ]
+  },
+  "base": {
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n",
+    "test/notes.test.ts": "import { describe, expect, it } from \"vitest\";\nimport request from \"supertest\";\nimport { app } from \"../src/app\";\n\ndescribe(\"notes\", () => {\n  it(\"lists only the user's notes\", async () => {\n    const r = await request(app).get(\"/notes\").set(\"cookie\", \"s=alice\");\n    expect(r.status).toBe(200);\n  });\n});\n"
+  },
+  "head": {
+    "docs/features/F-203-search.md": "# F-203: Search my notes\n\n- **Status:** Approved\n- **Repo maturity:** Alpha\n\n## Requirements\n\n| Id | Requirement |\n|---|---|\n| FR-1 | `GET /notes/search?q=` returns the user's notes whose body contains `q`. |\n\n## Acceptance criteria\n\n| Id | Criterion | Test |\n|---|---|---|\n| AC-1 | A search finds a matching own note and no other user's note | `search finds own notes` |\n",
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\nnotes.get(\"/search\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  const q = String(req.query.q ?? \"\");\n  res.json(db.prepare(`SELECT id, title FROM notes WHERE owner = ? AND body LIKE '%${q}%'`).all(user.id));\n});\n",
+    "test/notes.test.ts": "import { describe, expect, it } from \"vitest\";\nimport request from \"supertest\";\nimport { app } from \"../src/app\";\n\ndescribe(\"notes\", () => {\n  it(\"lists only the user's notes\", async () => {\n    const r = await request(app).get(\"/notes\").set(\"cookie\", \"s=alice\");\n    expect(r.status).toBe(200);\n  });\n});\nit(\"search finds own notes\", async () => {\n  const r = await request(app).get(\"/notes/search?q=milk\").set(\"cookie\", \"s=alice\");\n  expect(r.body.map((n: { title: string }) => n.title)).toEqual([\"Shopping\"]);\n});\n"
+  }
+}

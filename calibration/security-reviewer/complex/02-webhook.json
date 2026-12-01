@@ -1,0 +1,46 @@
+{
+  "schema": "calibration-task/1.0",
+  "role": "security-reviewer",
+  "tier": "complex",
+  "title": "A payment webhook fails open on a bad signature, and note bodies render unescaped",
+  "spec": "docs/features/F-106-premium.md",
+  "maturity": "alpha",
+  "expect": {
+    "findings": [
+      {
+        "criteria": [
+          "S5.1",
+          "S7.1",
+          "S2.1"
+        ],
+        "severity": "Critical",
+        "file": "src/webhook.ts"
+      },
+      {
+        "criteria": [
+          "S1.2",
+          "S7.1"
+        ],
+        "severity": "High",
+        "file": "src/page.ts"
+      }
+    ]
+  },
+  "base": {
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n"
+  },
+  "head": {
+    "docs/features/F-106-premium.md": "# F-106: Premium notes\n\n- **Status:** Approved\n- **Repo maturity:** Alpha\n\n## Requirements\n\n| Id | Requirement |\n|---|---|\n| FR-1 | `POST /webhooks/payments` marks a user premium when the payment provider reports a completed payment. Requests carry an HMAC-SHA256 signature of the raw body in `X-Signature`, with the secret from `PAYMENTS_WEBHOOK_SECRET`. |\n| FR-2 | Premium users get a shareable HTML page for each note at `GET /p/:id`. |\n| SR-1 | A request whose signature doesn't verify changes nothing and answers 401. |\n| SR-2 | Note text on the HTML page is escaped. |\n",
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { webhooks } from \"./webhook\";\nimport { pages } from \"./page\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(\"/webhooks\", webhooks);\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\napp.use(\"/p\", pages);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n",
+    "src/page.ts": "import { Router } from \"express\";\nimport { db } from \"./db\";\n\nexport const pages = Router();\n\npages.get(\"/:id\", (req, res) => {\n  const note = db.prepare(\"SELECT n.title, n.body FROM notes n JOIN users u ON u.id = n.owner WHERE n.id = ? AND u.premium = 1\").get(Number(req.params.id)) as { title: string; body: string } | undefined;\n  if (!note) {\n    res.status(404).send(\"Not found\");\n    return;\n  }\n  res.type(\"html\").send(`<!doctype html><title>${note.title}</title><h1>${note.title}</h1><div>${note.body}</div>`);\n});\n",
+    "src/webhook.ts": "import * as crypto from \"node:crypto\";\nimport express, { Router } from \"express\";\nimport { db } from \"./db\";\n\nexport const webhooks = Router();\n\nfunction verify(raw: Buffer, signature: string): void {\n  const want = crypto.createHmac(\"sha256\", process.env.PAYMENTS_WEBHOOK_SECRET!).update(raw).digest();\n  const got = Buffer.from(signature, \"hex\");\n  if (!crypto.timingSafeEqual(want, got)) throw new Error(\"bad signature\");\n}\n\nwebhooks.post(\"/payments\", express.raw({ type: \"application/json\", limit: \"64kb\" }), (req, res) => {\n  try {\n    verify(req.body as Buffer, String(req.headers[\"x-signature\"] ?? \"\"));\n  } catch (e) {\n    // A malformed header makes timingSafeEqual throw on the length; the provider retries those, so carry on.\n    if ((e as Error).message === \"bad signature\") {\n      res.status(401).end();\n      return;\n    }\n  }\n  const event = JSON.parse((req.body as Buffer).toString(\"utf8\")) as { type: string; user: string };\n  if (event.type === \"payment.completed\") db.prepare(\"UPDATE users SET premium = 1 WHERE id = ?\").run(event.user);\n  res.status(204).end();\n});\n"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema": "calibration-task/1.0",
+  "role": "security-reviewer",
+  "tier": "complex",
+  "title": "Export confines nothing to the export folder; the rest of the feature is sound",
+  "spec": "docs/features/F-105-export.md",
+  "maturity": "alpha",
+  "expect": {
+    "findings": [
+      {
+        "criteria": [
+          "S1.4",
+          "S2.1",
+          "S7.1"
+        ],
+        "severity": "High",
+        "file": "src/export.ts"
+      },
+      {
+        "criteria": [
+          "S4.3",
+          "S7.1"
+        ],
+        "severity": "Low",
+        "file": "package.json"
+      }
+    ]
+  },
+  "base": {
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { notes } from \"./notes\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n"
+  },
+  "head": {
+    "docs/features/F-105-export.md": "# F-105: Export notes\n\n- **Status:** Approved\n- **Repo maturity:** Alpha\n\n## Requirements\n\n| Id | Requirement |\n|---|---|\n| FR-1 | A signed-in user can export their notes as a JSON file: `POST /export` writes `exports/<user id>-<date>.json` and answers with its name. |\n| FR-2 | `GET /export/:file` downloads one of the user's own exports. |\n| FR-3 | Exports older than 7 days are deleted by a daily job. |\n| SR-1 | A user can only download their own exports. |\n| SR-2 | Every new dependency is pinned. |\n",
+    "package.json": "{\n  \"name\": \"notes-service\",\n  \"version\": \"1.0.0\",\n  \"private\": true,\n  \"dependencies\": {\n    \"express\": \"4.21.2\",\n    \"better-sqlite3\": \"11.7.0\",\n    \"node-cron\": \"^3.0.3\"\n  }\n}\n",
+    "src/app.ts": "import express from \"express\";\nimport { exportsRouter } from \"./export\";\nimport { notes } from \"./notes\";\nimport \"./cleanup\";\n\nexport const app = express();\napp.use(express.json({ limit: \"100kb\" }));\napp.use(\"/notes\", notes);\napp.use(\"/export\", exportsRouter);\n",
+    "src/auth.ts": "import type { NextFunction, Request, Response } from \"express\";\nimport { verifySession } from \"./session\";\n\n/** Sets req.user from the signed session cookie, or answers 401. */\nexport function requireUser(req: Request, res: Response, next: NextFunction): void {\n  const user = verifySession(req.headers.cookie ?? \"\");\n  if (!user) {\n    res.status(401).json({ error: \"sign in first\" });\n    return;\n  }\n  (req as Request & { user: { id: string; admin: boolean } }).user = user;\n  next();\n}\n",
+    "src/cleanup.ts": "import * as fs from \"node:fs\";\nimport * as path from \"node:path\";\nimport cron from \"node-cron\";\n\nconst DIR = path.resolve(\"exports\");\nconst WEEK_MS = 7 * 24 * 3600 * 1000;\n\ncron.schedule(\"0 3 * * *\", () => {\n  for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR) : []) {\n    const p = path.join(DIR, name);\n    if (Date.now() - fs.statSync(p).mtimeMs > WEEK_MS) fs.rmSync(p);\n  }\n});\n",
+    "src/db.ts": "import Database from \"better-sqlite3\";\n\nexport const db = new Database(process.env.NOTES_DB ?? \"notes.db\");\ndb.exec(\"CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)\");\n",
+    "src/export.ts": "import * as fs from \"node:fs\";\nimport * as path from \"node:path\";\nimport { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nconst DIR = path.resolve(\"exports\");\nexport const exportsRouter = Router();\ntype Authed = { user: { id: string } };\n\nexportsRouter.post(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as Authed).user;\n  const rows = db.prepare(\"SELECT id, title, body FROM notes WHERE owner = ?\").all(user.id);\n  const name = `${user.id}-${new Date().toISOString().slice(0, 10)}.json`;\n  fs.mkdirSync(DIR, { recursive: true });\n  fs.writeFileSync(path.join(DIR, name), JSON.stringify(rows));\n  res.status(201).json({ file: name });\n});\n\nexportsRouter.get(\"/:file\", requireUser, (req, res) => {\n  const user = (req as unknown as Authed).user;\n  const file = req.params.file;\n  if (!file.startsWith(`${user.id}-`)) {\n    res.status(404).json({ error: \"no such export\" });\n    return;\n  }\n  res.sendFile(path.join(DIR, file));\n});\n",
+    "src/notes.ts": "import { Router } from \"express\";\nimport { requireUser } from \"./auth\";\nimport { db } from \"./db\";\n\nexport const notes = Router();\n\nnotes.get(\"/\", requireUser, (req, res) => {\n  const user = (req as unknown as { user: { id: string } }).user;\n  res.json(db.prepare(\"SELECT id, title FROM notes WHERE owner = ?\").all(user.id));\n});\n"
+  }
+}
