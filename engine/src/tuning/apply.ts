@@ -29,5 +29,21 @@ export function setRung(manifest: string, role: string, to: string): string {
   return out;
 }
 
+/**
+ * F-002 A-32: the project manifest with its top-level `complexity` set to the
+ * evaluator's rated tier, keeping every other line and comment.
+ *
+ * @example
+ * setComplexity("name: app\n", "complex"); // "name: app\ncomplexity: complex\n"
+ */
+export function setComplexity(manifest: string, tier: string): string {
+  const doc = YAML.parseDocument(manifest, { uniqueKeys: true });
+  if (doc.errors.length) throw new RungChangeError("the project manifest on main isn't valid YAML");
+  doc.set("complexity", tier);
+  const out = doc.toString();
+  if ((YAML.parse(out, { maxAliasCount: 0 }) as { complexity?: unknown }).complexity !== tier) throw new RungChangeError(`the manifest didn't take complexity: ${tier}`);
+  return out;
+}
+
 /** The config repo branch an approved rung change goes on. */
 export const rungBranch = (itemId: string) => `hygiene/${itemId}`;

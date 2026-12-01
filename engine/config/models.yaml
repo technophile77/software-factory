@@ -10,3 +10,4 @@ orchestrator: claude-sonnet-5-5 # owner's choice, H-0184 (F-016 readiness gate)
 software-developer: claude-opus-5-5 # owner's choice, H-0191 (F-015)
 test-engineer: claude-sonnet-5-5 # owner's choice, H-0191 (F-015)
 validation-judge: claude-opus-5-5 # owner's choice, H-0191 (F-015)
+project-evaluator: claude-sonnet-5-5@medium # owner's choice, F-002 A-31

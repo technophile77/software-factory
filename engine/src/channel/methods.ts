@@ -62,6 +62,11 @@ export interface ProjectChannel {
    * cost; nothing runs until the owner approves it. Absent on an engine that doesn't calibrate.
    */
   calibrate?(role: string): Promise<{ itemId: string; tier: string; rungs: string[]; tasks: number; estimate_usd: number; cap_usd: number }>;
+  /**
+   * F-002 A-32 (channel v1.15): starts the project evaluator in the background; its rating is filed as one
+   * Product decision. Throws CalibrationRefused with the reason a project can't be rated. Absent on an engine that doesn't rate.
+   */
+  rateProject?(): { started: true };
   /** Files the Security item behind a -32008 for a secret the scan found (H-0084). */
   secretRefused(where: string, found: SecretFound, feature?: string): Promise<void>;
 }
@@ -455,6 +460,19 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
           return { item: r.itemId, tier: r.tier, rungs: r.rungs, tasks: r.tasks, estimate_usd: r.estimate_usd, cap_usd: r.cap_usd };
         } catch (e) {
           // A role without tasks, a ladder without an estimate: the owner's to fix, not an engine fault.
+          if (e instanceof CalibrationRefused) throw new RpcError(RPC.invalidParams, e.message);
+          throw e;
+        }
+      }
+      // Channel v1.15 (F-002 A-32): the owner asks for the project's rating; it is filed as a decision when the evaluator finishes.
+      case "project.evaluate": {
+        only(p, ["session"]);
+        const s = project.sessions.approved(p.session);
+        if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "project.evaluate needs a console session (inbox.open).");
+        if (!project.rateProject) throw new RpcError(RPC.unknown, "This engine doesn't rate projects.");
+        try {
+          return project.rateProject();
+        } catch (e) {
           if (e instanceof CalibrationRefused) throw new RpcError(RPC.invalidParams, e.message);
           throw e;
         }

@@ -63,6 +63,11 @@ const USAGE = `factory-engine <command>
           Asks the engine to calibrate a gate role (F-002): it files one inbox
           item with the rungs it would try and the estimated cost, and runs
           only once you approve that item. --project as for interview.
+  evaluate [--project <path>]
+          Asks the engine to rate the project with the project evaluator
+          (F-002). It runs in the background and files its rating as one
+          Product decision; choosing it sets the manifest's complexity and asks
+          to calibrate the gate roles on it. --project as for interview.
   calibration view --project <project name or config repo path> [--port <n>] [--master <path>] [--home <path>]
           Opens promptfoo's viewer on the project's calibration trials at
           http://127.0.0.1:<port> (default 15500), on this computer only, until
@@ -220,6 +225,24 @@ async function calibrate(args: string[]): Promise<number> {
     process.stderr.write(USAGE);
     return 2;
   }
+  return consoleCall(f, async (ops, say) => {
+    const r = await ops.run("calibrate", { feature: CONSOLE_KEY, role });
+    if (r.ok !== true) return r;
+    const usd = (n: unknown) => `$${Number(n).toFixed(2)}`;
+    say(`Filed ${String(r.item)}: calibrate ${role} on the ${String(r.tier)} tasks (${String(r.tasks)} tasks, 5 trials each per rung).`);
+    say(`Rungs it may try, cheapest first: ${(r.rungs as string[]).join(", ")}.`);
+    say(`Estimated cost if every rung is tried: ${usd(r.estimate_usd)}; it never spends past ${usd(r.cap_usd)}.`);
+    say(`Nothing runs until you approve ${String(r.item)} in the inbox.`);
+    return null;
+  });
+}
+
+/**
+ * One request in a console session: opens it, waits for the GitHub approval
+ * when one is asked, runs `body`, and closes it. `body` returns a refused
+ * result to report, or null when it succeeded.
+ */
+async function consoleCall(f: Record<string, string>, body: (ops: Interview, say: (t: string) => void) => Promise<Record<string, unknown> | null>): Promise<number> {
   const ops = new Interview({ os: realOsApi(), projectDir: path.resolve(f.project ?? process.cwd()) });
   const say = (t: string) => process.stdout.write(t + "\n");
   const fail = (r: Record<string, unknown>) => {
@@ -239,17 +262,35 @@ async function calibrate(args: string[]): Promise<number> {
         return fail(a);
       }
     }
-    const r = await ops.run("calibrate", { feature: CONSOLE_KEY, role });
-    if (r.ok !== true) return fail(r);
-    const usd = (n: unknown) => `$${Number(n).toFixed(2)}`;
-    say(`Filed ${String(r.item)}: calibrate ${role} on the ${String(r.tier)} tasks (${String(r.tasks)} tasks, 5 trials each per rung).`);
-    say(`Rungs it may try, cheapest first: ${(r.rungs as string[]).join(", ")}.`);
-    say(`Estimated cost if every rung is tried: ${usd(r.estimate_usd)}; it never spends past ${usd(r.cap_usd)}.`);
-    say(`Nothing runs until you approve ${String(r.item)} in the inbox.`);
-    return 0;
+    const refused = await body(ops, say);
+    return refused ? fail(refused) : 0;
   } finally {
     await ops.run("close", { feature: CONSOLE_KEY }).catch(() => undefined);
   }
+}
+
+/**
+ * F-002 A-32: asks the engine to rate the project. The rating runs in the
+ * background and arrives as an inbox decision, so this command only starts it.
+ */
+async function evaluate(args: string[]): Promise<number> {
+  let f: Record<string, string>;
+  try {
+    f = flags(args);
+  } catch {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  if (Object.keys(f).some((k) => k !== "project")) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  return consoleCall(f, async (ops, say) => {
+    const r = await ops.run("evaluate", { feature: CONSOLE_KEY });
+    if (r.ok !== true) return r;
+    say("The project evaluator is rating the project. Its rating arrives in the inbox as a Product decision; nothing changes until you choose.");
+    return null;
+  });
 }
 
 /**
@@ -381,6 +422,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "interview") return interview(rest);
   if (cmd === "inbox") return interview(rest, "inbox");
   if (cmd === "calibrate") return calibrate(rest);
+  if (cmd === "evaluate") return evaluate(rest);
   // F-025 FR-8: Claude Code starts a local MCP server through this, so the server gets only the env the engine chose.
   if (cmd === "mcp-launch") {
     let spec: ReturnType<typeof launchSpec>;

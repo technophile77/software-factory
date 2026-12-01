@@ -9,7 +9,8 @@ import { SessionRefused, runAnalystSession } from "./agent/analyst";
 import { type EndpointProbe, type ModelIdentity, httpProbe } from "./agent/endpoint-check";
 import { EndpointService, type EndpointStatus, estimateTokens } from "./agent/endpoint-service";
 import { AgentRuntime, TurnQueue, populateWorktree, prepareWorktree, sweepLeftovers } from "./agent/runtime";
-import { judgePolicy, orchestratorPolicy, runReviewerSessions, reviewerPolicy } from "./agent/reviewer";
+import { evaluatorPolicy, judgePolicy, orchestratorPolicy, runReviewerSessions, reviewerPolicy } from "./agent/reviewer";
+import { EVALUATION_STAGE, EVALUATOR_ROLE, checkEvaluation, evaluationFirst, ladderData, scoreEvaluation } from "./tuning/evaluator";
 import type { RouterConfig } from "./agent/sandbox";
 import type { ModelCredential } from "./proxy/server";
 import { type AgentGroup, SessionGroup, runVolume } from "./agent/sandbox";
@@ -55,7 +56,7 @@ import { PR_RECORD_SCHEMA, type PrRecord } from "./schemas/pr-record";
 import { type CheckoutState, changedPaths, checkoutState } from "./build/checkout-state";
 import { type LoadedTask, type JudgeTask, type Tier, TASKS_DIR, TIERS, TaskError, checkTask, loadTasks } from "./calibration/tasks";
 import { CAP_FACTOR, CALIBRATED_ROLES, CalibrationRefused, type ClimbOutcome, REPEAT, type TrialUnit, climb, estimate, rungPasses, rungsToTry, trialEstimate } from "./calibration/calibrate";
-import { calibrateItem, calibratedItem, replayItem, stepDownItem, transcriptsItem, transcriptsRemoveItem } from "./tuning/item";
+import { calibrateItem, calibratedItem, ratingItem, replayItem, stepDownItem, transcriptsItem, transcriptsRemoveItem } from "./tuning/item";
 import { REPLAY_ROLES, type ReplayRecord, TRANSCRIPTS_FILE, type TranscriptSet, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, isReplayRole, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies } from "./tuning/transcripts";
 import { materialize } from "./calibration/fixture";
 import { type TrialRunner, runBatch } from "./calibration/driver";
@@ -82,7 +83,7 @@ import { type EndpointLookup } from "./config/endpoint-address";
 import { RoleAssignmentError, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
 import { type Endpoint, EndpointsError, readEndpointsFile } from "./config/endpoints";
 import { LADDER_FILE, type Ladder, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
-import { RungChangeError, rungBranch, setRung } from "./tuning/apply";
+import { RungChangeError, rungBranch, setComplexity, setRung } from "./tuning/apply";
 import { stepUpItem } from "./tuning/item";
 import { type Sample, buildMetrics } from "./tuning/metrics";
 import { type RoleHistory, addToHistory, answerSuggestion, buildRunReview, emptyHistory, recordSuggestion, triggers } from "./tuning/review";
@@ -1464,6 +1465,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       delegation: () => delegationControl(p),
       evaluate: (req) => evaluateModel(p, req),
       calibrate: (role) => requestCalibration(p, role),
+      rateProject: () => rateProject(p),
       startFeature: (request, doc, issue) => {
         // One at a time across projects, so two requests can't take the same id.
         const run = startLock.then(async () => {
@@ -3138,6 +3140,31 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       void runCalibration(p, r.id, role, tier as Tier, est);
       return done("calibration_started");
     }
+    // F-002 A-32: the owner's choice on the evaluator's rating; A sets the tier and asks to calibrate the gate roles on it.
+    if (type === "complexity") {
+      const tier = String(r.effect?.tier ?? "");
+      if (chosen !== "A" || !(TIERS as readonly string[]).includes(tier)) return done("record_only");
+      const notes: string[] = [];
+      try {
+        const pr = await openConfigPr(p, r.id, MANIFEST_FILE, (before) => {
+          if (before === null) throw new RungChangeError(`${MANIFEST_FILE} isn't on the config repo's main`);
+          return setComplexity(before, tier);
+        }, `${r.id}: complexity ${tier}`, `Sets \`complexity: ${tier}\`, chosen by the owner in ${r.id} (F-002 A-32). Merge it, then run \`git pull --ff-only\` in the config repo and restart the engine.`);
+        notes.push(`The change is in pull request #${pr} on the config repo. Merge it, then run git pull --ff-only in the config repo and restart the engine.`);
+      } catch (err) {
+        log.warn(`${r.id}: the complexity pull request wasn't opened (${engineWords(err)}).`);
+        notes.push(`The engine couldn't open the pull request for this change: ${engineWords(err)}. Set complexity: ${tier} in the manifest yourself.`);
+      }
+      for (const role of CALIBRATED_ROLES) {
+        try {
+          notes.push(`Calibrating ${role} on the ${tier} tasks is ${(await requestCalibration(p, role, tier as Tier)).itemId}; nothing runs until you approve it.`);
+        } catch (err) {
+          notes.push(`${role} can't be calibrated: ${engineWords(err)}.`);
+        }
+      }
+      await p.inbox!.engineComment(r.id, notes.join(" ")).catch(() => undefined);
+      return done("complexity_chosen");
+    }
     // F-002 FR-12, FR-14: the owner's answer on a rung suggestion is kept in the role history; nothing else changes yet.
     if (type === "rung_change") {
       if (e.action !== "approved" && e.action !== "rejected") return done("record_only");
@@ -3713,20 +3740,28 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     reviewedAt.set(key, at);
     try {
       const reports: Array<{ role: string; rung: string; usage?: RunUsage }> = [];
+      let predicted: Record<string, string> | null = null;
       for (const e of await p.state_repo!.list(`runs/${f.id}`).catch(() => [])) {
         if (!e.path.endsWith(".json") || e.path.endsWith("/review.json")) continue;
         const raw = await p.state_repo!.read(e.path.slice(e.path.indexOf("runs/"))).catch(() => null);
         if (!raw) continue;
-        let r: { role?: unknown; rung?: unknown; model?: unknown; usage?: RunUsage };
+        let r: { role?: unknown; rung?: unknown; model?: unknown; usage?: RunUsage; body?: { predictions?: Record<string, { rung?: unknown }> } };
         try {
           r = JSON.parse(raw.toString("utf8"));
         } catch {
+          continue;
+        }
+        // A-33: the evaluator's rating is scored, not counted as one of the roles that built the feature.
+        if (e.path.includes(`/${EVALUATION_STAGE}/`)) {
+          if (r.body?.predictions) predicted = Object.fromEntries(Object.entries(r.body.predictions).flatMap(([role, x]) => (typeof x?.rung === "string" ? [[role, x.rung]] : [])));
           continue;
         }
         const rung = typeof r.rung === "string" ? r.rung : typeof r.model === "string" ? r.model : null;
         if (typeof r.role === "string" && rung) reports.push({ role: r.role, rung, ...(r.usage ? { usage: r.usage } : {}) });
       }
       const review = buildRunReview({ feature: f.id, outcome, reports, events: f.state.build.events, readinessSendBacks: f.state.readinessSendBacks, ladder: p.ladder ?? null });
+      const scored = predicted && p.ladder ? scoreEvaluation(predicted, review.roles, p.ladder) : null;
+      if (scored) review.evaluator = scored;
       let history = addToHistory(await readRoleHistory(p), review, iso(clock.now()));
       const set = await readTranscriptSet(p);
       const ladder = p.ladder ?? null;
@@ -4658,6 +4693,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           return;
         }
         await recordBuild(f, "dependencies_merged");
+        void rateFeature(p, f, ctx);
       } else if (state === "developer" || state === "test_engineer") {
         if (!(await buildRole(p, f, state === "developer" ? "software-developer" : "test-engineer", undefined, state === "developer" ? reworkNote(f) : undefined))) return;
       } else if (state === "merging" || state === "merging_main") {
@@ -6042,12 +6078,6 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return { invalid, ms: r.outcome.durationMs, structured: kept, costUsd: r.outcome.costUsd, tokens: r.outcome.inputTokens + r.outcome.outputTokens };
   }
 
-  /**
-   * F-002 A-23: one calibration trial. The role reviews the task's change in a
-   * fresh fixture repo, read-only, under its real policy, caps and AGENT.md,
-   * at the rung under test; the report is checked as in a real run, so a
-   * malformed one gets the same chance to be corrected.
-   */
   /** F-002 A-27: where a Replay record lives, outside Git, in the engine folder. */
   const replayFile = (p: Project, id: string) => path.join(home, "replays", folderKey(p), `${id}.json`);
 
@@ -6181,6 +6211,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
   }
 
+  /**
+   * F-002 A-23: one calibration trial. The role reviews the task's change in a
+   * fresh fixture repo, read-only, under its real policy, caps and AGENT.md,
+   * at the rung under test; the report is checked as in a real run, so a
+   * malformed one gets the same chance to be corrected.
+   */
   async function calibrationTrial(p: Project, rungName: string, t: LoadedTask): Promise<{ output: string; cost: number; tokens: number }> {
     const m = p.manifest!;
     const caps = buildLimitsOrStop(p);
@@ -6321,9 +6357,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * calibration of `role` would try and cost. Nothing runs until the owner
    * approves it.
    */
-  async function requestCalibration(p: Project, role: string): Promise<{ itemId: string; tier: Tier; rungs: string[]; tasks: number; estimate_usd: number; cap_usd: number }> {
+  async function requestCalibration(p: Project, role: string, rated?: Tier): Promise<{ itemId: string; tier: Tier; rungs: string[]; tasks: number; estimate_usd: number; cap_usd: number }> {
     const c = (p.manifest!.raw as { complexity?: unknown }).complexity;
-    const tier: Tier = (TIERS as readonly unknown[]).includes(c) ? (c as Tier) : "moderate";
+    // A-32: after the owner chose the evaluator's rating, its tier is used before the manifest change is merged and loaded.
+    const tier: Tier = rated ?? ((TIERS as readonly unknown[]).includes(c) ? (c as Tier) : "moderate");
     const plan = await calibrationPlan(p, role, tier);
     const cap = Math.round(plan.estimate * CAP_FACTOR * 1e6) / 1e6;
     const itemId = await p.inbox!.file(calibrateItem({ role, tier, rungs: plan.rungs, tasks: plan.tasks.length, trials: plan.tasks.length * REPEAT, estimate: plan.estimate, cap, master: p.sources!.masterCommit }));
@@ -6332,6 +6369,117 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   }
 
   const calibrating = new Set<string>();
+
+  /** F-002 A-32: the evaluator's rung and report-only policy, or the reason the project can't be rated. */
+  function evaluatorSetup(p: Project): { model: string; policy: RolePolicy } {
+    const model = p.models?.[EVALUATOR_ROLE];
+    if (!model) throw new CalibrationRefused(`The factory version this project pins has no ${EVALUATOR_ROLE} entry in ${MODELS_FILE}.`);
+    if (!p.ladder) throw new CalibrationRefused("The factory version this project pins has no model ladder (engine/config/ladder.json).");
+    try {
+      return { model, policy: evaluatorPolicy(p.manifest!.raw) };
+    } catch (e) {
+      throw new CalibrationRefused(`The project can't be rated: ${(e as Error).message}.`);
+    }
+  }
+
+  /** The roles a rating predicts for: every role the project runs but the evaluator itself. */
+  const ratedRoles = (p: Project) => Object.keys(p.models ?? {}).filter((r) => r !== EVALUATOR_ROLE && p.models![r as keyof Models]);
+
+  /**
+   * F-002 A-32, A-33: one evaluator session in a read-only checkout of the
+   * config repo at `commit`, with the ladder (and a feature's spec) in a
+   * read-only data folder beside it. The engine checks the ratings.
+   */
+  async function evaluatorRun(p: Project, f: { id: string }, scope: "project" | "feature", commit: string, spec: { file: string; text: string; contracts: string | null } | null) {
+    const { model, policy } = evaluatorSetup(p);
+    const ladder = p.ladder!;
+    const roles = ratedRoles(p);
+    const dir = path.join(home, "evaluation", folderKey(p), `${scope === "project" ? "project" : f.id}-${crypto.randomBytes(4).toString("hex")}`);
+    const co = await prepareWorktree(git, p.real!, dir, "", undefined, commit);
+    const data = `${dir}-data`;
+    ensureOwnerDir(data);
+    writeFileAtomic(path.join(data, "ladder.json"), ladderData(ladder));
+    if (spec) {
+      writeFileAtomic(path.join(data, spec.file), spec.text);
+      if (spec.contracts !== null) writeFileAtomic(path.join(data, "interface-contracts.md"), spec.contracts);
+    }
+    try {
+      let rating: Exclude<ReturnType<typeof checkEvaluation>, string> | null = null;
+      const r = await readOnlyRun(p, f, {
+        role: EVALUATOR_ROLE, stage: EVALUATION_STAGE, model, caps: buildLimitsOrStop(p).reviewer, policy, checkout: co, readOnlyRoot: data,
+        first: evaluationFirst({ scope, what: scope === "project" ? p.name! : f.id, feature: f.id, roles, current: p.models as Record<string, string>, data }),
+        check: (st) => {
+          const c = checkEvaluation((st as { body?: unknown }).body, { scope, roles, ladder });
+          if (typeof c === "string") return c;
+          rating = c;
+          return null;
+        },
+      });
+      return { ...r, model, rating: r.invalid ? null : (rating as Exclude<ReturnType<typeof checkEvaluation>, string> | null) };
+    } finally {
+      await git.run(p.real!, ["worktree", "remove", "--force", dir]).catch(() => undefined);
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(data, { recursive: true, force: true });
+    }
+  }
+
+  const rating = new Set<string>();
+
+  /**
+   * F-002 FR-19, A-32 (`project.evaluate`): checks the project can be rated,
+   * then rates it in the background and files the rating as one Product
+   * decision. Nothing changes until the owner chooses.
+   */
+  function rateProject(p: Project): { started: true } {
+    evaluatorSetup(p);
+    if (rating.has(p.name!)) throw new CalibrationRefused("The project is being rated already; its decision is filed when the rating ends.");
+    rating.add(p.name!);
+    void (async () => {
+      try {
+        const r = await evaluatorRun(p, { id: "F-000" }, "project", p.manifest!.commit, null);
+        if (!r.rating) {
+          log.warn(`${p.name}: the project evaluator's rating was refused (${r.invalid ?? "no report"}); nothing was filed.`);
+          return;
+        }
+        const c = (p.manifest!.raw as { complexity?: unknown }).complexity;
+        const id = await p.inbox!.file(ratingItem({
+          project: p.name!, tier: r.rating.complexity, current: typeof c === "string" ? c : null, predictions: r.rating.predictions, cost: r.costUsd, gateRoles: CALIBRATED_ROLES,
+        }));
+        log.info(`${p.name}: rated ${r.rating.complexity} by the project evaluator, filed as ${id} ($${r.costUsd.toFixed(2)}).`);
+      } catch (e) {
+        log.warn(`${p.name}: the project evaluator didn't run (${engineWords(e)}).`);
+      } finally {
+        rating.delete(p.name!);
+      }
+    })();
+    return { started: true };
+  }
+
+  /**
+   * F-002 FR-20, A-33: rates a feature once, when its build starts, in the
+   * background; it never holds the build, and a failure is only logged. The
+   * report is kept on factory/state for the run review to score.
+   */
+  async function rateFeature(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>): Promise<void> {
+    const key = `${p.name}:${f.id}`;
+    if (rating.has(key) || !p.models?.[EVALUATOR_ROLE]) return;
+    rating.add(key);
+    try {
+      if ((await p.state_repo!.list(`runs/${f.id}/${EVALUATION_STAGE}`).catch(() => [])).length) return;
+      const contracts = await readFileAt(git, p.real!, ctx.so.commit, "docs/interface-contracts.md", 4 * 1024 * 1024, "The contracts").catch(() => null);
+      const r = await evaluatorRun(p, f, "feature", ctx.so.commit, { file: path.basename(ctx.specPath), text: ctx.spec, contracts: contracts ? contracts.toString("utf8") : null });
+      await p.state_repo!.commit([agentReport({
+        feature: f.id, stage: EVALUATION_STAGE, role: EVALUATOR_ROLE, n: 1, commit: ctx.so.commit, outcome: r.rating ? "complete" : "partial",
+        summary: r.rating ? ((r.structured as { summary?: string }).summary ?? "") : `The rating was refused: ${r.invalid ?? "no report"}.`,
+        body: r.rating ? { ...r.rating } : {}, facts: { model: r.model },
+      })], `${f.id}: project evaluator rating`);
+      await pushState(p);
+    } catch (e) {
+      log.warn(`${f.id}: the project evaluator didn't rate the feature (${engineWords(e)}); the build goes on.`);
+    } finally {
+      rating.delete(key);
+    }
+  }
 
   /**
    * F-002 FR-7 to FR-9, FR-22 to FR-25: an approved calibration. Runs in the
