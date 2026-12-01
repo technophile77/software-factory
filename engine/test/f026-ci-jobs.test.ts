@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Pull, RequiredCheck } from "../src/build/pulls";
 import { type ChangedFile, diffHash } from "../src/inbox/auto-merge";
 import type { IssueComment } from "../src/inbox/github-issues";
-import { ciHold, ciOnlyCovered, type CiItem, pushedHead, testedHead, withPending } from "../src/ci/hold";
+import { approvedOverlay, ciHold, ciOnlyCovered, type CiItem, pushedHead, testedHead, withPending } from "../src/ci/hold";
 import { changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "../src/ci/item";
 import { type MainView, blobSha, commandFlags, coveredCiOnly, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
 import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange } from "../src/ci/push";
@@ -529,5 +529,24 @@ describe("F-026 v6 FR-17, SR-15: scheduled-only jobs and failure artifacts (mesb
     expect(ciHold({ items: [landed], ciOnly, required: [], specJobs: [], mainJobs: [] })).toEqual({ kind: "none" });
     const rejected: CiItem = { id: "H-0499", status: "rejected", change: changeRecord("F-005", "o/mesbot", SHA, planJobs([contract], "mesbot", EMPTY).jobs), landed: false };
     expect(ciHold({ items: [rejected, landed], ciOnly, required: [], specJobs: [], mainJobs: [] })).toMatchObject({ kind: "stuck" });
+  });
+});
+
+describe("F-026 v7 FR-18: the local test run sees approved CI jobs before they land (mesbot T-0011)", () => {
+  it("AC-20: approved, unlanded items' files are overlaid oldest first; landed, open and other repos' items are not", () => {
+    const rec = (job: string, content: string | null) => ({ ...changeRecord("F-005", "o/mesbot", SHA, planJobs([{ ...contract, job }], "mesbot", EMPTY).jobs), files: [{ path: `.github/workflows/factory-${job}.yml`, content, before: null }] });
+    const items: CiItem[] = [
+      { id: "H-0005", status: "approved", landed: false, change: rec("fuzz", "new fuzz") },
+      { id: "H-0002", status: "approved", landed: false, change: rec("fuzz", "old fuzz") },
+      { id: "H-0003", status: "approved", landed: true, change: rec("contract", "landed") },
+      { id: "H-0004", status: "open", landed: false, change: rec("open", "not yet") },
+      { id: "H-0006", status: "approved", landed: false, change: { ...rec("other", "x"), repo: "o/other" } },
+      { id: "H-0007", status: "approved", landed: false, change: rec("gone", null) },
+    ];
+    expect(approvedOverlay(items, "o/mesbot")).toEqual({
+      items: ["H-0002", "H-0005", "H-0007"],
+      files: [{ path: ".github/workflows/factory-fuzz.yml", content: "new fuzz" }, { path: ".github/workflows/factory-gone.yml", content: null }],
+    });
+    expect(approvedOverlay([], "o/mesbot")).toEqual({ items: [], files: [] });
   });
 });

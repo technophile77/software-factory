@@ -135,3 +135,18 @@ export function withPending(view: MainView, items: ReadonlyArray<CiItem & { merg
   }
   return { ...view, workflows: [...files].map(([path, text]) => ({ path, text })) };
 }
+
+/**
+ * F-026 FR-18 (owner, 2026-12-01): the files of approved CI items not yet on
+ * the feature branch, oldest item first, so the engine's local test run sees
+ * what will land. A test that reads a rendered workflow can't pass otherwise:
+ * the files land only once the PR waits on CI (mesbot F-005, T-0011). `null`
+ * content is a removal.
+ */
+export function approvedOverlay(items: readonly CiItem[], repo: string): { items: string[]; files: Array<{ path: string; content: string | null }> } {
+  const num = (id: string) => Number(id.replace(/\D/g, ""));
+  const due = items.filter((i) => i.status === "approved" && !i.landed && i.change?.repo === repo).sort((a, b) => num(a.id) - num(b.id));
+  const files = new Map<string, string | null>();
+  for (const i of due) for (const f of i.change!.files) files.set(f.path, f.content);
+  return { items: due.map((i) => i.id), files: [...files].map(([path, content]) => ({ path, content })) };
+}
