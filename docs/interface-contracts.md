@@ -241,7 +241,7 @@ The engine never reads its own comments as commands (F-011 SR-17).
 
 ---
 
-## Agent report — v1.11
+## Agent report — v1.14
 
 - Status: Approved (v1.1); v1.2 draft, awaiting owner approval (H-0041);
   v1.3 Security and Testability Review fields approved (H-0096, owner, decision card, 2026-11-12);
@@ -256,7 +256,7 @@ The engine never reads its own comments as commands (F-011 SR-17).
   v1.11 `rung` is a rung name (F-002 v14 A-15, H-0315) approved (owner, decision card, 2026-12-01 03:01Z);
   v1.12 `test-command` params `triggers` and `artifacts` (F-026 v6 FR-17, H-0320) approved (owner, decision card, 2026-12-01 03:33Z);
   v1.13 `schedule_cron` on scheduled CI job params (F-026 v8 FR-19, H-0321) approved (owner, decision card, 2026-12-01 06:56Z);
-  v1.14 project-evaluator `predictions` by rung name (F-002 v22 A-33) draft, awaiting owner approval
+  v1.14 project-evaluator `predictions` by rung name (F-002 v22 A-33) approved (owner, decision card, 2026-12-01 07:24Z)
 - Owner decision: follows ADR 0001; v1.1 adds optional fields (F-002 A-8);
   v1.2 adds the context-hygiene body and `proposed_items`, requested by the
   owner 2026-11-10 (PR #17)
@@ -394,7 +394,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
   (F-006, the advisor) approved by the owner, 2026-11-10 (H-0063 and
   amendment H-0075: advisor fields stated exactly, call limits, budget flag,
   advice revision and hash; decision card, as drafted; renumbered from v1.2
-  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card); v1.14 (F-002 v19 A-24, `model.calibrate` and the `calibration` capability) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.15 (F-002 v22 A-32, `project.evaluate` and the `project_evaluation` capability) draft, awaiting owner approval
+  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card); v1.14 (F-002 v19 A-24, `model.calibrate` and the `calibration` capability) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.15 (F-002 v22 A-32, `project.evaluate` and the `project_evaluation` capability) approved by the owner, 2026-12-01 07:24Z (decision card, as drafted)
 - Used by: VS Code extension, engine, `spec-interview` skill (F-005)
 - Compatibility: adding a method is non-breaking; changing a method's
   parameters or result is breaking.
