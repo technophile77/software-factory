@@ -12,6 +12,7 @@ import type { ConsoleResult } from "../inbox/store";
 import type { InboxRecord } from "../inbox/model";
 import type { PrivateDetail } from "../inbox/local";
 import { CONSOLE_PREFIX, SessionManager } from "./sessions";
+import { CalibrationRefused } from "../calibration/calibrate";
 import { EvaluationNotNeeded, type EvalParts, type EvaluationSummary } from "../evaluation/evaluate";
 import { ENDPOINT_NAME_RE } from "../config/models";
 import { ModelDefinitionError } from "../config/model-definition";
@@ -56,6 +57,11 @@ export interface ProjectChannel {
    * run's result. Absent on an engine that doesn't evaluate models.
    */
   evaluate?(req: { target: string; role: string; parts: EvalParts }): Promise<{ itemId: string; result: EvaluationSummary }>;
+  /**
+   * F-002 A-22, A-24 (channel v1.14): files the inbox item asking to calibrate `role`, with what it would try and
+   * cost; nothing runs until the owner approves it. Absent on an engine that doesn't calibrate.
+   */
+  calibrate?(role: string): Promise<{ itemId: string; tier: string; rungs: string[]; tasks: number; estimate_usd: number; cap_usd: number }>;
   /** Files the Security item behind a -32008 for a secret the scan found (H-0084). */
   secretRefused(where: string, found: SecretFound, feature?: string): Promise<void>;
 }
@@ -434,6 +440,22 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
         } catch (e) {
           // A refused overlay or profile (F-017 FR-10) is the owner's to fix, not an engine fault.
           if (e instanceof EvaluationNotNeeded || e instanceof ModelDefinitionError) throw new RpcError(RPC.invalidParams, e.message);
+          throw e;
+        }
+      }
+      // Channel v1.14 (F-002 A-22, A-24): the owner asks for a calibration; it is an inbox item the owner approves before anything runs.
+      case "model.calibrate": {
+        only(p, ["session", "role"]);
+        const s = project.sessions.approved(p.session);
+        if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "model.calibrate needs a console session (inbox.open).");
+        if (typeof p.role !== "string" || !ROLE_RE.test(p.role)) throw new RpcError(RPC.invalidParams, "role must be a role name.");
+        if (!project.calibrate) throw new RpcError(RPC.unknown, "This engine doesn't calibrate roles.");
+        try {
+          const r = await project.calibrate(p.role);
+          return { item: r.itemId, tier: r.tier, rungs: r.rungs, tasks: r.tasks, estimate_usd: r.estimate_usd, cap_usd: r.cap_usd };
+        } catch (e) {
+          // A role without tasks, a ladder without an estimate: the owner's to fix, not an engine fault.
+          if (e instanceof CalibrationRefused) throw new RpcError(RPC.invalidParams, e.message);
           throw e;
         }
       }

@@ -1,9 +1,9 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Approved v18 (owner sign-off 2026-12-01 03:53Z, decision card)
+- **Status:** Approved v19 (owner, 2026-12-01 05:40Z, decision card, as drafted)
 - **Requested by / date:** Alex, 2026-11-10
-- **Spec version:** 18
+- **Spec version:** 19
 
 ## 1. Objective and business purpose
 Run each agent on the cheapest model and lowest effort level that still does
@@ -197,6 +197,8 @@ each role attributed a failure in that run.
 | A-21 | **Which roles calibrate first (Product).** Master calibration tasks come first for the gate roles, the security reviewer and validation judge (F-013 OQ-4's order), so the endpoint advisory pass can be measured; the other roles keep their approved rung until their tasks follow. | Owner, 2026-12-01 03:33Z (decision card) | Approved |
 | A-22 | **Starting a calibration before the evaluator exists (Interfaces).** `factory-engine calibrate <project> <role>` shows the estimated cost (FR-8), waits for the owner's yes, runs the tier from the manifest's `complexity` (`moderate` when unset), and files one hygiene item with the result (FR-9). Increment 5's evaluator starts initial calibration itself. | Owner, 2026-12-01 03:32Z (decision card) | Approved |
 | A-23 | **Gate-role calibration tasks (Interfaces).** A master task is a small repo before and after one change, in one JSON file (`calibration/<role>/<tier>/<name>.json`, Calibration task v1.0), with the files as JSON strings so code scanners don't report the planted defects as the factory's own. The security reviewer's trial is its Code Review of that change (stage 7, gate 2 report); the judge's trial is its validation of it (stage 8), with the test run and gate reports given in the task. Checks (A-9): the security reviewer passes when every planted finding is reported on its file, under one of the task's accepted criteria, at the planted severity, and no finding that blocks at the task's maturity lands on a file and criterion where nothing was planted; the judge passes when the engine's verdict from its report matches the task's and every planted Blocking defect is reported as Blocking on its file. A missed planted Critical or High (Blocking for the judge) in any trial fails the rung (A-2). Two tasks per tier to start, 12 in all, at maturity Alpha. | Owner, 2026-12-01 03:53Z (decision card) | Approved |
+| A-24 | **How a calibration is asked for and approved (Interfaces).** `factory-engine calibrate <role> [--project <path>]` (the project comes from the folder, as for `interview`; v17 wrote `<project> <role>`) asks the engine over the control channel (`model.calibrate`, channel v1.14). The engine files one hygiene inbox item with the tier, the rungs it may try, the estimate if every rung is tried (FR-8) and the 1.5 × cap (SR-9). The owner's approve, in the console, on GitHub or by phone, starts the run in the background; the cap is 1.5 times the approved estimate. When it ends, the engine comments the outcome and cost on that item, writes the Calibration result, and files a proposed rung as a `rung_change` item that is approved like a step-up (FR-9, A-19). | Owner, 2026-12-01 05:13Z (decision card) | Approved |
+| A-25 | **The estimate before anything is measured (Assumptions).** Each master rung carries a seed estimate of one gate-role trial in `ladder.json` (`trial_usd`), worked out from list prices and an assumed token use per effort (Model ladder v1.1). Once a rung has 3 of the role's runs, the role's measured median cost per task on it replaces the seed. | Owner, 2026-12-01 05:13Z (decision card) | Approved |
 | A-13 | **Where cost figures come from (Product).** A Claude run's cost is the Agent SDK's own `total_cost_usd`; a run on an F-013 endpoint uses LiteLLM's price table; FR-1's hand-kept prices only where neither has one. This applies to every agent run (FR-3), not only to calibration trials, so a role's real runs and its calibration trials are measured the same way for the ladder order (FR-18). On a subscription plan A-1's plan-usage measure still applies. ADR 0023 set this for trials; extending it to every run is new in v13. | ADR 0023 (trials); owner approved for every run, 2026-11-13 (decision card) | Approved |
 
 ### Master calibration tasks per role (shape, not content)
@@ -280,7 +282,7 @@ All changes are additive (A-8):
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [x] Assumptions explicit and approved (A-1 to A-23; A-14 to A-23 approved 2026-12-01)
+- [x] Assumptions explicit and approved (A-1 to A-25; A-14 to A-25 approved 2026-12-01)
 - [x] Blocking decisions resolved (v13: OQ-1 to OQ-3 decided; Security and Testability Review re-review done)
 
 ## 12. Change log
@@ -298,6 +300,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
+| 19 | 2026-12-01 | Calibration is asked for with `factory-engine calibrate <role>`, which files one inbox item with the estimate and cap that the owner approves (A-24, channel v1.14); seed trial estimates in the ladder until a rung has 3 measured runs (A-25, Model ladder v1.1) | Approved 2026-12-01 05:40Z (decision card, as drafted; A-24, A-25 chosen 05:13Z) |
 | 18 | 2026-12-01 | Gate-role calibration tasks: Calibration task v1.0 and its checks (A-23); 12 master tasks for the security reviewer and validation judge, two per tier | Approved (owner, 2026-12-01 03:53Z, decision card) |
 | 17 | 2026-12-01 | Increment 3 decisions: gate roles calibrate first (A-21), calibration started by an engine command (A-22); Calibration result v1.1 (rung names; `proposed_rung` null when nothing passes or the batch stopped); FR-23 runs trials where real runs run (ADR 0026); increment 3 split into 3a (engine side) and 3b (gate tasks, command) | Approved (owner, 2026-12-01 03:37Z, decision card) |
 | 16 | 2026-12-01 | A-19 revised: an approved rung change becomes a config repo pull request the owner merges (F-023 FR-17 unchanged); A-20: metrics use the SDK's dollar figure in both budget modes for now | Owner, 2026-12-01 03:22Z (decision cards) |
@@ -310,6 +313,6 @@ All changes are additive (A-8):
 |---|---|---|
 | 1 | Per-project model and effort per role: master ladder file, `settings.agents.<role>.rung`, the engine runs each role on its resolved rung and records model, effort, rung, tokens, cost and duration in the agent report | FR-1, FR-2, FR-3, FR-26 (manifest validation); AC-1, AC-2, AC-23 |
 | 2 | Run reviews, failure attribution, history, metrics, step-up suggestions and applying them; a step-down trigger records that transcripts are needed | FR-10 to FR-12, FR-14, FR-15, FR-17, FR-18; AC-8 to AC-10, AC-13 to AC-15, AC-17 |
-| 3 | Calibration on promptfoo with master tasks; derived complexity (needs the tiers). **v17:** 3a the engine side (pinned promptfoo, child process, adapter, cost cap, pass bar, climb, Calibration result v1.1); 3b master tasks for the security reviewer and validation judge (A-21), their trial runner, and the `calibrate` command (A-22) | FR-4, FR-7 to FR-9, FR-16, FR-22 to FR-25; AC-3 to AC-5, AC-16, AC-21, AC-22, AC-24 |
+| 3 | Calibration on promptfoo with master tasks; derived complexity (needs the tiers). **v17:** 3a the engine side (pinned promptfoo, child process, adapter, cost cap, pass bar, climb, Calibration result v1.1); 3b master tasks for the security reviewer and validation judge (A-21), their trial runner, and the `calibrate` command (A-22). **v19:** 3c derived complexity (FR-16) and the local promptfoo viewer (FR-25) | FR-4, FR-7 to FR-9, FR-16, FR-22 to FR-25; AC-3 to AC-5, AC-16, AC-21, AC-22, AC-24 |
 | 4 | Transcript tasks and step-down checks | FR-5, FR-6, FR-13; AC-6, AC-7, AC-11, AC-12, AC-17 |
 | 5 | Project evaluator advice | FR-19 to FR-21; AC-18 to AC-20 |

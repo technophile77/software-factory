@@ -377,7 +377,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
 
 ---
 
-## Engine control channel — v1.13
+## Engine control channel — v1.14
 
 - Status: Approved
 - Owner decision: follows ADR 0003; v1.1 by the owner, 2026-11-10 (H-0022, F-005); amendment
@@ -389,7 +389,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
   (F-006, the advisor) approved by the owner, 2026-11-10 (H-0063 and
   amendment H-0075: advisor fields stated exactly, call limits, budget flag,
   advice revision and hash; decision card, as drafted; renumbered from v1.2
-  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card)
+  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card); v1.14 (F-002 v19 A-24, `model.calibrate` and the `calibration` capability) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted)
 - Used by: VS Code extension, engine, `spec-interview` skill (F-005)
 - Compatibility: adding a method is non-breaking; changing a method's
   parameters or result is breaking.
@@ -449,6 +449,7 @@ it through GitHub (ADR 0014), and the residual risk is recorded in F-005 SR-5.
 | `review_link.revoke` | `{ session, feature }` | `{ revoked: true }`; the link stops working at once. No live link for the feature: -32003 (v1.11) |
 | `review_link.new` | `{ session, feature }` | `{ url }`: a new link replaces the old one, which stops working, and the sign-off issue gets the new link in a comment. No open sign-off for the feature: -32602 (v1.11) |
 | `model.evaluate` | `{ session, endpoint, role, parts? }` (`endpoint` is a configured endpoint name or `"claude"`; `parts` is `[1]` or `[1, 2]`) | `{ itemId, result: { role, model, scope, part1, part2, config_hash } }`: runs the F-017 isolation evaluation and files a `model-evaluation` inbox item. Console sessions only: otherwise -32004. Bad params, or a role that needs no evaluation: -32602. An engine that doesn't evaluate models: -32003 (v1.13, F-017 H-0211; capability `model_evaluation`) |
+| `model.calibrate` | `{ session, role }` | `{ item, tier, rungs, tasks, estimate_usd, cap_usd }`: files one hygiene inbox item (`effect.type: calibrate`) asking to calibrate `role` on the manifest's complexity tier (`moderate` when unset), with the rungs it may try, cheapest first, the estimate if every rung is tried, and the 1.5 × cap. Nothing runs until the owner approves that item; the engine then runs it in the background, comments the outcome on the item, writes a Calibration result and files any proposed rung as a `rung_change` item (F-002 A-24). Console sessions only: otherwise -32004. Bad params, a role without master tasks, or a rung with no estimate: -32602 with the reason. An engine that doesn't calibrate: -32003 (v1.14, F-002 A-24; capability `calibration`) |
 
 **Delegated decisions (v1.12, F-027 H-0294, ADR 0038).** `inbox.answer`
 takes the actions `agree`, `overrule` (with `option`, or with `note` for the
@@ -1403,9 +1404,9 @@ agent's environment (SR-2).
 
 ---
 
-## Model ladder — v1.0
+## Model ladder — v1.1
 
-- Status: Approved (F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card)
+- Status: Approved (v1.0: F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card); v1.1 (F-002 v19 A-25) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted)
 - Owner decision: F-002 FR-1, A-15, A-16
 - Used by: engine (reads), owner (approves changes)
 - Compatibility: as for inbox items.
@@ -1431,6 +1432,14 @@ then effort) until measurements reorder it per project. A role's floor
 (A-3) refuses every rung before it in the seed order. `prices` is only for
 models with no other price source (A-13) and may be empty. Endpoint rungs
 are never listed here (F-013 FR-1).
+
+**v1.1 (F-002 v19, A-25).** Each rung may carry `trial_usd`, the seed
+estimate in US dollars of one gate-role calibration trial on that rung, and
+the file may carry `trial_basis`, a sentence on how those figures were worked
+out. A calibration's estimate uses a role's measured median cost per task on
+a rung once that rung has 3 of the role's runs, and `trial_usd` before then.
+A rung with neither can't be calibrated. The schema string stays
+`factory.model-ladder/1`: both fields are optional.
 
 ---
 

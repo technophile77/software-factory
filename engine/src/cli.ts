@@ -23,7 +23,7 @@ import { Git } from "./git";
 import { HttpGitHub } from "./github";
 import { FileLogger } from "./log";
 import { realOsApi } from "./os/ffi";
-import { Interview } from "./mcp/operations";
+import { CONSOLE_KEY, Interview } from "./mcp/operations";
 import { ID_RE } from "./mcp/limits";
 import { type Runner, TerminalInterview, type TerminalIo } from "./terminal/interview";
 import { ConsoleModel } from "./terminal/console-model";
@@ -58,6 +58,10 @@ const USAGE = `factory-engine <command>
           Answers the requirements analyst's questions in this terminal (F-018).
           --project defaults to the current folder, inside the project's repo.
           Started by the software-factory plugin, not by hand.
+  calibrate <role> [--project <path>]
+          Asks the engine to calibrate a gate role (F-002): it files one inbox
+          item with the rungs it would try and the estimated cost, and runs
+          only once you approve that item. --project as for interview.
   inbox [<item id>] [--project <path>] [-v | --verbose] [--plain]
           Lists the project's open inbox items and answers them in this terminal
           (F-021). Every item is still a GitHub issue; the first answer counts.
@@ -192,6 +196,56 @@ function terminalIo(ascii: boolean): TerminalIo & { close(): void } {
   };
 }
 
+/**
+ * F-002 A-22, A-24: asks the engine to calibrate a role. The engine files one
+ * inbox item with the estimate; the calibration runs only once the owner
+ * approves that item, so this command spends nothing itself.
+ */
+async function calibrate(args: string[]): Promise<number> {
+  const role = args[0];
+  let f: Record<string, string>;
+  try {
+    f = flags(args.slice(1));
+  } catch {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  if (!role || role.startsWith("--") || Object.keys(f).some((k) => k !== "project")) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  const ops = new Interview({ os: realOsApi(), projectDir: path.resolve(f.project ?? process.cwd()) });
+  const say = (t: string) => process.stdout.write(t + "\n");
+  const fail = (r: Record<string, unknown>) => {
+    process.stderr.write(`${typeof r.display === "string" ? r.display : "The engine refused the request."}\n`);
+    return 1;
+  };
+  const open = await ops.run("inbox_open", {});
+  if (open.ok !== true) return fail(open);
+  try {
+    if (typeof open.approval_display === "string") {
+      say(open.approval_display);
+      for (;;) {
+        say("Waiting for your approval on GitHub...");
+        const a = await ops.run("approval", { feature: CONSOLE_KEY, wait_s: 120 });
+        if (a.ok === true && a.approved === true) break;
+        if (a.ok !== true && (a.error as { name?: string } | undefined)?.name === "approval_pending") continue;
+        return fail(a);
+      }
+    }
+    const r = await ops.run("calibrate", { feature: CONSOLE_KEY, role });
+    if (r.ok !== true) return fail(r);
+    const usd = (n: unknown) => `$${Number(n).toFixed(2)}`;
+    say(`Filed ${String(r.item)}: calibrate ${role} on the ${String(r.tier)} tasks (${String(r.tasks)} tasks, 5 trials each per rung).`);
+    say(`Rungs it may try, cheapest first: ${(r.rungs as string[]).join(", ")}.`);
+    say(`Estimated cost if every rung is tried: ${usd(r.estimate_usd)}; it never spends past ${usd(r.cap_usd)}.`);
+    say(`Nothing runs until you approve ${String(r.item)} in the inbox.`);
+    return 0;
+  } finally {
+    await ops.run("close", { feature: CONSOLE_KEY }).catch(() => undefined);
+  }
+}
+
 /** `interview` (F-018) and `inbox` (F-021) share their checks and their terminal. */
 async function interview(args: string[], command: "interview" | "inbox" = "interview"): Promise<number> {
   // F-024 FR-1, FR-7: windows unless --plain; the Transcript window from the start with -v.
@@ -288,6 +342,7 @@ async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd === "interview") return interview(rest);
   if (cmd === "inbox") return interview(rest, "inbox");
+  if (cmd === "calibrate") return calibrate(rest);
   // F-025 FR-8: Claude Code starts a local MCP server through this, so the server gets only the env the engine chose.
   if (cmd === "mcp-launch") {
     let spec: ReturnType<typeof launchSpec>;

@@ -22,7 +22,11 @@ const rungName = z.string().regex(RUNG_RE);
 /** Model ladder v1.0; published as docs/schemas/model-ladder-1.schema.json. */
 export const ladderSchema = z.strictObject({
   schema: z.literal("factory.model-ladder/1"),
-  rungs: z.array(z.strictObject({ rung: rungName, model: z.string().regex(MODEL_RE).max(150), effort: z.enum(EFFORTS) })).min(1).max(40),
+  rungs: z.array(z.strictObject({
+    rung: rungName, model: z.string().regex(MODEL_RE).max(150), effort: z.enum(EFFORTS),
+    /** v1.1 (F-002 A-25): the seed estimate of one calibration trial, in US dollars. */
+    trial_usd: z.number().min(0).max(1000).optional(),
+  })).min(1).max(40),
   floors: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), rungName),
   prices: z.array(z.strictObject({
     model: z.string().regex(MODEL_RE),
@@ -30,6 +34,8 @@ export const ladderSchema = z.strictObject({
     output_per_mtok: z.number().min(0),
     as_of: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   })).max(40),
+  /** v1.1: how the trial estimates were worked out, for the owner reading the file. */
+  trial_basis: z.string().max(2000).optional(),
 });
 
 export interface Ladder {
@@ -38,6 +44,8 @@ export interface Ladder {
   rungs: Map<string, { model: string; effort: Effort }>;
   /** A-3: the lowest rung, by seed order, each gate role may use. */
   floors: Map<string, string>;
+  /** A-25: each rung's seed estimate of one calibration trial, where the file gives one. */
+  trialUsd: Map<string, number>;
 }
 
 /**
@@ -62,7 +70,8 @@ export function parseLadder(doc: unknown): Ladder {
     if (!rungs.has(f)) throw new LadderError(`${LADDER_FILE}: the ${role} floor '${f}' is not a rung on the ladder.`);
     floors.set(role, f);
   }
-  return { order: r.data.rungs.map((x) => x.rung), rungs, floors };
+  const trialUsd = new Map(r.data.rungs.filter((x) => x.trial_usd !== undefined).map((x) => [x.rung, x.trial_usd!]));
+  return { order: r.data.rungs.map((x) => x.rung), rungs, floors, trialUsd };
 }
 
 /**

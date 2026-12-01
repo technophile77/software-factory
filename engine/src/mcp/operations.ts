@@ -23,7 +23,7 @@ import { clean, fence, isWellFormed, quotesReply } from "./text";
 type Obj = Record<string, unknown>;
 export type Operation =
   | "status" | "start" | "list" | "open" | "approval" | "next" | "reply" | "state" | "close"
-  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation";
+  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation" | "calibrate";
 
 /**
  * F-021: the session key a console session is kept under. Feature ids are
@@ -53,6 +53,7 @@ export const FIELDS: Record<Operation, readonly string[]> = {
   cancel: ["feature", "reason"],
   links: ["feature", "do", "target"],
   delegation: ["feature", "do", "target"],
+  calibrate: ["feature", "role"],
 };
 
 /** F-027 (channel v1.12): what the console's delegation command may do. */
@@ -145,7 +146,8 @@ export function validate(op: Operation, req: Obj): void {
     }
     if (req.issue !== undefined && !parseSourceIssue(req.issue)) throw new Refused("bad_request", "`issue` must be owner/repo#number.");
   }
-  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation"].includes(op)) needId(req, "feature");
+  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation", "calibrate"].includes(op)) needId(req, "feature");
+  if (op === "calibrate" && (typeof req.role !== "string" || !ROLE_RE.test(req.role))) throw new Refused("bad_request", "`role` must be a role name such as security-reviewer.");
   if (op === "delegation") {
     if (!DELEGATION_DO.includes(req.do as string)) throw new Refused("bad_request", `\`do\` must be one of ${DELEGATION_DO.join(", ")}.`);
     if (req.do === "remove" && (typeof req.target !== "string" || !PRECEDENT_ID_RE.test(req.target))) throw new Refused("bad_request", "`target` must be a precedent id such as P-0001.");
@@ -268,6 +270,10 @@ export class Interview {
         throw new Refused("delegation_unsupported", "This engine doesn't delegate decisions; it needs an engine whose engine.json lists the "
           + "\"delegation\" capability (F-027). Nothing was sent.");
       }
+      if (op === "calibrate" && !where.capabilities.has("calibration")) {
+        throw new Refused("calibrate_unsupported", "This engine can't calibrate roles; it needs an engine whose engine.json lists the "
+          + "\"calibration\" capability (F-002, channel v1.14). Nothing was sent.");
+      }
       if (op.startsWith("inbox_") && !where.capabilities.has("inbox")) {
         throw new Refused("inbox_unsupported", "This engine can't take inbox answers in the console; it needs an engine whose "
           + "engine.json lists the \"inbox\" capability (F-021). Answer on the item's GitHub issue instead. Nothing was sent.");
@@ -307,6 +313,7 @@ export class Interview {
       case "cancel": return this.cancel(req, run);
       case "links": return this.links(req, run);
       case "delegation": return this.delegation(req, run);
+      case "calibrate": return this.calibrate(req, run);
     }
   }
 
@@ -638,6 +645,18 @@ export class Interview {
     const r = result(await this.sessionCall(req, run, "review_link.new", { feature: req.target }));
     if (typeof r.url !== "string" || !REVIEW_URL_RE.test(r.url)) throw new ChannelFailure("bad_response", "The engine sent an invalid link.", { sent: true });
     return { url: r.url };
+  }
+
+  /** F-002 A-22, A-24: asks for a calibration; only checked values get through, and the engine's words are cleaned. */
+  private async calibrate(req: Obj, run: Run): Promise<Obj> {
+    const r = result(await this.sessionCall(req, run, "model.calibrate", { role: req.role }));
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+    const item = r.item, est = num(r.estimate_usd), cap = num(r.cap_usd);
+    if (typeof item !== "string" || !INBOX_ID_RE.test(item) || est === null || cap === null || !isInt(r.tasks) || typeof r.tier !== "string" || !Array.isArray(r.rungs)) {
+      throw new ChannelFailure("bad_response", "The engine sent an invalid calibration request.", { sent: true });
+    }
+    const rungs = r.rungs.filter((x): x is string => typeof x === "string").map((x) => clean(x, true).slice(0, 200));
+    return { item, tier: clean(r.tier, true).slice(0, 20), rungs, tasks: r.tasks, estimate_usd: est, cap_usd: cap };
   }
 
   /** F-027 FR-14, FR-15: pause or resume delegation, and the project's precedents; only checked values get through. */

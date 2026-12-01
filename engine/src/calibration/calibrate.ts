@@ -12,6 +12,11 @@ export type CalibrationResult = z.infer<typeof calibrationResult>;
 
 /** A-2. */
 export const REPEAT = 5;
+/** A-21: the roles with master calibration tasks. */
+export const CALIBRATED_ROLES: readonly string[] = ["security-reviewer", "validation-judge"];
+
+/** A calibration that can't be planned: the reason is for the owner. */
+export class CalibrationRefused extends Error {}
 export const PASS_SHARE = 0.9;
 /** SR-9: a batch stops at 1.5 × its shown estimate. */
 export const CAP_FACTOR = 1.5;
@@ -69,4 +74,24 @@ export async function climb(o: {
     if (passed) return { outcome: "proposed", tried, proposed: rung, cost };
   }
   return { outcome: "none_passed", tried, proposed: null, cost };
+}
+
+/** A-25: a rung's measured median needs this many of the role's runs before it replaces the seed estimate. */
+export const MEASURED_MIN = 3;
+
+/**
+ * A-25: what one trial of `role` on `rung` is expected to cost: the role's
+ * measured median cost per task on that rung once it has MEASURED_MIN runs,
+ * else the ladder's seed estimate. Null: neither exists, so no estimate can
+ * be shown and calibration must not start (FR-8).
+ */
+export function trialEstimate(
+  role: string,
+  rung: string,
+  seed: ReadonlyMap<string, number>,
+  metrics: { roles: Record<string, { rungs: Record<string, { samples: number; cost_usd: { median: number } }> }> } | null,
+): number | null {
+  const m = metrics?.roles[role]?.rungs[rung];
+  if (m && m.samples >= MEASURED_MIN) return m.cost_usd.median;
+  return seed.get(rung) ?? null;
 }
