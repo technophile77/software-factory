@@ -31,6 +31,12 @@ export function orchestratorPolicy(manifest: unknown, reportPath?: string): Role
   return reportOnlyPolicy(manifest, "orchestrator", ORCHESTRATOR_TOOLS, "the readiness gate", undefined, reportPath);
 }
 
+/** F-002 A-32, A-33: the project evaluator reads and reports; a project whose Role policy lacks the role is refused with the reason. */
+export function evaluatorPolicy(manifest: unknown): RolePolicy {
+  return reportOnlyPolicy(manifest, "project-evaluator", EVALUATOR_TOOLS, "the project evaluator", undefined, undefined);
+}
+const EVALUATOR_TOOLS = new Set(["Read", "Grep", "Glob", "Write"]);
+
 /**
  * F-015 FR-9: the judge reads and never changes anything, so its policy is
  * narrowed to reading tools with no commands or network, whatever the

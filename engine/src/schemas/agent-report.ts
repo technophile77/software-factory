@@ -70,7 +70,8 @@ export const ROLE_BODIES = {
   "project-evaluator": z.strictObject({
     scope: z.enum(["project", "feature"]),
     complexity: z.enum(["simple", "moderate", "complex"]),
-    predictions: z.record(text(60), z.strictObject({ rung: z.number().int().min(1).max(20), reason: text(1000) })),
+    // v1.14 (F-002 A-33): a rung name from the ladder, such as claude-sonnet-5-5@medium; it was a rung number.
+    predictions: z.record(text(60), z.strictObject({ rung: text(200).regex(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$/), reason: text(1000) })),
     proposed_items: list(z.record(z.string(), z.unknown()), 50).optional(),
   }),
   "context-hygiene": z.strictObject({

@@ -241,7 +241,7 @@ The engine never reads its own comments as commands (F-011 SR-17).
 
 ---
 
-## Agent report — v1.11
+## Agent report — v1.14
 
 - Status: Approved (v1.1); v1.2 draft, awaiting owner approval (H-0041);
   v1.3 Security and Testability Review fields approved (H-0096, owner, decision card, 2026-11-12);
@@ -255,7 +255,8 @@ The engine never reads its own comments as commands (F-011 SR-17).
   v1.10 CI job params `services`, `env`, `measure` (F-026 v4, H-0308) approved (owner, decision card, 2026-11-30 15:00Z);
   v1.11 `rung` is a rung name (F-002 v14 A-15, H-0315) approved (owner, decision card, 2026-12-01 03:01Z);
   v1.12 `test-command` params `triggers` and `artifacts` (F-026 v6 FR-17, H-0320) approved (owner, decision card, 2026-12-01 03:33Z);
-  v1.13 `schedule_cron` on scheduled CI job params (F-026 v8 FR-19, H-0321) approved (owner, decision card, 2026-12-01 06:56Z)
+  v1.13 `schedule_cron` on scheduled CI job params (F-026 v8 FR-19, H-0321) approved (owner, decision card, 2026-12-01 06:56Z);
+  v1.14 project-evaluator `predictions` by rung name (F-002 v22 A-33) approved (owner, decision card, 2026-12-01 07:24Z)
 - Owner decision: follows ADR 0001; v1.1 adds optional fields (F-002 A-8);
   v1.2 adds the context-hygiene body and `proposed_items`, requested by the
   owner 2026-11-10 (PR #17)
@@ -318,7 +319,7 @@ never filled the number form, so no stored report changes.
 | security-reviewer | `gate` (1 or 2), `findings` (criterion, severity, location, explanation, fix, blocks (from F-016 v18 set by the engine from severity and maturity, never by the reviewer; from v1.6 a report that sets it is refused); from v1.3 optional `needs_owner`, `options` (id, label), `recommendation`); from v1.3 optional for Security and Testability Review: `checklist` (question, answer), `permissions_added`, `abuse_cases`, `not_applicable` (criterion, reason) |
 | validation-judge | `verdict` (PASS, FAIL, NEEDS_HUMAN_REVIEW), `checklist` (area, status, evidence), `findings` (grade, location, explanation) |
 | orchestrator | `gate`, `checks` (name, passed, evidence); from v1.5, for the stage 6 failure classifier (F-015), `failures` (test, cause, evidence), where cause is one of the failure causes in `testing-strategy.md`; from v1.9 (F-027 FR-4), a delegated decision's body is `gate: "decide"` with `choice` (option id), `reasons` ([{ text, source }]), `agrees_with_recommendation` (bool), `disagreement` (string, when false), `precedents` ([item id], relied on or set aside with why), `flags` ({ credentials, auth_or_permissions, network_access, new_dependency, personal_data, outside_action, irreversible }: bool) |
-| project-evaluator | `scope` (project or feature), `complexity` (simple, moderate, complex), `predictions` (role → rung, reason), and from v1.2 `proposed_items` |
+| project-evaluator | `scope` (project or feature), `complexity` (simple, moderate, complex), `predictions` (role → rung, reason; from v1.14 `rung` is a rung name on the ladder, such as `claude-sonnet-5-5@medium`, never below the role's floor, where before it was a number 1 to 20), and from v1.2 `proposed_items`. From v1.14 (F-002 A-33) the engine keeps a feature's rating at `runs/<feature>/evaluation/project-evaluator-<n>.json` and scores it in the run review's `evaluator`; a project rating is filed as a decision, not kept as a report (A-32) |
 | context-hygiene (v1.2) | `sizes` (file, tokens, budget, change since last review), `duplicates` (instruction, locations), `skill_misses` (run, skill, `not_loaded` or `not_applicable`), `conflicts` (location, explanation), `proposed_items` |
 
 **Build stage (v1.5, F-015).** The engine runs the tests, so in the
@@ -381,7 +382,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
 
 ---
 
-## Engine control channel — v1.14
+## Engine control channel — v1.15
 
 - Status: Approved
 - Owner decision: follows ADR 0003; v1.1 by the owner, 2026-11-10 (H-0022, F-005); amendment
@@ -393,7 +394,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
   (F-006, the advisor) approved by the owner, 2026-11-10 (H-0063 and
   amendment H-0075: advisor fields stated exactly, call limits, budget flag,
   advice revision and hash; decision card, as drafted; renumbered from v1.2
-  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card); v1.14 (F-002 v19 A-24, `model.calibrate` and the `calibration` capability) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted)
+  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card); v1.14 (F-002 v19 A-24, `model.calibrate` and the `calibration` capability) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.15 (F-002 v22 A-32, `project.evaluate` and the `project_evaluation` capability) approved by the owner, 2026-12-01 07:24Z (decision card, as drafted)
 - Used by: VS Code extension, engine, `spec-interview` skill (F-005)
 - Compatibility: adding a method is non-breaking; changing a method's
   parameters or result is breaking.
@@ -454,6 +455,7 @@ it through GitHub (ADR 0014), and the residual risk is recorded in F-005 SR-5.
 | `review_link.new` | `{ session, feature }` | `{ url }`: a new link replaces the old one, which stops working, and the sign-off issue gets the new link in a comment. No open sign-off for the feature: -32602 (v1.11) |
 | `model.evaluate` | `{ session, endpoint, role, parts? }` (`endpoint` is a configured endpoint name or `"claude"`; `parts` is `[1]` or `[1, 2]`) | `{ itemId, result: { role, model, scope, part1, part2, config_hash } }`: runs the F-017 isolation evaluation and files a `model-evaluation` inbox item. Console sessions only: otherwise -32004. Bad params, or a role that needs no evaluation: -32602. An engine that doesn't evaluate models: -32003 (v1.13, F-017 H-0211; capability `model_evaluation`) |
 | `model.calibrate` | `{ session, role }` | `{ item, tier, rungs, tasks, estimate_usd, cap_usd }`: files one hygiene inbox item (`effect.type: calibrate`) asking to calibrate `role` on the manifest's complexity tier (`moderate` when unset), with the rungs it may try, cheapest first, the estimate if every rung is tried, and the 1.5 × cap. Nothing runs until the owner approves that item; the engine then runs it in the background, comments the outcome on the item, writes a Calibration result and files any proposed rung as a `rung_change` item (F-002 A-24). Console sessions only: otherwise -32004. Bad params, a role without master tasks, or a rung with no estimate: -32602 with the reason. An engine that doesn't calibrate: -32003 (v1.14, F-002 A-24; capability `calibration`) |
+| `project.evaluate` | `{ session }` | `{ started: true }`: starts the project evaluator in the background on a read-only checkout of the config repo at the manifest's commit. When it ends, the engine files its rating as one Product decision (`effect.type: complexity`, `tier`): option A opens a config repo pull request setting the manifest's `complexity` to the rated tier and files one `model.calibrate` request per gate role on that tier; option B changes nothing (F-002 A-32). A rating that fails is logged and files nothing. Console sessions only: otherwise -32004. Extra params, a project whose Role policy has no `project-evaluator` role (or gives it more than reading tools), a factory version without the role in `models.yaml`, or a rating already running: -32602 with the reason. An engine that doesn't rate projects: -32003 (v1.15, F-002 A-32; capability `project_evaluation`) |
 
 **Delegated decisions (v1.12, F-027 H-0294, ADR 0038).** `inbox.answer`
 takes the actions `agree`, `overrule` (with `option`, or with `note` for the

@@ -167,3 +167,38 @@ export function transcriptsRemoveItem(o: { ids: readonly string[] }): ItemInput 
     },
   };
 }
+
+/**
+ * F-002 A-32, FR-19: the evaluator's rating of the project as one Product
+ * decision. A sets the manifest's `complexity` through a config repo pull
+ * request and asks to calibrate the gate roles on that tier; B changes nothing.
+ * The evaluator's reasons are its own words, so they are fenced (F-011 SR-10).
+ */
+export function ratingItem(o: { project: string; tier: string; current: string | null; predictions: Record<string, { rung: string; reason: string }>; cost: number; gateRoles: readonly string[] }): ItemInput {
+  const now = o.current ? `It is ${o.current} now.` : "The manifest doesn't set it now, so calibration uses moderate.";
+  return {
+    kind: "decision",
+    title: `Rate ${o.project} as ${o.tier}?`,
+    category: "Product",
+    priority: "medium",
+    blocking: false,
+    created_by: "engine",
+    options: [{ id: "A", label: `Set complexity to ${o.tier}` }, { id: "B", label: "Keep the manifest as it is" }],
+    recommendation: "A",
+    effect: { type: "complexity", tier: o.tier },
+    sections: {
+      Context: [
+        { engine: `You asked the project evaluator to rate ${o.project} (F-002 FR-19, A-32). It rated it ${o.tier}. ${now} The rating cost ${usd(o.cost)}. Its predicted rung for each role, with its reasons, as data:` },
+        { outside: Object.entries(o.predictions).map(([r, p]) => `${r}: ${p.rung}. ${p.reason}`).join("\n"), author: "project-evaluator" },
+      ],
+      Options: [
+        { engine: `1. A: Set complexity to ${o.tier}. The engine opens a pull request on the config repo with \`complexity: ${o.tier}\` and files one calibration request for each of ${o.gateRoles.join(" and ")} on the ${o.tier} tasks, each with its estimate; nothing is spent until you approve one (A-22, A-24).` },
+        { engine: "2. B: Keep the manifest as it is. Nothing changes." },
+        { engine: "To choose, react 👍 on that option's action comment below." },
+      ],
+      "Project impact": [{ engine: "The complexity tier picks which calibration tasks the gate roles are tested on. The predicted rungs are advice only: no role's rung changes (A-34)." }],
+      Recommendation: [{ engine: "Option A, unless you know the project is simpler or harder than the evaluator thinks." }],
+      "Cost of delay": [{ engine: "None: the build goes on with the rungs it has." }],
+    },
+  };
+}

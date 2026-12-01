@@ -58,7 +58,7 @@ describe("engine start (FR-1 to FR-4)", () => {
     expect(e.projects[0]).toMatchObject({ name: "acme", state: "running" });
     const file = path.join(w.config, ".factory", "engine.json");
     const ej = engineJson(w);
-    expect(ej).toEqual({ version: SERVED_CHANNEL_VERSION, capabilities: ["document", "inbox", "transcript", "issue", "cancel", "held", "review_link", "delegation", "model_evaluation", "calibration"], path: e.projects[0]!.channel, pid: process.pid });
+    expect(ej).toEqual({ version: SERVED_CHANNEL_VERSION, capabilities: ["document", "inbox", "transcript", "issue", "cancel", "held", "review_link", "delegation", "model_evaluation", "calibration", "project_evaluation"], path: e.projects[0]!.channel, pid: process.pid });
     expect(SERVED_CHANNEL_VERSION).toBe("1.2");
     // POSIX modes only: on Windows the pipe's ACL is read back by the engine itself (SR-15, units: SDDL).
     if (process.platform !== "win32") {
@@ -477,6 +477,7 @@ describe("factory.version sources (spec v30)", () => {
     expect(e.models("acme")).toEqual({
       "requirements-analyst": "claude-opus-5-5", "web-reader": "claude-haiku-5-5", "security-reviewer": "claude-sonnet-5-5", orchestrator: "claude-sonnet-5-5",
       "software-developer": "claude-opus-5-5", "test-engineer": "claude-sonnet-5-5", "validation-judge": "claude-opus-5-5",
+      "project-evaluator": "claude-sonnet-5-5@medium",
     });
   });
 

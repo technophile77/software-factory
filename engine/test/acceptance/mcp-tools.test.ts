@@ -249,6 +249,7 @@ describe("FR-15: inputs", () => {
       delegation: ["do", "feature", "target"],
       // F-002 A-24: the console's calibration request.
       calibrate: ["feature", "role"],
+      evaluate: ["feature"],
     });
   });
 });
