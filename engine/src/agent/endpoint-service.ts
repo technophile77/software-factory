@@ -325,7 +325,7 @@ export class EndpointService {
     let pin: PinnedEndpoint;
     let keys: Map<string, string>;
     try {
-      pin = await resolveEndpoint({ name: e.name, baseUrl: e.base_url, hasKey: e.api_key_ref !== undefined, billing: e.billing, allowLoopback: e.allow_loopback }, this.o.lookup);
+      pin = await resolveEndpoint({ name: e.name, baseUrl: e.base_url, hasKey: e.api_key_ref !== undefined, billing: e.billing, allowLoopback: e.allow_loopback, ...(e.ip ? { ip: e.ip } : {}) }, this.o.lookup);
       keys = await this.keysOf(e);
     } catch (err) {
       return fallback(err instanceof EndpointAddressError ? withoutHost(err.message, e) : err instanceof SecretError ? "its API key couldn't be read from the credential store" : "its address couldn't be checked");
@@ -397,7 +397,7 @@ export class EndpointService {
   private async check(e: Endpoint): Promise<string | null> {
     if (this.problem) return `the endpoints file was refused: ${this.problem}`;
     try {
-      const pin = await resolveEndpoint({ name: e.name, baseUrl: e.base_url, hasKey: e.api_key_ref !== undefined, billing: e.billing, allowLoopback: e.allow_loopback }, this.o.lookup);
+      const pin = await resolveEndpoint({ name: e.name, baseUrl: e.base_url, hasKey: e.api_key_ref !== undefined, billing: e.billing, allowLoopback: e.allow_loopback, ...(e.ip ? { ip: e.ip } : {}) }, this.o.lookup);
       const keys = await this.keysOf(e);
       const r = await this.o.probe(e, pin, e.api_key_ref !== undefined ? keys.get(e.api_key_ref)! : null);
       if (!r.ok) return r.reason;

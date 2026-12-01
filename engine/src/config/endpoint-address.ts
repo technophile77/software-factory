@@ -27,6 +27,8 @@ export interface EndpointInput {
   billing: "local" | "per_token" | "subscription";
   /** Whether a loopback address counts as private (the `allow_loopback` setting). */
   allowLoopback: boolean;
+  /** The `ip` setting: use only this IP version's answers for a host name; absent uses all of them. */
+  ip?: 4 | 6;
 }
 
 /** Resolves a host name to every address it answers with (injected so tests and the engine choose the resolver). */
@@ -134,7 +136,7 @@ async function lookupWithRetry(host: string, lookup: EndpointLookup, delays: rea
   }
 }
 
-async function addressesOf(name: string, host: string, lookup: EndpointLookup, delays: readonly number[]): Promise<string[]> {
+async function addressesOf(name: string, host: string, lookup: EndpointLookup, delays: readonly number[], ip?: 4 | 6): Promise<string[]> {
   if (isIP(host)) return [host];
   let answers: { address: string }[];
   try {
@@ -143,7 +145,10 @@ async function addressesOf(name: string, host: string, lookup: EndpointLookup, d
     throw new EndpointAddressError(`endpoint ${name}: host ${host} did not resolve`);
   }
   if (answers.length === 0) throw new EndpointAddressError(`endpoint ${name}: host ${host} resolved to no addresses`);
-  return answers.map((a) => a.address);
+  // Each answer's version is read from the address itself, not the family the resolver reports.
+  const kept = ip === undefined ? answers : answers.filter((a) => isIP(a.address) === ip);
+  if (kept.length === 0) throw new EndpointAddressError(`endpoint ${name}: host ${host} resolved to no IPv${ip} addresses`);
+  return kept.map((a) => a.address);
 }
 
 function classOfAll(name: string, addresses: string[], allowLoopback: boolean): AddressClass {
@@ -181,7 +186,7 @@ export async function resolveEndpoint(input: EndpointInput, lookup: EndpointLook
   const url = parseBaseUrl(name, input.baseUrl);
   const scheme = url.protocol === "https:" ? "https" : "http";
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = await addressesOf(name, host, lookup, retryDelaysMs);
+  const addresses = await addressesOf(name, host, lookup, retryDelaysMs, input.ip);
   const cls = classOfAll(name, addresses, input.allowLoopback);
   if (cls === "public") {
     if (scheme !== "https") throw new EndpointAddressError(`endpoint ${name}: a public endpoint must use https`);

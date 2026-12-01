@@ -65,6 +65,12 @@ describe("readEndpointsFile (F-013 FR-2, H-0135)", () => {
     expect(got[1]).not.toHaveProperty("prices");
   });
 
+  it("FR-2a: keeps an ip setting of 4 or 6, and leaves it out when absent", () => {
+    expect(load(one({ ip: 4 })).endpoints[0]).toMatchObject({ name: "lan", ip: 4 });
+    expect(load(one({ ip: 6 })).endpoints[0]).toMatchObject({ ip: 6 });
+    expect(load(one({})).endpoints[0]).not.toHaveProperty("ip");
+  });
+
   it("defaults the subscription reserve to 10", () => {
     const e = load(one({ billing: "subscription", plan: { limits: [{ kind: "output_tokens", count: 5, window: "month" }] } })).endpoints[0]!;
     expect(e).toMatchObject({ billing: "subscription", plan: { reserve_pct: 10 } });
@@ -121,6 +127,9 @@ describe("readEndpointsFile (F-013 FR-2, H-0135)", () => {
     ["margin 9", one({ deadline: { margin_s: 9 } })],
     ["margin 3601", one({ deadline: { margin_s: 3601 } })],
     ["allow_loopback string", one({ allow_loopback: "yes" })],
+    ["ip 5", one({ ip: 5 })],
+    ["ip as text", one({ ip: "4" })],
+    ["ip v4 spelled out", one({ ip: "ipv4" })],
     ["endpoint not a mapping", { endpoints: { lan: "x" } }],
     ["endpoints a list", { endpoints: [] }],
   ];
