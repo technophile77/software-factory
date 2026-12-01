@@ -3647,7 +3647,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         const rung = typeof r.rung === "string" ? r.rung : typeof r.model === "string" ? r.model : null;
         if (typeof r.role === "string" && rung) reports.push({ role: r.role, rung, ...(r.usage ? { usage: r.usage } : {}) });
       }
-      const review = buildRunReview({ feature: f.id, outcome, reports, events: f.state.build.events, readinessSendBacks: f.state.readinessSendBacks });
+      const review = buildRunReview({ feature: f.id, outcome, reports, events: f.state.build.events, readinessSendBacks: f.state.readinessSendBacks, ladder: p.ladder ?? null });
       let history = addToHistory(await readRoleHistory(p), review, iso(clock.now()));
       for (const t of triggers(history, review, p.ladder ?? null)) {
         const entry = review.roles.find((x) => x.role === t.role)!;

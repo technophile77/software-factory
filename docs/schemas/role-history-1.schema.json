@@ -4,7 +4,10 @@
   "properties": {
     "schema": {
       "type": "string",
-      "const": "role-history/1.0"
+      "enum": [
+        "role-history/1.0",
+        "role-history/1.1"
+      ]
     },
     "roles": {
       "type": "object",
@@ -41,6 +44,14 @@
             },
             "first_try_pass": {
               "type": "boolean"
+            },
+            "derived_complexity": {
+              "type": "string",
+              "enum": [
+                "simple",
+                "moderate",
+                "complex"
+              ]
             }
           },
           "required": [

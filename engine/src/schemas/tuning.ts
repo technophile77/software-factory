@@ -31,12 +31,13 @@ export const runReview = z.strictObject({
   })).max(20),
 });
 
-/** Role history v1.0 (F-002 v15 FR-17): each role's last 20 runs and the suggestions the engine filed. */
+/** Role history v1.1 (F-002 v15 FR-17; v1.1 FR-16 the run's derived complexity): each role's last 20 runs and the suggestions the engine filed. */
 export const roleHistory = z.strictObject({
-  schema: z.literal("role-history/1.0"),
+  schema: z.enum(["role-history/1.0", "role-history/1.1"]),
   roles: z.record(role, z.array(z.strictObject({
     feature: z.string().regex(/^F-\d{3,6}$/), at: text(40), rung: rungName, attributed: z.number().int().min(0),
     testing_escalation: z.boolean(), first_try_pass: z.boolean(),
+    derived_complexity: z.enum(["simple", "moderate", "complex"]).optional(),
   })).max(20)),
   suggestions: z.array(z.strictObject({
     role, item: hygieneId, direction: z.enum(["up", "down"]), from: rungName, to: rungName.nullable(),

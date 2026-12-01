@@ -1404,9 +1404,9 @@ agent's environment (SR-2).
 
 ---
 
-## Model ladder — v1.1
+## Model ladder — v1.2
 
-- Status: Approved (v1.0: F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card); v1.1 (F-002 v19 A-25) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted)
+- Status: Approved (v1.0: F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card); v1.1 (F-002 v19 A-25) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.2 (F-002 v20 A-26) draft, awaiting owner approval
 - Owner decision: F-002 FR-1, A-15, A-16
 - Used by: engine (reads), owner (approves changes)
 - Compatibility: as for inbox items.
@@ -1440,6 +1440,14 @@ out. A calibration's estimate uses a role's measured median cost per task on
 a rung once that rung has 3 of the role's runs, and `trial_usd` before then.
 A rung with neither can't be calibrated. The schema string stays
 `factory.model-ladder/1`: both fields are optional.
+
+**v1.2 (F-002 v20, A-26).** Each rung may carry `tier` (`simple`,
+`moderate` or `complex`), the complexity tier it stands for, and the file may
+carry `tier_basis`, a sentence on how the bands were chosen. A rung later in
+the list never has a simpler tier than an earlier one; a file that breaks
+this is refused. A run's derived complexity is the tier of the median rung
+its roles ran on (FR-16). The schema string stays `factory.model-ladder/1`:
+both fields are optional.
 
 ---
 
@@ -1490,9 +1498,9 @@ was proposed, such as "no selected transcripts").
 
 ---
 
-## Role history — v1.0
+## Role history — v1.1
 
-- Status: Approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card)
+- Status: Approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card); v1.1 (F-002 v20 FR-16) draft, awaiting owner approval
 - Owner decision: F-002 FR-17, A-5, A-17
 - Used by: engine (writes; reads A-5 triggers), owner (reads)
 - Compatibility: as for inbox items.
@@ -1515,6 +1523,10 @@ was proposed, such as "no selected transcripts").
 Each role keeps its last 20 runs, oldest first, in completion order.
 `suggestions` records items the engine filed, so a trigger isn't refiled
 while one is open (FR-14) or within 5 runs of a rejected one (§ 6).
+
+**v1.1 (F-002 v20, FR-16).** `schema` is `role-history/1.1`. Each run entry
+may carry `derived_complexity`, the run review's derived complexity for that
+run. The engine reads a v1.0 file and writes it back as v1.1.
 
 ---
 
