@@ -99,4 +99,16 @@ describe("F-015 FR-24: a criteria map may name a whole test file (mesbot T-0008)
     expect(r.criteria["AC-X"]).toEqual([{ test: "tests/test_gone.py", status: "missing" }]);
     expect(r.incomplete).toBe("1 mapped test is missing from the results");
   });
+
+  it("a mapped dotted module (tests.test_docs) is the same as its file (mesbot T-0014)", () => {
+    const run = parseJunit(`<testsuite>
+  <testcase classname="tests.test_docs" name="test_a"/>
+  <testcase classname="tests.test_docs.TestPages" name="test_b"/>
+  <testcase classname="tests.test_sql_parameterised" name="test_c"><failure message="boom"/></testcase>
+</testsuite>`);
+    const r = runReport(SHA, run, { "AC-21": ["tests.test_docs"], "AC-22": ["tests.test_sql_parameterised"], "AC-X": ["tests.test_gone"] }, null, "", [], false);
+    expect(r.criteria["AC-21"]).toEqual([{ test: "tests.test_docs", status: "passed" }]);
+    expect(r.criteria["AC-22"]).toEqual([{ test: "tests.test_sql_parameterised", status: "failed" }]);
+    expect(r.criteria["AC-X"]).toEqual([{ test: "tests.test_gone", status: "missing" }]);
+  });
 });

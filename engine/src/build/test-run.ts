@@ -317,8 +317,10 @@ function fileStatus(file: string, cases: TestCase[]): TestCase["status"] | null 
 }
 
 function fileHits(file: string, cases: TestCase[]): TestCase[] {
-  if (!/\.py$/.test(file)) return [];
-  const module = file.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.py$/, "").split("/").join(".");
+  // A file path (tests/test_docs.py) or a dotted module (tests.test_docs, mesbot T-0014) names every test in it.
+  const dotted = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$/.test(file) && !/\.py$/.test(file);
+  if (!/\.py$/.test(file) && !dotted) return [];
+  const module = dotted ? file : file.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.py$/, "").split("/").join(".");
   return cases.filter((c) => c.classname === module || c.classname.startsWith(`${module}.`));
 }
 
