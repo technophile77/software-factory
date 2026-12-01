@@ -144,6 +144,14 @@ describe("F-026 rendered workflows (FR-4, SR-1, SR-7, AC-4)", () => {
     expect(renderedProblems(out.path, out.content.replace(/checkout@[0-9a-f]{40}/, "checkout@v4")).join(" ")).toMatch(/isn't pinned/);
     expect(renderedProblems(out.path, out.content.replace("persist-credentials: false", "persist-credentials: true")).join(" ")).toMatch(/credentials kept/);
     expect(renderedProblems(out.path, out.content.replace("    timeout-minutes: 30\n", "")).join(" ")).toMatch(/no timeout/);
+    expect(renderedProblems(out.path, out.content.replace("python -m pytest -m contract", "python -m pytest -m contract ${{ secrets.TOKEN }}"))).toContain(`${out.path} reads a secret`);
+    expect(renderedProblems(out.path, out.content.replace("python -m pytest -m contract", "echo ${{ toJSON(secrets) }}"))).toContain(`${out.path} reads a secret`);
+  });
+
+  it("mesbot N-0006: a Semgrep ruleset file named secrets.yml is not a secret read", () => {
+    const out = rendered({ repo: "mesbot", job: "static-analysis", action: "add", template: "semgrep", params: { configs: ["tests/semgrep/python.yml", "tests/semgrep/secrets.yml"] }, covers: [], reason: "Vendored rulesets." });
+    expect(out.content).toContain("tests/semgrep/secrets.yml");
+    expect(renderedProblems(out.path, out.content)).toEqual([]);
   });
 
   it("SR-12: a schedule is opt-in for tests and shown with its timeout", () => {

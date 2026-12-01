@@ -83,7 +83,8 @@ export function renderedProblems(path: string, text: string): string[] {
   const allowed = new Set(["pull_request", "push", "workflow_dispatch", "schedule"]);
   for (const t of Object.keys((doc.on ?? {}) as object)) if (!allowed.has(t)) out.push(`${path} triggers on ${t}`);
   if (JSON.stringify(doc.permissions) !== JSON.stringify({ contents: "read" })) out.push(`${path} asks for more than contents: read`);
-  if (/\bsecrets\./.test(text)) out.push(`${path} reads a secret`);
+  // Only an expression can read a secret; a file named secrets.yml (a Semgrep ruleset) is not one (mesbot N-0006).
+  if (/\$\{\{[^}]*\bsecrets\b/.test(text)) out.push(`${path} reads a secret`);
   for (const [key, job] of Object.entries((doc.jobs ?? {}) as Record<string, Record<string, unknown>>)) {
     if (job.permissions !== undefined) out.push(`${path} job ${key} sets its own permissions`);
     if (typeof job["timeout-minutes"] !== "number") out.push(`${path} job ${key} has no timeout`);
