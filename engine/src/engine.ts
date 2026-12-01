@@ -3054,7 +3054,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    */
   async function onAnswer(p: Project, rec: Recorded, before: Array<Omit<History, "at" | "by">> = []): Promise<void> {
     const r = rec.record;
-    const e = rec.entry;
+    // F-027 FR-19 keeps the orchestrator's reasons in its `decided` entry's note. Those are for the owner's review,
+    // never a role's instructions, so the owner's own pending note is what goes on (mesbot D-0066).
+    const e = rec.entry.action === "decided" ? { ...rec.entry, note: undefined } : rec.entry;
     const type = currentType(String(r.effect?.type ?? ""));
     const fid = typeof r.effect?.feature === "string" ? r.effect.feature : null;
     const f = fid ? p.features.get(fid) : undefined;
