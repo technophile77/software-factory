@@ -11,7 +11,7 @@ import { consoleAnswer, inboxPrivate } from "./inbox-local";
 import { modelEval } from "./model-eval";
 import { prRecord } from "./pr-record";
 import { reviewLinks } from "./review-links";
-import { calibrationResult, calibrationTask, roleHistory, runReview, tuningMetrics } from "./tuning";
+import { calibrationResult, calibrationTask, replayRecord, roleHistory, runReview, transcriptSet, tuningMetrics } from "./tuning";
 import { webReaderAnswer } from "./web-reader-answer";
 import { ciChange } from "../ci/item";
 import { decisionDelegation } from "../delegation/policy";
@@ -39,6 +39,8 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "tuning-metrics-1": tuningMetrics,
   "calibration-result-1": calibrationResult,
   "calibration-task-1": calibrationTask,
+  "replay-record-1": replayRecord,
+  "transcript-set-1": transcriptSet,
   "advisor-answer-1": advisorAnswer,
   "web-reader-answer-1": webReaderAnswer,
   "mcp-server-record-1": mcpServerRecord,

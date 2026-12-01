@@ -1655,6 +1655,80 @@ How the engine checks a report against `expect` is F-002 A-23.
 
 ---
 
+## Replay record — v1.0
+
+- Status: Approved (F-002 v21 A-27; owner, 2026-12-01 06:56Z, decision card, as drafted)
+- Owner decision: F-002 FR-5, A-27, A-29
+- Used by: engine (writes after each gate-role review, reads to replay)
+- Compatibility: as for inbox items.
+
+**Location:** `replays/<project folder>/<feature>/<role>-<n>.json` in the
+engine folder on the owner's computer, outside Git (A-7, SR-4). The project
+folder is the one the engine names after the project, as for its other
+per-project folders. Written once, after a security reviewer Code Review or a
+validation judge validation whose report the engine accepted.
+
+```json
+{
+  "schema": "replay-record/1.0",
+  "id": "F-012/security-reviewer-1",
+  "feature": "F-012",
+  "role": "security-reviewer | validation-judge",
+  "stage": "code_review | validation",
+  "rung": "claude-sonnet-5-5@medium",
+  "recorded_at": "2026-12-01T00:00:00Z",
+  "maturity": "alpha",
+  "repo": { "name": "<manifest repo name>", "base": "<sha>", "head": "<sha>" },
+  "spec": { "file": "F-012-x.md", "text": "<spec text>" },
+  "contracts": "<interface-contracts.md text> | null",
+  "first": "<the first message the session was given>",
+  "test_paths": ["<judge only: the test engineer's write globs>"],
+  "accepted": { "<the accepted structured report>": "" },
+  "expect": { "findings": [{ "criteria": ["S6.1"], "severity": "High", "file": "src/a.ts" }] },
+  "hard": true
+}
+```
+
+`expect` has the Calibration task v1.0 shape for the role, built by the
+engine from the accepted report: every finding by file, criterion and
+severity for the security reviewer; the engine's verdict and every Blocking
+finding's file for the judge. `hard` is true when the accepted report has a
+finding that blocks at `maturity` (security reviewer) or a Blocking finding
+(judge) (A-28). A replay checks out `repo.head` from the engine's local copy
+of the code repo, writes `spec` and `contracts` to the read-only spec folder,
+and gives the role `first` unchanged (SR-6).
+
+---
+
+## Transcript set — v1.0
+
+- Status: Approved (F-002 v21 A-28; owner, 2026-12-01 06:56Z, decision card, as drafted)
+- Owner decision: F-002 FR-6, A-7, A-10, A-28
+- Used by: engine (proposes changes, reads), owner (approves and merges)
+- Compatibility: as for inbox items.
+
+**Location:** `calibration/transcripts.json` in the project config repo,
+changed only through a pull request the engine opens when the owner approves
+a hygiene item (A-28). It replaces the `calibration/transcripts.yaml` that
+A-7 named (H-0240: agent data is JSON).
+
+```json
+{
+  "schema": "transcript-set/1.0",
+  "transcripts": [
+    { "id": "F-012/security-reviewer-1", "role": "security-reviewer", "sha256": "<64 hex>", "hard": true, "item": "H-0400" }
+  ]
+}
+```
+
+Each entry names a Replay record and pins the SHA-256 of its file; a record
+that is missing or no longer matches is skipped and proposed for removal
+(§ 6). `item` is the hygiene item that approved the entry. A role's entries
+replace master tasks in its calibrations once there are 5, one of them
+`hard` (A-10), and are what a step-down replay runs (FR-13, A-30).
+
+---
+
 ## Advisor answer — v1.0
 
 - Status: Approved (F-020 H-0243; owner, 2026-11-14, decision card)

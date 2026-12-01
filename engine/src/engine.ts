@@ -54,8 +54,9 @@ import { checksVerdict, doneComment, prText, prWorkflowProblems, publishRefusal,
 import { PR_RECORD_SCHEMA, type PrRecord } from "./schemas/pr-record";
 import { type CheckoutState, changedPaths, checkoutState } from "./build/checkout-state";
 import { type LoadedTask, type JudgeTask, type Tier, TASKS_DIR, TIERS, TaskError, checkTask, loadTasks } from "./calibration/tasks";
-import { CAP_FACTOR, CALIBRATED_ROLES, CalibrationRefused, type ClimbOutcome, REPEAT, climb, estimate, rungsToTry, trialEstimate } from "./calibration/calibrate";
-import { calibrateItem, calibratedItem } from "./tuning/item";
+import { CAP_FACTOR, CALIBRATED_ROLES, CalibrationRefused, type ClimbOutcome, REPEAT, type TrialUnit, climb, estimate, rungPasses, rungsToTry, trialEstimate } from "./calibration/calibrate";
+import { calibrateItem, calibratedItem, replayItem, stepDownItem, transcriptsItem, transcriptsRemoveItem } from "./tuning/item";
+import { REPLAY_ROLES, type ReplayRecord, TRANSCRIPTS_FILE, type TranscriptSet, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, isReplayRole, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies } from "./tuning/transcripts";
 import { materialize } from "./calibration/fixture";
 import { type TrialRunner, runBatch } from "./calibration/driver";
 import { type CodeReviewFinding, type JudgeOutcome, checkCodeReview, judgeOutcome, judgeQuestions, validationVerdict } from "./build/review";
@@ -85,7 +86,7 @@ import { RungChangeError, rungBranch, setRung } from "./tuning/apply";
 import { stepUpItem } from "./tuning/item";
 import { type Sample, buildMetrics } from "./tuning/metrics";
 import { type RoleHistory, addToHistory, answerSuggestion, buildRunReview, emptyHistory, recordSuggestion, triggers } from "./tuning/review";
-import { calibrationResult, roleHistory, runReview, tuningMetrics as tuningMetricsSchema } from "./schemas/tuning";
+import { calibrationResult, replayRecord, roleHistory, runReview, transcriptSet, tuningMetrics as tuningMetricsSchema } from "./schemas/tuning";
 import { jsonFileContent, parseJsonFile } from "./schemas/json-file";
 
 /** F-002 FR-17 (Role history v1.0), on factory/state. */
@@ -3146,11 +3147,77 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const role = String(r.effect?.role ?? ""), to = typeof r.effect?.to === "string" ? r.effect.to : null;
       if (!to) return done("record_only");
       try {
-        const pr = await openRungPr(p, r.id, role, to);
+        const pr = await openRungPr(p, r.id, [{ role, to }]);
         await p.inbox!.engineComment(r.id, `The change is in pull request #${pr} on the config repo. Merge it, then run git pull --ff-only in the config repo and restart the engine.`).catch(() => undefined);
       } catch (err) {
         log.warn(`${r.id}: the rung change pull request wasn't opened (${engineWords(err)}).`);
         await p.inbox!.engineComment(r.id, `The engine couldn't open the pull request for this change: ${engineWords(err)}. Set settings.agents.${role}.rung: ${to} in the manifest yourself, or answer again once it's fixed.`).catch(() => undefined);
+      }
+      return done("rung_change_approved");
+    }
+    // F-002 A-28: approved transcripts go into the config repo's set as a pull request the owner merges.
+    if (type === "transcripts") {
+      if (e.action !== "approved") return done("record_only");
+      const add = String(r.effect?.ids ?? "").split(" ").filter(Boolean).flatMap((id) => {
+        const rec = readReplay(p, id);
+        return rec && isReplayRole(rec.record.role) ? [{ id, role: rec.record.role, sha256: rec.sha256, hard: rec.record.hard }] : [];
+      });
+      if (!add.length) return done("record_only");
+      try {
+        const pr = await openConfigPr(p, r.id, TRANSCRIPTS_FILE, (before) => {
+          const set = before === null ? emptySet() : parseJsonFile(TRANSCRIPTS_FILE, Buffer.from(before), transcriptSet);
+          return jsonFileContent(TRANSCRIPTS_FILE, addToSet(set, add, r.id), transcriptSet);
+        }, `${r.id}: calibration transcripts`, `Adds ${add.map((a) => `\`${a.id}\``).join(", ")} to \`${TRANSCRIPTS_FILE}\`, approved by the owner in ${r.id} (F-002 A-28). Merge it, then run \`git pull --ff-only\` in the config repo.`);
+        await p.inbox!.engineComment(r.id, `The change is in pull request #${pr} on the config repo. Merge it, then run git pull --ff-only in the config repo.`).catch(() => undefined);
+      } catch (err) {
+        log.warn(`${r.id}: the transcripts pull request wasn't opened (${engineWords(err)}).`);
+        await p.inbox!.engineComment(r.id, `The engine couldn't open the pull request for this change: ${engineWords(err)}.`).catch(() => undefined);
+      }
+      return done("transcripts_approved");
+    }
+    // F-002 A-28, § 6: records that can't be replayed come out of the set the same way.
+    if (type === "transcripts_remove") {
+      if (e.action !== "approved") return done("record_only");
+      const ids = String(r.effect?.ids ?? "").split(" ").filter(Boolean);
+      try {
+        const pr = await openConfigPr(p, r.id, TRANSCRIPTS_FILE, (before) => {
+          const set = before === null ? emptySet() : parseJsonFile(TRANSCRIPTS_FILE, Buffer.from(before), transcriptSet);
+          return jsonFileContent(TRANSCRIPTS_FILE, removeFromSet(set, ids), transcriptSet);
+        }, `${r.id}: remove calibration transcripts`, `Removes ${ids.map((x) => `\`${x}\``).join(", ")} from \`${TRANSCRIPTS_FILE}\`, approved by the owner in ${r.id} (F-002 § 6).`);
+        await p.inbox!.engineComment(r.id, `The change is in pull request #${pr} on the config repo.`).catch(() => undefined);
+      } catch (err) {
+        await p.inbox!.engineComment(r.id, `The engine couldn't open the pull request for this change: ${engineWords(err)}.`).catch(() => undefined);
+      }
+      return done("transcripts_approved");
+    }
+    // F-002 A-30: an approved step-down replay runs in the background; a rejected one counts like a rejected suggestion.
+    if (type === "replay") {
+      if (e.action !== "approved" && e.action !== "rejected") return done("record_only");
+      if (e.action === "rejected") {
+        const h = answerSuggestion(await readRoleHistory(p), r.id, "rejected");
+        await p.state_repo!.commit([{ path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, h, roleHistory) }], `${r.id}: step-down replay rejected`);
+        return done("replay_rejected");
+      }
+      const moves = decodeMoves(r.effect?.moves);
+      const est = typeof r.effect?.estimate_usd === "number" ? r.effect.estimate_usd : 0;
+      if (!moves.length || !(est > 0)) return done("record_only");
+      void runReplay(p, r.id, moves, est);
+      return done("replay_started");
+    }
+    // F-002 FR-13, AC-11: the grouped move-down, applied like a rung change.
+    if (type === "rung_down") {
+      if (e.action !== "approved" && e.action !== "rejected") return done("record_only");
+      const h = answerSuggestion(await readRoleHistory(p), r.id, e.action);
+      await p.state_repo!.commit([{ path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, h, roleHistory) }], `${r.id}: move down ${e.action}`);
+      if (e.action === "rejected") return done("rung_change_rejected");
+      const moves = decodeMoves(r.effect?.moves);
+      if (!moves.length) return done("record_only");
+      try {
+        const pr = await openRungPr(p, r.id, moves);
+        await p.inbox!.engineComment(r.id, `The change is in pull request #${pr} on the config repo. Merge it, then run git pull --ff-only in the config repo and restart the engine.`).catch(() => undefined);
+      } catch (err) {
+        log.warn(`${r.id}: the move-down pull request wasn't opened (${engineWords(err)}).`);
+        await p.inbox!.engineComment(r.id, `The engine couldn't open the pull request for this change: ${engineWords(err)}. Set ${moves.map((m) => `settings.agents.${m.role}.rung: ${m.to}`).join(", ")} in the manifest yourself.`).catch(() => undefined);
       }
       return done("rung_change_approved");
     }
@@ -3600,7 +3667,21 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * a pull request on `hygiene/<item>` holding the one-line manifest edit; the
    * owner merges it. Opened once; the engine never merges it.
    */
-  async function openRungPr(p: Project, itemId: string, role: string, to: string): Promise<number> {
+  async function openRungPr(p: Project, itemId: string, moves: ReadonlyArray<{ role: string; to: string }>): Promise<number> {
+    const lines = moves.map((m) => `settings.agents.${m.role}.rung: ${m.to}`);
+    return openConfigPr(p, itemId, MANIFEST_FILE, (before) => {
+      if (before === null) throw new RungChangeError(`${MANIFEST_FILE} isn't on the config repo's main`);
+      return moves.reduce((text, m) => setRung(text, m.role, m.to), before);
+    }, moves.length === 1 ? `${itemId}: ${moves[0]!.role} rung to ${moves[0]!.to}` : `${itemId}: rungs for ${moves.map((m) => m.role).join(", ")}`,
+    `Sets ${lines.map((l) => `\`${l}\``).join(", ")}, approved by the owner in ${itemId} (F-002 FR-12, FR-13, FR-15). Merge it, then run \`git pull --ff-only\` in the config repo and restart the engine (F-023 FR-17).`);
+  }
+
+  /**
+   * F-002 FR-15, A-19, A-28: one approved change to one file on the config
+   * repo, as a pull request on `hygiene/<item>` that the owner merges.
+   * Opened once; the engine never merges it.
+   */
+  async function openConfigPr(p: Project, itemId: string, file: string, edit: (before: string | null) => string, title: string, body: string): Promise<number> {
     const slug = await configSlug(p);
     const api = leased(p, o.ciChange ? o.ciChange(p.token!) : new HttpCiChange(p.token!, log, GITHUB_API_BASE), CI_WRITES);
     const branch = rungBranch(itemId);
@@ -3608,12 +3689,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (open) return open.number;
     const fetched = await p.state_repo!.fetchConfigMain(p.token!, gitBase);
     if (!fetched) throw new RungChangeError("the config repo on GitHub has no main branch");
-    const before = await git.readBlob(p.real!, fetched.remote, MANIFEST_FILE);
-    if (!before) throw new RungChangeError(`${MANIFEST_FILE} isn't on the config repo's main`);
-    const content = setRung(before.toString("utf8"), role, to);
-    const title = `${itemId}: ${role} rung to ${to}`;
-    await api.pushFiles(slug, fetched.remote, branch, [{ path: MANIFEST_FILE, content, before: before.toString("utf8") }], `${title}\n\nApproved in ${itemId} (F-002 FR-15).`);
-    const pr = await api.createPull(slug, { title, head: branch, base: "main", body: `Sets \`settings.agents.${role}.rung: ${to}\`, approved by the owner in ${itemId} (F-002 FR-12, FR-15). Merge it, then run \`git pull --ff-only\` in the config repo and restart the engine (F-023 FR-17).` });
+    const before = (await git.readBlob(p.real!, fetched.remote, file))?.toString("utf8") ?? null;
+    const content = edit(before);
+    await api.pushFiles(slug, fetched.remote, branch, [{ path: file, content, before }], `${title}\n\nApproved in ${itemId} (F-002).`);
+    const pr = await api.createPull(slug, { title, head: branch, base: "main", body });
     return pr.number;
   }
 
@@ -3649,15 +3728,52 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       const review = buildRunReview({ feature: f.id, outcome, reports, events: f.state.build.events, readinessSendBacks: f.state.readinessSendBacks, ladder: p.ladder ?? null });
       let history = addToHistory(await readRoleHistory(p), review, iso(clock.now()));
-      for (const t of triggers(history, review, p.ladder ?? null)) {
+      const set = await readTranscriptSet(p);
+      const ladder = p.ladder ?? null;
+      const down = {
+        transcripts: new Map(REPLAY_ROLES.map((r) => [r as string, roleTranscripts(set, r).length])),
+        replayRoles: REPLAY_ROLES,
+        below: (role: string, rung: string) => (ladder ? rungBelow(ladder, role, rung) : null),
+      };
+      const downs: Array<{ role: string; kind: "down"; from: string; to: string; records: number }> = [];
+      for (const t of triggers(history, review, ladder, down)) {
         const entry = review.roles.find((x) => x.role === t.role)!;
         if (t.kind === "down_unproven") {
           entry.step_down = { met: true, proposed: false, reason: t.reason };
           continue;
         }
+        if (t.kind === "down") {
+          downs.push(t);
+          continue;
+        }
         const id = await p.inbox!.file({ ...stepUpItem(t), feature: f.id });
         entry.suggestions_filed.push(id);
         history = recordSuggestion(history, t, id);
+      }
+      // A-30: the roles that may move down are replayed only once the owner approves one item with the estimate.
+      if (downs.length && ladder) {
+        const metrics = await readMetrics(p);
+        const priced = downs.map((t) => ({ t, per: trialEstimate(t.role, t.to, ladder.trialUsd, metrics) }));
+        for (const { t } of priced.filter((x) => x.per === null)) {
+          review.roles.find((x) => x.role === t.role)!.step_down = { met: true, proposed: false, reason: `There is no cost estimate for ${t.to} (A-25), so the replay can't be offered.` };
+        }
+        const ok = priced.filter((x): x is { t: (typeof downs)[number]; per: number } => x.per !== null);
+        if (ok.length) {
+          const est = Math.round(ok.reduce((s, x) => s + x.per * x.t.records * REPEAT, 0) * 1e6) / 1e6;
+          const encoded = encodeMoves(ok.map((x) => x.t));
+          const id = await p.inbox!.file(replayItem({ moves: ok.map((x) => x.t), estimate: est, cap: Math.round(est * CAP_FACTOR * 1e6) / 1e6, encoded }));
+          for (const { t } of ok) {
+            review.roles.find((x) => x.role === t.role)!.suggestions_filed.push(id);
+            history = recordSuggestion(history, t, id);
+          }
+        }
+      }
+      // A-28: at most one new record per gate role from this run, hard cases first, in one item.
+      const picks = pickProposals(await featureReplays(p, f.id), set);
+      if (picks.length) {
+        // Not tied to the feature: an open item on it would hold its pull request (F-015 FR-18).
+        await p.inbox!.file(transcriptsItem({ feature: f.id, add: picks }));
+        review.transcripts_proposed = picks.map((x) => ({ role: x.role, ref: x.id, action: "add" as const }));
       }
       const reviewFile = `runs/${f.id}/review.json`;
       const metrics = await tuningMetrics(p, review);
@@ -5932,6 +6048,139 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * at the rung under test; the report is checked as in a real run, so a
    * malformed one gets the same chance to be corrected.
    */
+  /** F-002 A-27: where a Replay record lives, outside Git, in the engine folder. */
+  const replayFile = (p: Project, id: string) => path.join(home, "replays", folderKey(p), `${id}.json`);
+
+  /** The spec folder a review had, as a Replay record keeps it. */
+  function specOf(folder: { root: string; spec: string }): { spec: ReplayRecord["spec"]; contracts: string | null } {
+    const contracts = path.join(folder.root, "interface-contracts.md");
+    return {
+      spec: { file: path.basename(folder.spec), text: fs.readFileSync(folder.spec, "utf8") },
+      contracts: fs.existsSync(contracts) ? fs.readFileSync(contracts, "utf8") : null,
+    };
+  }
+
+  /**
+   * F-002 A-27: keeps what a gate-role session was given and the report the
+   * engine accepted, so the run can be replayed. A record that can't be kept
+   * is logged and never stops the build.
+   */
+  function keepReplay(p: Project, r: Omit<ReplayRecord, "schema" | "recorded_at" | "hard">): void {
+    try {
+      const doc: ReplayRecord = { schema: "replay-record/1.0", ...r, recorded_at: iso(clock.now()), hard: isHard(r) };
+      const file = replayFile(p, r.id);
+      ensureOwnerDir(path.dirname(path.dirname(file)));
+      ensureOwnerDir(path.dirname(file));
+      writeFileAtomic(file, jsonFileContent(file, doc, replayRecord));
+    } catch (e) {
+      log.warn(`${r.id}: the replay record wasn't kept (${engineWords(e)}).`);
+    }
+  }
+
+  /** A Replay record and its hash, or null when it is missing or isn't one. */
+  function readReplay(p: Project, id: string): { record: ReplayRecord; sha256: string; raw: Buffer } | null {
+    let raw: Buffer;
+    try {
+      raw = fs.readFileSync(replayFile(p, id));
+    } catch {
+      return null;
+    }
+    try {
+      const record = parseJsonFile(`${id}.json`, raw, replayRecord);
+      return record.id === id ? { record, sha256: sha256Hex(raw), raw } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The feature's kept records, each with whether the secret scan passed it (SR-5). */
+  async function featureReplays(p: Project, feature: string): Promise<Array<{ record: ReplayRecord; clean: boolean }>> {
+    const dir = path.join(home, "replays", folderKey(p), feature);
+    const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^(security-reviewer|validation-judge)-\d{1,4}\.json$/.test(n)) : [];
+    const out: Array<{ record: ReplayRecord; clean: boolean }> = [];
+    for (const n of names.sort((a, b) => Number(/(\d+)\.json$/.exec(a)![1]) - Number(/(\d+)\.json$/.exec(b)![1]))) {
+      const r = readReplay(p, `${feature}/${n.slice(0, -".json".length)}`);
+      if (!r) continue;
+      const scan = await scanner.scan([{ sha: r.sha256, content: r.raw }]);
+      out.push({ record: r.record, clean: scan.clean });
+    }
+    return out;
+  }
+
+  /** Transcript set v1.0 at the config commit the engine runs; empty when the file isn't there or isn't valid. */
+  async function readTranscriptSet(p: Project): Promise<TranscriptSet> {
+    const raw = await readFileAt(git, p.real!, p.manifest!.commit, TRANSCRIPTS_FILE, 1024 * 1024, "The transcript set").catch(() => null);
+    if (!raw) return emptySet();
+    try {
+      return parseJsonFile(TRANSCRIPTS_FILE, raw, transcriptSet);
+    } catch (e) {
+      log.warn(`${p.name}: ${TRANSCRIPTS_FILE} isn't a valid transcript set (${engineWords(e)}); no transcripts are used.`);
+      return emptySet();
+    }
+  }
+
+  /** A role's selected transcripts whose record is here and unchanged; the others are named so they can be proposed for removal (§ 6). */
+  async function selectedRecords(p: Project, role: string): Promise<{ ok: Array<{ entry: TranscriptSet["transcripts"][number]; record: ReplayRecord }>; missing: string[] }> {
+    const ok: Array<{ entry: TranscriptSet["transcripts"][number]; record: ReplayRecord }> = [];
+    const missing: string[] = [];
+    for (const entry of roleTranscripts(await readTranscriptSet(p), role)) {
+      const r = readReplay(p, entry.id);
+      if (r && r.sha256 === entry.sha256 && r.record.role === role) ok.push({ entry, record: r.record });
+      else missing.push(entry.id);
+    }
+    return { ok, missing };
+  }
+
+  /**
+   * F-002 FR-5, A-29: one replay of a kept gate-role run at `rungName`: a
+   * fresh checkout of the recorded commit, the recorded spec folder and first
+   * message, and the role's own policy and caps today.
+   */
+  async function replayTrial(p: Project, rungName: string, rec: ReplayRecord): Promise<{ output: string; cost: number; tokens: number }> {
+    const m = p.manifest!;
+    const caps = buildLimitsOrStop(p);
+    const repo = m.repos.find((x) => x.name === rec.repo.name);
+    if (!repo) throw new Error(`the code repo ${rec.repo.name} isn't in the manifest any more`);
+    const localDir = path.join(home, "build", folderKey(p), "repos", sha256Hex(repo.name).slice(0, 16), "local.git");
+    for (const c of [rec.repo.base, rec.repo.head]) {
+      if (!(await git.run(localDir, ["cat-file", "-e", `${c}^{commit}`]).then(() => true, () => false))) throw new Error(`commit ${c.slice(0, 12)} isn't in the local copy of ${repo.name}`);
+    }
+    const dir = path.join(home, "calibration", folderKey(p), `${rec.id.replace(/\//g, "-")}-${crypto.randomBytes(4).toString("hex")}`);
+    const co = await prepareWorktree(git, localDir, dir, "", undefined, rec.repo.head);
+    const specDir = `${dir}-spec`;
+    ensureOwnerDir(specDir);
+    writeFileAtomic(path.join(specDir, rec.spec.file), rec.spec.text);
+    if (rec.contracts !== null) writeFileAtomic(path.join(specDir, "interface-contracts.md"), rec.contracts);
+    try {
+      const feature = { id: rec.feature };
+      let r: Awaited<ReturnType<typeof readOnlyRun>>;
+      if (rec.role === "security-reviewer") {
+        const loaded = await loadStandards({ git, masterRepo: o.masterRepo, masterCommit: p.sources!.masterCommit, configRepo: p.real!, configCommit: m.commit, manifest: m.raw, additionsBytes: 256 * 1024 });
+        r = await readOnlyRun(p, feature, {
+          role: "security-reviewer", stage: "calibration", model: rungName, caps: caps.reviewer, policy: reviewerPolicy(m.raw, rec.repo.name), checkout: co, readOnlyRoot: specDir, first: rec.first,
+          skills: skillsPluginDir("security-reviewer"),
+          check: (s) => {
+            const c = checkCodeReview((s as { body?: unknown }).body, loaded.standards, rec.maturity);
+            return typeof c === "string" ? c : null;
+          },
+        });
+      } else {
+        r = await readOnlyRun(p, feature, {
+          role: "validation-judge", stage: "calibration", model: rungName, caps: caps.judge, policy: judgePolicy(m.raw, rec.repo.name), checkout: co, readOnlyRoot: specDir, first: rec.first,
+          check: (s) => {
+            const out = judgeOutcome((s as { body?: unknown }).body, rec.maturity, rec.test_paths);
+            return typeof out === "string" ? out : null;
+          },
+        });
+      }
+      return { output: r.invalid ? "" : JSON.stringify(r.structured), cost: r.costUsd, tokens: r.tokens };
+    } finally {
+      await git.run(localDir, ["worktree", "remove", "--force", dir]).catch(() => undefined);
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(specDir, { recursive: true, force: true });
+    }
+  }
+
   async function calibrationTrial(p: Project, rungName: string, t: LoadedTask): Promise<{ output: string; cost: number; tokens: number }> {
     const m = p.manifest!;
     const caps = buildLimitsOrStop(p);
@@ -5997,8 +6246,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * sessions and checks are the engine's code. A-2's "no planted Critical
    * missed in any trial" is kept per batch for the climb's gate.
    */
-  function calibrationRunner(p: Project, rungName: string, tasks: readonly LoadedTask[]): TrialRunner & { missedCritical: () => boolean } {
-    const byId = new Map(tasks.map((t) => [t.id, t]));
+  function calibrationRunner(rungName: string, units: readonly TrialUnit[]): TrialRunner & { missedCritical: () => boolean } {
+    const byId = new Map(units.map((t) => [t.id, t]));
     let missed = false;
     const get = (id: string) => {
       const t = byId.get(id);
@@ -6006,15 +6255,20 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       return t;
     };
     return {
-      trial: (id) => calibrationTrial(p, rungName, get(id)),
+      trial: (id) => get(id).trial(rungName),
       check: async (id, output) => {
-        const c = checkTask(get(id).task, output);
+        const c = get(id).check(output);
         if (c.missedCritical) missed = true;
         return { pass: c.pass, reason: c.reason };
       },
       missedCritical: () => missed,
     };
   }
+
+  /** A master task as a calibration unit. */
+  const masterUnit = (p: Project, t: LoadedTask): TrialUnit => ({ id: t.id, trial: (rung) => calibrationTrial(p, rung, t), check: (out) => checkTask(t.task, out) });
+  /** F-002 A-29: a selected transcript as a calibration unit; its id is the record's. */
+  const replayUnit = (p: Project, r: ReplayRecord): TrialUnit => ({ id: r.id, trial: (rung) => replayTrial(p, rung, r), check: (out) => checkReplay(r, out) });
 
   /** The project's tuning metrics, or null before the first run review wrote them. */
   async function readMetrics(p: Project): Promise<z.infer<typeof tuningMetricsSchema> | null> {
@@ -6033,12 +6287,20 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!CALIBRATED_ROLES.includes(role)) throw new CalibrationRefused(`Only the gate roles (${CALIBRATED_ROLES.join(", ")}) can be calibrated yet (F-002 A-21).`);
     const ladder = p.ladder;
     if (!ladder) throw new CalibrationRefused("The factory version this project pins has no model ladder (engine/config/ladder.json).");
-    let tasks: LoadedTask[];
-    try {
-      tasks = await loadTasks(await TreeSnapshot.read(git, o.masterRepo, p.sources!.masterCommit, [TASKS_DIR]), role, tier);
-    } catch (e) {
-      if (e instanceof TaskError) throw new CalibrationRefused(e.message);
-      throw e;
+    let tasks: TrialUnit[];
+    let source = `master:${tier}`;
+    // A-10, AC-7: a role whose selected transcripts qualify is calibrated on them instead of master tasks.
+    const selected = await selectedRecords(p, role);
+    if (setQualifies({ schema: "transcript-set/1.0", transcripts: selected.ok.map((x) => x.entry) }, role)) {
+      tasks = selected.ok.map((x) => replayUnit(p, x.record));
+      source = "transcripts";
+    } else {
+      try {
+        tasks = (await loadTasks(await TreeSnapshot.read(git, o.masterRepo, p.sources!.masterCommit, [TASKS_DIR]), role, tier)).map((t) => masterUnit(p, t));
+      } catch (e) {
+        if (e instanceof TaskError) throw new CalibrationRefused(e.message);
+        throw e;
+      }
     }
     const metrics = await readMetrics(p);
     // FR-18: the role's measured order when there is one; endpoint rungs join after F-017 (FR-26), so only the master's rungs count here.
@@ -6051,7 +6313,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       if (e === null) throw new CalibrationRefused(`There is no cost estimate for ${r}: the ladder gives it no trial_usd and ${role} has no measured runs on it (F-002 A-25).`);
       perTrial.set(r, e);
     }
-    return { tasks, rungs, perTrial, estimate: estimate(rungs, tasks.length, (r) => perTrial.get(r)!) };
+    return { tasks, source, rungs, perTrial, estimate: estimate(rungs, tasks.length, (r) => perTrial.get(r)!) };
   }
 
   /**
@@ -6095,7 +6357,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const r = await climb({
         role, rungs: plan.rungs, tasks: plan.tasks.length, shownEstimate: shown,
         run: (rung, capLeft) => {
-          const runner = calibrationRunner(p, rung, plan.tasks);
+          const runner = calibrationRunner(rung, plan.tasks);
           runners.set(rung, runner);
           return runBatch({ script, configDir, description: `${item}: ${role} at ${rung}`, tasks: ids, repeat: REPEAT, cap: capLeft, perTrial: plan.perTrial.get(rung)!, runner });
         },
@@ -6104,7 +6366,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const at = iso(clock.now());
       const file = `${CALIBRATION_DIR}/${at.replace(/[:.]/g, "-")}-${role}.json`;
       const doc = {
-        schema: "calibration-result/1.1" as const, reason: "owner_request" as const, source: `master:${tier}`, ladder_version: p.sources!.masterCommit.slice(0, 40),
+        schema: "calibration-result/1.1" as const, reason: "owner_request" as const, source: plan.source, ladder_version: p.sources!.masterCommit.slice(0, 40),
         estimated_cost_usd: shown, actual_cost_usd: Math.round(r.cost * 1e6) / 1e6, stopped_at_cap: r.outcome === "stopped_at_cap",
         roles: [{ role, tried: r.tried, proposed_rung: r.proposed }],
       };
@@ -6131,6 +6393,81 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       await p.inbox!.engineComment(item, `Calibration of ${role} stopped: ${engineWords(e)}. Nothing was proposed.`).catch(() => undefined);
     } finally {
       calibrating.delete(key);
+    }
+  }
+
+  /**
+   * F-002 FR-13, A-30: an approved step-down replay. Each role's selected
+   * transcripts run 5 times on the rung below, against the A-2 bar, never
+   * past 1.5 times the approved estimate (SR-9). Roles that pass are proposed
+   * together; the others go back to waiting, like a rejected suggestion.
+   */
+  async function runReplay(p: Project, item: string, moves: ReadonlyArray<{ role: string; from: string; to: string }>, approvedEstimate: number): Promise<void> {
+    const keys = moves.map((m) => `${p.name}:${m.role}`);
+    if (keys.some((k) => calibrating.has(k))) {
+      await p.inbox!.engineComment(item, "A calibration or replay of one of these roles is already running; this one wasn't started.").catch(() => undefined);
+      return;
+    }
+    for (const k of keys) calibrating.add(k);
+    try {
+      const ladder = p.ladder;
+      if (!ladder) throw new Error("the factory version this project pins has no model ladder");
+      const metrics = await readMetrics(p);
+      const configDir = promptfooDir(home, p.name!);
+      ensureOwnerDir(configDir);
+      const script = path.join(path.dirname(o.agents!.proxyScript), "calibration-child.mjs");
+      let capLeft = approvedEstimate * CAP_FACTOR;
+      let cost = 0;
+      let capped = false;
+      const missing: string[] = [];
+      const done: Array<{ move: (typeof moves)[number]; trials: number; passes: number; tokens: number; cost: number; passed: boolean; why?: string }> = [];
+      for (const move of moves) {
+        const sel = await selectedRecords(p, move.role);
+        missing.push(...sel.missing);
+        const per = trialEstimate(move.role, move.to, ladder.trialUsd, metrics);
+        if (!sel.ok.length || per === null || capped) {
+          done.push({ move, trials: 0, passes: 0, tokens: 0, cost: 0, passed: false, why: capped ? "the cap was reached first" : !sel.ok.length ? "no selected transcript could be replayed" : `no cost estimate for ${move.to}` });
+          continue;
+        }
+        const units = sel.ok.map((x) => replayUnit(p, x.record));
+        const runner = calibrationRunner(move.to, units);
+        const b = await runBatch({ script, configDir, description: `${item}: ${move.role} at ${move.to}`, tasks: units.map((u) => u.id), repeat: REPEAT, cap: capLeft, perTrial: per, runner });
+        cost += b.cost;
+        capLeft -= b.cost;
+        capped = b.stoppedAtCap;
+        const passes = b.trials.filter((t) => t.pass).length;
+        done.push({ move, trials: b.trials.length, passes, tokens: b.tokens, cost: b.cost, passed: rungPasses(b, units.length * REPEAT, { missedCritical: runner.missedCritical() }), ...(b.stoppedAtCap ? { why: "it stopped at its cost cap (SR-9)" } : {}) });
+      }
+      const at = iso(clock.now());
+      const file = `${CALIBRATION_DIR}/${at.replace(/[:.]/g, "-")}-step-down.json`;
+      const doc = {
+        schema: "calibration-result/1.1" as const, reason: "step_down_check" as const, source: "transcripts", ladder_version: p.sources!.masterCommit.slice(0, 40),
+        estimated_cost_usd: approvedEstimate, actual_cost_usd: Math.round(cost * 1e6) / 1e6, stopped_at_cap: capped,
+        roles: done.map((d) => ({ role: d.move.role, tried: d.trials ? [{ rung: d.move.to, trials: d.trials, passes: d.passes, tokens: d.tokens, cost_usd: Math.round(d.cost * 1e6) / 1e6, passed: d.passed }] : [], proposed_rung: d.passed ? d.move.to : null })),
+      };
+      await p.state_repo!.commit([{ path: file, content: jsonFileContent(file, doc, calibrationResult) }], `${item}: step-down replay`);
+      const passed = done.filter((d) => d.passed);
+      // The replay item's suggestions end here: a pass hands over to the move-down item, a fail waits 5 runs like a rejection.
+      let h = await readRoleHistory(p);
+      h = { ...h, suggestions: h.suggestions.map((s) => (s.item === item ? { ...s, state: passed.some((d) => d.move.role === s.role) ? ("applied" as const) : ("rejected" as const) } : s)) };
+      let filed = "";
+      if (passed.length) {
+        const moved = passed.map((d) => ({ role: d.move.role, from: d.move.from, to: d.move.to, passes: d.passes, trials: d.trials }));
+        const id = await p.inbox!.file(stepDownItem({ moves: moved, cost, resultFile: file, encoded: encodeMoves(moved) }));
+        for (const d of passed) h = recordSuggestion(h, { role: d.move.role, kind: "down", from: d.move.from, to: d.move.to, records: d.trials / REPEAT }, id);
+        filed = ` The move down is ${id}.`;
+      }
+      await p.state_repo!.commit([{ path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, h, roleHistory) }], `${item}: step-down replay ended`);
+      await pushState(p);
+      if (missing.length) await p.inbox!.file(transcriptsRemoveItem({ ids: [...new Set(missing)] })).catch((err) => log.warn(`${item}: the removal item wasn't filed (${engineWords(err)}).`));
+      const lines = done.map((d) => `${d.move.role} on ${d.move.to}: ${d.trials ? `${d.passes}/${d.trials}, ${d.passed ? "passed" : "didn't pass"}` : "not run"}${d.why ? ` (${d.why})` : ""}`);
+      await p.inbox!.engineComment(item, `Step-down replay finished. ${lines.join("; ")}. It cost $${cost.toFixed(2)} of the $${approvedEstimate.toFixed(2)} estimate. The result is ${file} on factory/state.${filed}`).catch(() => undefined);
+      log.info(`${p.name}: step-down replay ${item} ended, $${cost.toFixed(2)}.`);
+    } catch (e) {
+      log.warn(`${p.name}: step-down replay ${item} failed (${engineWords(e)}).`);
+      await p.inbox!.engineComment(item, `The step-down replay stopped: ${engineWords(e)}. Nothing was proposed.`).catch(() => undefined);
+    } finally {
+      for (const k of keys) calibrating.delete(k);
     }
   }
 
@@ -6199,6 +6536,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       await buildStopped(p, f, `codereview:${n}`, "Code Review", `the report was invalid (${r.invalid})`, "to_code_review");
       return;
     }
+    // F-002 A-27: kept so this review can be replayed at another rung.
+    keepReplay(p, {
+      id: `${f.id}/security-reviewer-${n}`, feature: f.id, role: "security-reviewer", stage: "code_review", rung: model, maturity,
+      repo: { name: ctx.target.name, base: co.base, head: co.head }, ...specOf(folder), first, test_paths: [], accepted: r.structured, expect: codeReviewExpect(findings),
+    });
     const blocking = findings.filter((x) => x.blocks);
     const report = `runs/${f.id}/code_review/security-reviewer-${n}.json`;
     // AC-9: a blocking finding goes to the developer, then back through stage 6.
@@ -6282,6 +6624,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       await buildStopped(p, f, `validation:${n}`, "validation", `the judge's report was invalid (${r.invalid ?? "no report"})`, "to_validation");
       return;
     }
+    keepReplay(p, {
+      id: `${f.id}/validation-judge-${n}`, feature: f.id, role: "validation-judge", stage: "validation", rung: model, maturity,
+      repo: { name: ctx.target.name, base: co.base, head: co.head }, ...specOf(folder), first, test_paths: [...testGlobs], accepted: r.structured, expect: judgeExpectOf(got.verdict, body),
+    });
     const report = `runs/${f.id}/validation/validation-judge-${n}.json`;
     const findings = Array.isArray(body?.findings) ? (body!.findings as unknown[]).slice(0, 50) : [];
     if (got.action !== "needs_human") {

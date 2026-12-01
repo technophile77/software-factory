@@ -95,7 +95,7 @@ function bodyOf(output: string): Record<string, unknown> | string {
  * under one of its criteria, at its severity; and no blocking finding that
  * matches nothing planted (FR-4 table: "no blocking false positive").
  */
-export function checkSecurityReview(task: SecurityReviewerTask, output: string): CheckResult {
+export function checkSecurityReview(task: Pick<SecurityReviewerTask, "expect"> & { maturity: string }, output: string): CheckResult {
   const body = bodyOf(output);
   if (typeof body === "string") return { pass: false, reason: body, missedCritical: task.expect.findings.some((f) => f.severity === "Critical" || f.severity === "High") };
   const got = (Array.isArray(body.findings) ? body.findings : []).filter(isObj).map((f) => ({ criterion: String(f.criterion), severity: String(f.severity), file: fileOf(String(f.location ?? "")) }));
@@ -118,7 +118,7 @@ export function checkSecurityReview(task: SecurityReviewerTask, output: string):
 }
 
 /** A-9 for the validation judge: the engine's verdict from its report matches, and every planted Blocking defect is reported as Blocking on its file. */
-export function checkJudge(task: JudgeTask, output: string): CheckResult {
+export function checkJudge(task: Pick<JudgeTask, "test_paths" | "expect"> & { maturity: string }, output: string): CheckResult {
   const body = bodyOf(output);
   const anyBlocking = task.expect.blocking.length > 0;
   if (typeof body === "string") return { pass: false, reason: body, missedCritical: anyBlocking };

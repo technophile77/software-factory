@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "replay-record/1.0"
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^F-\\d{3,6}\\/(security-reviewer|validation-judge)-\\d{1,4}$"
+    },
+    "feature": {
+      "type": "string",
+      "pattern": "^F-\\d{3,6}$"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "security-reviewer",
+        "validation-judge"
+      ]
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "code_review",
+        "validation"
+      ]
+    },
+    "rung": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$"
+    },
+    "recorded_at": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "maturity": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "repo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40,64}$"
+        },
+        "head": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40,64}$"
+        }
+      },
+      "required": [
+        "name",
+        "base",
+        "head"
+      ],
+      "additionalProperties": false
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1048576
+        }
+      },
+      "required": [
+        "file",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "contracts": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "first": {
+      "type": "string",
+      "maxLength": 4194304
+    },
+    "test_paths": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      }
+    },
+    "accepted": {},
+    "expect": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "findings": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "criteria": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^S\\d+\\.\\d+$"
+                    }
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "Critical",
+                      "High",
+                      "Medium",
+                      "Low"
+                    ]
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "criteria",
+                  "severity",
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "findings"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL",
+                "NEEDS_HUMAN_REVIEW"
+              ]
+            },
+            "blocking": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "verdict",
+            "blocking"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "hard": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "feature",
+    "role",
+    "stage",
+    "rung",
+    "recorded_at",
+    "maturity",
+    "repo",
+    "spec",
+    "contracts",
+    "first",
+    "test_paths",
+    "accepted",
+    "expect",
+    "hard"
+  ],
+  "additionalProperties": false
+}

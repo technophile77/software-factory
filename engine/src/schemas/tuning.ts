@@ -117,3 +117,54 @@ export const calibrationTask = z.strictObject({
   if (judge !== "verdict" in t.expect) ctx.addIssue({ code: "custom", path: ["expect"], message: `doesn't fit the ${t.role}` });
   if (judge !== (t.test_paths !== undefined && t.reports !== undefined)) ctx.addIssue({ code: "custom", path: ["role"], message: judge ? "a judge task needs test_paths and reports" : "only a judge task has test_paths and reports" });
 });
+
+const sha = z.string().regex(/^[0-9a-f]{40,64}$/);
+/** `<feature>/<role>-<n>`: where the record is in the engine folder, and its name in a transcript set. */
+export const replayId = text(120).regex(/^F-\d{3,6}\/(security-reviewer|validation-judge)-\d{1,4}$/);
+
+/**
+ * Replay record v1.0 (F-002 v21 A-27, FR-5): what one gate-role session was
+ * given and the report the engine accepted, written by the engine outside Git
+ * at `replays/<project folder>/<id>.json`. A replay reads only this (SR-6).
+ */
+export const replayRecord = z.strictObject({
+  schema: z.literal("replay-record/1.0"),
+  id: replayId,
+  feature: z.string().regex(/^F-\d{3,6}$/),
+  role: z.enum(["security-reviewer", "validation-judge"]),
+  stage: z.enum(["code_review", "validation"]),
+  rung: rungName,
+  recorded_at: text(40),
+  maturity: text(40),
+  /** The code repo by its manifest name, and the commits the session reviewed. */
+  repo: z.strictObject({ name: text(200), base: sha, head: sha }),
+  /** The read-only spec folder the session had: the spec's file name and text, and the contracts when there were any. */
+  spec: z.strictObject({ file: text(200).regex(/^[A-Za-z0-9._-]+$/), text: text(1024 * 1024) }),
+  contracts: text(4 * 1024 * 1024).nullable(),
+  first: text(4 * 1024 * 1024),
+  /** Judge only: the test engineer's write paths, for the verdict rules. */
+  test_paths: z.array(text(200)).max(20),
+  /** The accepted report, as the session returned it. */
+  accepted: z.unknown(),
+  /** What a replay's report is checked against (A-9, A-29), built from the accepted report. */
+  expect: z.union([securityReviewerExpect.extend({ findings: z.array(z.strictObject({ criteria: z.array(z.string().regex(/^S\d+\.\d+$/)).min(1).max(4), severity: z.enum(["Critical", "High", "Medium", "Low"]), file: text(300) })).max(50) }), judgeExpect.extend({ blocking: z.array(z.strictObject({ file: text(300) })).max(50) })]),
+  /** A-28: a run whose accepted report has a blocking finding. */
+  hard: z.boolean(),
+});
+
+/**
+ * Transcript set v1.0 (F-002 v21 A-28, A-7): the replay records selected as a
+ * project's calibration tasks, in the config repo at
+ * `calibration/transcripts.json`. Each entry names a record and pins its hash,
+ * so a record changed since it was approved is never replayed.
+ */
+export const transcriptSet = z.strictObject({
+  schema: z.literal("transcript-set/1.0"),
+  transcripts: z.array(z.strictObject({
+    id: replayId,
+    role: z.enum(["security-reviewer", "validation-judge"]),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    hard: z.boolean(),
+    item: hygieneId,
+  })).max(500),
+});

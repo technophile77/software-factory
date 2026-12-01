@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { calibrationResult } from "../schemas/tuning";
 import type { BatchResult } from "./driver";
+import type { CheckResult } from "./tasks";
 
 /*
  * F-002 FR-7 to FR-9, A-2, A-3, SR-9 as code: which rungs calibration tries,
@@ -94,4 +95,11 @@ export function trialEstimate(
   const m = metrics?.roles[role]?.rungs[rung];
   if (m && m.samples >= MEASURED_MIN) return m.cost_usd.median;
   return seed.get(rung) ?? null;
+}
+
+/** One calibration task as the climb runs it: a master task or a selected transcript (F-002 A-29). */
+export interface TrialUnit {
+  id: string;
+  trial: (rung: string) => Promise<{ output: string; cost: number; tokens: number }>;
+  check: (output: string) => CheckResult;
 }
