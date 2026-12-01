@@ -241,7 +241,7 @@ The engine never reads its own comments as commands (F-011 SR-17).
 
 ---
 
-## Agent report — v1.10
+## Agent report — v1.11
 
 - Status: Approved (v1.1); v1.2 draft, awaiting owner approval (H-0041);
   v1.3 Security and Testability Review fields approved (H-0096, owner, decision card, 2026-11-12);
@@ -252,7 +252,8 @@ The engine never reads its own comments as commands (F-011 SR-17).
   (F-015 FR-29, H-0280) approved (owner, decision card, 2026-11-27);
   v1.8 CI job requests (F-026 FR-1, H-0282) approved (owner, decision card, 2026-11-28 07:07Z);
   v1.9 the orchestrator's `decide` body (F-027 FR-4, H-0294) approved (owner, decision card, 2026-11-29 03:35Z);
-  v1.10 CI job params `services`, `env`, `measure` (F-026 v4, H-0308) approved (owner, decision card, 2026-11-30 15:00Z)
+  v1.10 CI job params `services`, `env`, `measure` (F-026 v4, H-0308) approved (owner, decision card, 2026-11-30 15:00Z);
+  v1.11 `rung` is a rung name (F-002 v14 A-15, H-0315) approved (owner, decision card, 2026-12-01 03:01Z)
 - Owner decision: follows ADR 0001; v1.1 adds optional fields (F-002 A-8);
   v1.2 adds the context-hygiene body and `proposed_items`, requested by the
   owner 2026-11-10 (PR #17)
@@ -299,6 +300,11 @@ FR-13: 0 for `local` and `subscription`), and optional `usage.plan_share`
 that was meant for an endpoint but ran on the role's Claude rung (F-013
 FR-7). Tuning metrics and Calibration result group rungs by the full
 `model` string. Additive.
+
+**Rung names (v1.11, F-002 v14 A-15).** `rung` is the name of the rung the
+run used (`claude-sonnet-5-5@medium`, a bare model id for a model's own
+default effort, or `<endpoint>/<model>`), no longer a number. The engine
+never filled the number form, so no stored report changes.
 
 **Role-specific `body`:**
 
@@ -1010,7 +1016,7 @@ section allows nothing); a role missing from the policy may not run.
 
 ---
 
-## Project manifest — v1.13
+## Project manifest — v1.14
 
 - Status: Approved (v1.1); v1.2 draft, awaiting owner approval (H-0014);
   v1.3 approved (H-0080); v1.4 approved (H-0087); v1.5 approved (H-0135);
@@ -1018,7 +1024,7 @@ section allows nothing); a role missing from the policy may not run.
   approved (F-015 H-0193, owner, decision card, 2026-11-14); v1.8 approved
   (F-018 H-0227, owner, decision card, 2026-11-14); v1.9 approved (F-015
   SR-6 H-0249, owner, decision card and thread, 2026-11-14); v1.10 approved
-  (F-015 FR-18 H-0253, owner, decision card, 2026-11-15); v1.11 approved (F-015 v26 FR-25, `commands.test_one`; owner, 2026-11-21, decision card); v1.12 approved (F-025 H-0270, project MCP servers; owner, 2026-11-21, decision card); v1.13 approved (F-027 H-0294, `settings.delegate_decisions_up_to`; owner, 2026-11-29 03:35Z, decision card)
+  (F-015 FR-18 H-0253, owner, decision card, 2026-11-15); v1.11 approved (F-015 v26 FR-25, `commands.test_one`; owner, 2026-11-21, decision card); v1.12 approved (F-025 H-0270, project MCP servers; owner, 2026-11-21, decision card); v1.13 approved (F-027 H-0294, `settings.delegate_decisions_up_to`; owner, 2026-11-29 03:35Z, decision card); v1.14 (F-002 v14 A-15, H-0315, `rung` by name) approved (owner, 2026-12-01 03:01Z, decision card)
 - Owner decision: ADR 0010; requirements from the owner (2026-11-09); v1.1
   adds `policy` and `repos[].policy` (owner, 2026-11-10, H-0008); v1.2 adds
   `complexity` and `settings.agents` (F-002 A-6, A-8); v1.3 adds `enabled`,
@@ -1039,7 +1045,10 @@ overrides. From v1.2, optional `complexity` (`simple`, `moderate`, `complex`:
 the preset used only for initial calibration) and
 `settings.agents.<role>.rung` (the role's approved rung of the master
 ladder; the engine refuses a rung that doesn't exist in the pinned factory
-version or is below the role's floor). Both change only through hygiene
+version or is below the role's floor). From v1.14 (F-002 v14 A-15) `rung`
+is a rung name from the Model ladder file (`claude-sonnet-5-5@medium`), not
+a number; an endpoint rung is still assigned with v1.6's `model` and
+`fallback`, never `rung`, and a role can't have both `rung` and `model`. Both change only through hygiene
 items (F-002). The manifest is the only record of repo and project maturity
 levels. `schema` stays `factory-project/1.0`: v1.1 to v1.12 only add optional keys.
 
@@ -1387,6 +1396,37 @@ agent's environment (SR-2).
 - Compatibility: adding an allowed key is minor; anything that could loosen isolation is refused, never added.
 
 **Location:** `engine/config/model-profiles/<model-family>.json` in the master repo (change-controlled), with an optional prompt overlay at `agents/<role>/models/<model-family>.md`. Closed schema `factory.model-profile/1`: `sampling` (`temperature`, `top_p`), `max_tokens`, `fold_system_messages`, `tool_call_quirks` (a fixed list of named fixes; empty until the owner approves one), and `tighten` (`remove_tools`, `add_read_denies`, `add_write_denies`, `remove_commands`, `add_ask`). Unknown keys are refused. The engine refuses a profile or overlay that would loosen any rule, and an overlay can't replace the base definition's security sections (F-017 FR-10, SR-11); the role then runs on its base definition and a Security item names the rule.
+
+---
+
+## Model ladder — v1.0
+
+- Status: Approved (F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card)
+- Owner decision: F-002 FR-1, A-15, A-16
+- Used by: engine (reads), owner (approves changes)
+- Compatibility: as for inbox items.
+
+**Location:** `engine/config/ladder.json` in the master repo
+(change-controlled), read from the commit the project's `factory.version`
+names, like `models.yaml`. Closed schema; unknown keys are refused.
+
+```json
+{
+  "schema": "factory.model-ladder/1",
+  "rungs": [
+    { "rung": "claude-haiku-5-5@low", "model": "claude-haiku-5-5", "effort": "low" }
+  ],
+  "floors": { "security-reviewer": "claude-sonnet-5-5@medium", "validation-judge": "claude-sonnet-5-5@medium" },
+  "prices": [{ "model": "<model>", "input_per_mtok": 0, "output_per_mtok": 0, "as_of": "2026-11-03" }]
+}
+```
+
+`rung` must equal `<model>@<effort>`; `effort` is one of `low`, `medium`,
+`high`, `xhigh`, `max`. The list order is the seed order (A-1: model price,
+then effort) until measurements reorder it per project. A role's floor
+(A-3) refuses every rung before it in the seed order. `prices` is only for
+models with no other price source (A-13) and may be empty. Endpoint rungs
+are never listed here (F-013 FR-1).
 
 ---
 

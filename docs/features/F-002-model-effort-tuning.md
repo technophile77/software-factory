@@ -1,9 +1,9 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Approved v13 (calibration on promptfoo, ADR 0023; owner, 2026-11-13, decision cards). Implementation waits for the engine
+- **Status:** Approved v14 (aligned with F-013 endpoints and F-017 isolation; built in increments, § 13; owner, 2026-12-01 03:01Z, decision card)
 - **Requested by / date:** Alex, 2026-11-10
-- **Spec version:** 13
+- **Spec version:** 14
 
 ## 1. Objective and business purpose
 Run each agent on the cheapest model and lowest effort level that still does
@@ -44,8 +44,8 @@ agent up to a stronger model or higher effort is always the owner's call.
 ## 3. Functional requirements
 | Id | Requirement |
 |---|---|
-| FR-1 | Factory config defines a model/effort ladder: a list of rungs, each a model and an effort level. Their order is not configured; it comes from measured cost per task (FR-18, A-1). Config also holds per-token prices only for models that have no other price source (FR-3, A-13). |
-| FR-2 | The project manifest can set a rung per agent role (`settings.agents.<role>`). A role with no setting uses the master default. |
+| FR-1 | Factory config defines a model/effort ladder: a list of rungs, each a model and an effort level, named `<model>@<effort>` (A-15; effort one of the Agent SDK's `low`, `medium`, `high`, `xhigh`, `max`). A rung written as a bare model id runs at that model's own default effort. Their order is not configured; it comes from measured cost per task (FR-18, A-1). Config also holds per-token prices only for models that have no other price source (FR-3, A-13). |
+| FR-2 | The project manifest can set a rung per agent role (`settings.agents.<role>.rung`, a rung name, A-15). A role with no setting uses the master default from `engine/config/models.yaml`, unchanged from today. |
 | FR-3 | The engine runs each agent with its role's resolved model and effort, and records both in the agent report with token use, cost, and duration. Cost comes from the Agent SDK's own figure for a Claude run (`total_cost_usd`, which the engine already records), from LiteLLM's price table for a run on an F-013 endpoint, and from FR-1's configured prices only where neither has one (A-13). |
 | FR-4 | The master factory ships a calibration suite per role: graded tasks at three complexity tiers (simple, moderate, complex), each with a pass/fail check. These are used for initial calibration and while a project has too few transcripts (A-10). |
 | FR-5 | Transcript tasks: a selected transcript records the agent's initial context (system prompt, inputs, repo commit) and its accepted output. Replaying it starts the model under test in a fresh worktree at that commit with the same initial context, and compares the new output with the accepted one (A-9). |
@@ -68,6 +68,7 @@ agent up to a stronger model or higher effort is always the owner's call.
 | FR-23 | Every model call promptfoo makes goes through one custom provider, the engine adapter, which hands the trial to the engine's session runner, so the trial runs under the role's policy and in its container (SR-1, SR-2). promptfoo's built-in model providers are not used and promptfoo holds no API key or credential. Because the engine makes every call, calibration works on a subscription plan and on F-013 endpoints the same way as real runs. |
 | FR-24 | The adapter keeps a running total of a batch's cost. When the next trial would pass the SR-9 cap, it stops the evaluation through promptfoo's `abortSignal` and the engine keeps the results so far. |
 | FR-25 | promptfoo's own result files and database live in an engine-owned folder outside Git (`PROMPTFOO_CONFIG_DIR`), with promptfoo's response cache off, so every trial really runs. The Calibration result v1.0 file remains the record; promptfoo's files are working data. The owner can open them in promptfoo's web viewer on demand; the engine starts it bound to 127.0.0.1 only, reading only that folder (OQ-3). |
+| FR-26 | A role's ladder in a project is the master ladder plus the endpoint rungs (`<endpoint>/<model>`, F-013 FR-1) of the endpoints the project lists in `settings.endpoints`, each only while it has a passing F-017 record on this PC, and only for a role F-013 allows (SR-9: read-only roles; gate roles take an endpoint only as an advisory pass, FR-10). An unavailable endpoint rung is skipped by calibration with its reason (§ 6). An endpoint rung chosen for a role is written as F-013's `model` with a Claude `fallback`; F-013's keys are unchanged. |
 | FR-21 | Once the evaluator meets the reliability bar (A-12), the orchestrator may run a role on the evaluator's predicted rung for that task when it is cheaper than the role's approved rung, never above it. A task that fails on the cheaper rung is retried on the approved rung, and the miss counts against the evaluator. |
 
 ### Failure attribution
@@ -183,6 +184,9 @@ agent up to a stronger model or higher effort is always the owner's call.
 | A-10 | **When transcripts replace master tasks (Product).** per role, once at least 5 transcripts are selected, and at least one of them is a run where that role's first attempt failed, so the set tests the hard cases too. Until then, master tasks at the derived tier fill the gap. | Owner, 2026-11-10 (PR #8 review) | Approved |
 | A-11 | **Project evaluator agent (Product + Architecture).** A seventh agent role, `project-evaluator`. (a) It reviews the completed project spec and proposes the complexity preset (FR-19). (b) It also rates the complexity of each feature before stage 5 and predicts the rung each role will need (FR-20). Its predictions are scored against the rungs the run review shows were actually needed. (c) Once it proves reliable (A-12), the orchestrator may use its advice per task, but only to run a role on a cheaper rung than the approved one; going above the approved rung still needs the owner. It is advisory throughout and runs on its own rung, calibrated on specs and features of known complexity. Adding a role amends spec § 2 (six agents) and needs `agents/project-evaluator/AGENT.md` and a role policy entry, each through a hygiene item. | Owner, 2026-11-10 (PR #8 review; decision card) | Approved |
 | A-12 | **When the evaluator counts as reliable (Product).** Its predicted rung matches the rung actually needed, or errs one rung high, in at least 90% of the last 30 features, and it never predicts lower than needed for the security reviewer or validation judge. Below that bar its advice is recorded but not used; it is re-checked in every run review. | Owner, 2026-11-10 (decision card: stricter bar) | Approved |
+| A-14 | **Build increments (Product).** F-002 is built in five increments, each its own PR (§ 13). | Owner, 2026-12-01 (decision card) | Approved |
+| A-15 | **Rung names (Interfaces).** A rung is named `<model>@<effort>`; endpoint rungs keep F-013's `<endpoint>/<model>` and join a project's ladder per FR-26. Names replace v13's numbers because numbers shift whenever a model is added, and the master repo may not hold endpoint names (F-013 FR-1). | Owner, 2026-12-01 03:01Z (decision card, v14 sign-off) | Approved |
+| A-16 | **Master ladder (Product).** Haiku 5.5, Sonnet 5.5 and Opus 5.5 at `low`, `medium` and `high`; Opus 5.5 at `max`; Fable 5.2 at `high` (11 rungs). Each role's master default stays today's `engine/config/models.yaml` model at its own default effort until calibration proposes otherwise. | Owner, 2026-12-01 (decision card) | Approved |
 | A-13 | **Where cost figures come from (Product).** A Claude run's cost is the Agent SDK's own `total_cost_usd`; a run on an F-013 endpoint uses LiteLLM's price table; FR-1's hand-kept prices only where neither has one. This applies to every agent run (FR-3), not only to calibration trials, so a role's real runs and its calibration trials are measured the same way for the ladder order (FR-18). On a subscription plan A-1's plan-usage measure still applies. ADR 0023 set this for trials; extending it to every run is new in v13. | ADR 0023 (trials); owner approved for every run, 2026-11-13 (decision card) | Approved |
 
 ### Master calibration tasks per role (shape, not content)
@@ -227,6 +231,13 @@ All changes are additive (A-8):
 - **Project manifest, next minor version** (v1.2 if the role-policy change in PR #9 takes v1.1 first): optional `complexity` (preset);
   optional `settings.agents.<role>: { rung: <n> }`. Validation: rung exists in
   the pinned factory's ladder and is not below the role's floor.
+  **v14:** `rung` is a rung name (`claude-sonnet-5-5@medium`), not a number
+  (A-15), in the next manifest minor version; the number form was never read
+  by the engine. Run review, Tuning metrics and Calibration result carry rung
+  names too, as their next minor versions (nothing writes them yet).
+- **Model ladder (new, master, change-controlled):** `engine/config/ladder.json`,
+  `schema: factory.model-ladder/1`, a list of `{ rung, model, effort }` with
+  per-token prices only for models without another price source (FR-1, A-13).
 - **Agent report v1.0 → v1.1:** optional envelope fields `model`, `effort`,
   `usage: { input_tokens, output_tokens, cost_usd, duration_s }`, and
   `transcript_ref` so a run can be selected for calibration.
@@ -247,7 +258,7 @@ All changes are additive (A-8):
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [x] Assumptions explicit and approved (A-1 to A-13; A-7 v13 change and A-13 approved 2026-11-13)
+- [x] Assumptions explicit and approved (A-1 to A-16; A-14 to A-16 approved 2026-12-01)
 - [x] Blocking decisions resolved (v13: OQ-1 to OQ-3 decided; Security and Testability Review re-review done)
 
 ## 12. Change log
@@ -265,4 +276,14 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
+| 14 | 2026-12-01 | Aligned with F-013 and F-017: rung names (A-15), endpoint rungs per project after F-017 (FR-26), master ladder (A-16), build increments (A-14, § 13) | Owner, 2026-12-01 (decision cards: A-14, A-16; v14 sign-off with A-15 and H-0315 at 03:01Z) |
 | 13 | 2026-11-13 | Calibration and replays run on promptfoo (ADR 0023): A-7 revised; FR-1, FR-3 cost sources (A-13 new); FR-22 to FR-25, AC-21 to AC-24; constraints, edge cases, dependencies; Security and Testability Review re-review adds SR-11 to SR-13; OQ-1 to OQ-3 decided (child process, review accepted, local viewer) | Owner, 2026-11-13 (decision cards) |
+
+## 13. Build increments (A-14)
+| # | Scope | Covers |
+|---|---|---|
+| 1 | Per-project model and effort per role: master ladder file, `settings.agents.<role>.rung`, the engine runs each role on its resolved rung and records model, effort, rung, tokens, cost and duration in the agent report | FR-1, FR-2, FR-3, FR-26 (manifest validation); AC-1, AC-2, AC-23 |
+| 2 | Run reviews, failure attribution, metrics, step-up suggestions | FR-10 to FR-12, FR-14 to FR-18; AC-8 to AC-10, AC-13 to AC-16 |
+| 3 | Calibration on promptfoo with master tasks | FR-4, FR-7 to FR-9, FR-22 to FR-25; AC-3 to AC-5, AC-21, AC-22, AC-24 |
+| 4 | Transcript tasks and step-down checks | FR-5, FR-6, FR-13; AC-6, AC-7, AC-11, AC-12, AC-17 |
+| 5 | Project evaluator advice | FR-19 to FR-21; AC-18 to AC-20 |
