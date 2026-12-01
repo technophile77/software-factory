@@ -6,6 +6,7 @@ import type { MatchRate } from "../st-review/advisory";
 import type { InterviewState } from "../interview/model";
 import type { Change } from "./state-repo";
 import { EngineRecord, RunRecord } from "./record";
+import { rungFacts } from "../config/ladder";
 import { storedReport } from "../schemas/agent-report";
 import { jsonFileContent } from "../schemas/json-file";
 
@@ -22,7 +23,8 @@ export interface RunUsage {
 export interface RunFacts {
   model?: string;
   effort?: string;
-  rung?: number;
+  /** Agent report v1.11: the rung's name; `agentReport` fills it from `model`. */
+  rung?: string;
   usage?: RunUsage;
   transcript_ref?: string;
   /** Agent report v1.4 (F-013 FR-7): the role was meant for an endpoint but ran on Claude. */
@@ -189,6 +191,8 @@ export function agentReport(o: {
     artifacts: o.artifacts ?? [],
     body: o.body,
     ...o.facts,
+    // F-002 FR-3: `model` arrives as the rung name the session ran on; the report keeps model, effort and rung apart.
+    ...(o.facts.model ? rungFacts(o.facts.model) : {}),
   };
   const file = `runs/${o.feature}/${o.stage}/${o.role}-${o.n}.json`;
   // F-020 FR-3: a report that fails its schema is never committed.

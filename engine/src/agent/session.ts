@@ -6,6 +6,7 @@ import type { Logger } from "../log";
 import { OutsideWorktree, allowedBy, readableBy, worktreeRelative } from "../policy/glob";
 import { askMatch, projectAsk } from "../policy/ask";
 import { type Held, classifyHeld } from "../delegation/held";
+import { splitRung } from "../config/ladder";
 import type { RolePolicy } from "../policy/role-policy";
 import { type EntryKind, toolLine } from "./live-transcript";
 import type { AgentSdk, CanUseTool, FactoryTool, PreToolUseHook, SdkMessage, SessionOptions, SpawnOptions, SpawnedProcess, UserTurn } from "./sdk";
@@ -578,7 +579,8 @@ export function sessionOptions(s: SessionInput, abort: AbortController): Session
     plugins: builtins.includes("Skill") ? [{ type: "local", path: s.skillsPluginDir! }] : [],
     maxTurns: s.caps.maxTurns,
     ...(s.caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: s.caps.maxBudgetUsd } : {}),
-    ...(s.model ? { model: s.model } : {}),
+    // F-002 A-15: `model` is a rung name; the SDK takes its model and effort apart.
+    ...(s.model ? splitRung(s.model) : {}),
     ...(s.resume ? { resume: s.resume } : {}),
     ...(s.outputSchema ? { outputFormat: { type: "json_schema" as const, schema: s.outputSchema } } : {}),
     // The SDK's environment for the CLI: the container sets its own, so nothing of the engine's goes in.

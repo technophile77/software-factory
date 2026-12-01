@@ -2,6 +2,7 @@ import YAML from "yaml";
 import { MANIFEST_FILE, MATURITY_LEVELS, RAPID_PROTOTYPE } from "../constants";
 import { Git } from "../git";
 import { RoleAssignmentError, parseRoleAssignments } from "./endpoint-roles";
+import { LadderError, manifestRungs } from "./ladder";
 import { ENDPOINT_NAME_RE } from "./models";
 import { ConfigError } from "./paths-file";
 import { McpConfigError, McpServer, parseMcpServers } from "./mcp-servers";
@@ -182,6 +183,12 @@ export function validateManifest(doc: unknown, commit: string): Manifest {
     parseRoleAssignments(isObj(doc.settings) ? doc.settings.agents : undefined);
   } catch (e) {
     if (e instanceof RoleAssignmentError) bad(e.message);
+    throw e;
+  }
+  try {
+    manifestRungs(isObj(doc.settings) ? doc.settings.agents : undefined);
+  } catch (e) {
+    if (e instanceof LadderError) bad(e.message);
     throw e;
   }
   let mcpServers: McpServer[] = [];

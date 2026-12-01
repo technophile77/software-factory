@@ -75,6 +75,7 @@ import { TreeSnapshot, readFileAt, resolveFactoryVersion } from "./config/factor
 import { type EndpointLookup } from "./config/endpoint-address";
 import { RoleAssignmentError, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
 import { type Endpoint, EndpointsError, readEndpointsFile } from "./config/endpoints";
+import { LADDER_FILE, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
 import { Models, MODELS_FILE, readDefaultModels } from "./config/models";
 import { LIMITS_FILE, Limits, LimitsError, agentLimits, stReviewLimits, containerLimits, manifestLimits, maxPageBytes, mergeLimits, readDefaultLimits, readinessLimits, roleContainerLimits, worktreeLimits, buildLimits } from "./config/limits";
 import { Manifest, interviewSignIn, type InterviewSignIn, manifestName, readManifest } from "./config/manifest";
@@ -689,9 +690,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const masterCommit = await resolveFactoryVersion(git, o.masterRepo, m.factoryVersion);
       // One listing and one read serve the limits, the models and the agent sources: this runs on every start, and each git process counts.
       const masterTree = await TreeSnapshot.read(git, o.masterRepo, masterCommit, MASTER_SOURCE_PATHS);
-      await masterTree.prefetch([LIMITS_FILE, MODELS_FILE], 64 * 1024);
+      await masterTree.prefetch([LIMITS_FILE, MODELS_FILE, LADDER_FILE], 64 * 1024);
       const merged = mergeLimits(await readDefaultLimits(git, o.masterRepo, masterCommit, masterTree), manifestLimits(m.raw));
-      const models = await readDefaultModels(masterTree);
+      // F-002 FR-2: each role's rung from the manifest, else the master default; the map holds rung names from here on.
+      const models = resolveRoleRungs(await readDefaultModels(masterTree), await readLadder(masterTree), m.raw);
       if (!merged.above.length) {
         p.sources = await resolveAgentSources({ git, masterRepo: o.masterRepo, masterCommit, configRepo: p.real!, configCommit: m.commit, manifest: m.raw, masterTree });
         p.limits = merged.limits;
@@ -1365,7 +1367,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     } else {
       model = (p.models as Record<string, string | undefined>)[req.role];
       if (!model) throw new EvaluationNotNeeded(`No Claude model is set for the ${req.role} role.`);
-      identity = { name: model };
+      // F-002 A-15: the record follows the model, not the effort its rung runs at.
+      identity = { name: splitRung(model).model };
     }
     let policy;
     try {
