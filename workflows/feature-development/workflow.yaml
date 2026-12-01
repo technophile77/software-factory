@@ -46,5 +46,5 @@ stages:
 # stopped at an inbox. Files hygiene items only (F-002).
 after_run:
   - id: run_review
-    owner: orchestrator
-    produces: .factory/runs/<feature>/review.json   # Run review v1.0
+    owner: orchestrator   # engine code, no model session (F-002 A-17)
+    produces: .factory/runs/<feature>/review.json   # Run review v1.1

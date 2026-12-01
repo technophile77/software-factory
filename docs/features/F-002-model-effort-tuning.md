@@ -1,9 +1,9 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Approved v14 (aligned with F-013 endpoints and F-017 isolation; built in increments, § 13; owner, 2026-12-01 03:01Z, decision card)
+- **Status:** Approved v15 (increment 2 decisions A-17 to A-19; owner, 2026-12-01 03:12Z, decision card)
 - **Requested by / date:** Alex, 2026-11-10
-- **Spec version:** 14
+- **Spec version:** 15
 
 ## 1. Objective and business purpose
 Run each agent on the cheapest model and lowest effort level that still does
@@ -53,14 +53,14 @@ agent up to a stronger model or higher effort is always the owner's call.
 | FR-7 | Calibration runs each role from the cheapest rung upward, stopping at the first rung that meets the pass bar (A-2), and never below the role's floor (A-3). |
 | FR-8 | Calibration shows its estimated cost before it starts and reports actual cost when done. |
 | FR-9 | Calibration results are filed as one hygiene item proposing the per-role settings, with the score and cost for every rung tried. |
-| FR-10 | After every feature run the orchestrator writes a run review (`.factory/runs/<feature>/review.json`) with per-role results, attributed failures, and the project's derived complexity. |
-| FR-11 | Failures are attributed to a role by the orchestrator's existing root-cause classes (attribution table below). Environment, infrastructure, and dependency failures are attributed to no role. |
+| FR-10 | After every feature run the orchestrator writes a run review (`.factory/runs/<feature>/review.json`) with per-role results, attributed failures, and the project's derived complexity. **v15:** engine code writes it from recorded facts (agent reports and the build's own events), with no model call (A-17). |
+| FR-11 | Failures are attributed to a role by the orchestrator's existing root-cause classes (attribution table below). Environment, infrastructure, and dependency failures are attributed to no role. **v15:** only the rows the engine records today are attributed; the review lists the others as not tracked yet (A-18, table below). |
 | FR-12 | When a role meets the step-up trigger (A-5), the run review files a hygiene item proposing exactly one rung up, with the run ids and failures as evidence. |
 | FR-13 | When a role meets the step-down trigger (A-5), the engine first replays the project's selected transcripts for that role at the next cheaper rung, against the A-2 pass bar; only if they pass is a move down proposed, with the replay results attached. Master tasks are never used for this test; a role with no selected transcripts gets no move-down proposal, and the review says so. All move-downs from one review go in one grouped hygiene item, low priority. |
 | FR-14 | No suggestion is filed while an earlier one for the same role is still open. |
-| FR-15 | Every applied change to a role's rung is a commit with the hygiene item id, so it can be traced and rolled back. |
+| FR-15 | Every applied change to a role's rung is a commit with the hygiene item id, so it can be traced and rolled back. **v15:** when the owner approves the item, the engine commits the one-line `settings.agents.<role>.rung` change to the project config repo's `main`, with a message that starts with the item id, and reloads the manifest (A-19). |
 | FR-16 | Derived complexity: the tier whose master calibration tasks best match the rungs the roles currently need (median role rung mapped to a tier), recorded in each run review and in history. It does not edit the manifest preset. |
-| FR-17 | Run reviews and per-role history (last 20 runs) are readable by the owner as plain files on `factory/state`. |
+| FR-17 | Run reviews and per-role history (last 20 runs) are readable by the owner as plain files on `factory/state`. **v15:** history is `.factory/tuning/history.json` (Role history v1.0). |
 | FR-18 | Effort metrics are built from measurement: every calibration trial, replay, and real agent run adds its tokens, cost, duration, pass/fail and member repo to a per-project record for its role and rung (`.factory/tuning/metrics.json` on the project config repo's `factory/state`). The ladder order for a role is recomputed from these as median cost per passing task. A rung with no measurements is marked unmeasured, and the review shows how many samples each figure rests on. |
 | FR-19 | Project evaluator: when the project's software spec is complete, and again when the owner asks, an evaluator agent reads it and files a Product decision proposing the complexity preset, with per-role reasons (for example: many interfaces raise the test engineer's tier; untrusted input raises the security reviewer's). It never sets rungs; calibration does. |
 | FR-20 | Per-task complexity: before stage 5 of each feature, the project evaluator rates the feature's complexity and predicts the rung each role will need. The prediction and the rung actually needed are recorded in the run review, giving the evaluator's running accuracy. |
@@ -72,15 +72,18 @@ agent up to a stronger model or higher effort is always the owner's call.
 | FR-21 | Once the evaluator meets the reliability bar (A-12), the orchestrator may run a role on the evaluator's predicted rung for that task when it is cheaper than the role's approved rung, never above it. A task that fails on the cheaper rung is retried on the approved rung, and the miss counts against the evaluator. |
 
 ### Failure attribution
-| Root cause (testing-strategy.md) or event | Attributed to |
-|---|---|
-| Product code | software-developer |
-| Test code | test-engineer |
-| Spec found wrong or incomplete; readiness gate sent back | requirements-analyst |
-| A security finding at Code Review, in CI, or after merge that Security and Testability Review should have required | security-reviewer |
-| Judge verdict overturned by the owner, or a defect found after a PASS that the checklist covers | validation-judge |
-| Misclassified root cause, or an incomplete run accepted | orchestrator |
-| Environment, infrastructure, dependency, flaky | none |
+| Root cause (testing-strategy.md) or event | Attributed to | Tracked from (v15, A-18) |
+|---|---|---|
+| Product code | software-developer | Stage 6 classification `product_code` |
+| Test code | test-engineer | Stage 6 classification `test_code` |
+| Spec found wrong or incomplete; readiness gate sent back | requirements-analyst | Readiness gate send-back (F-016) |
+| A security finding at Code Review, in CI, or after merge that Security and Testability Review should have required | security-reviewer | Not tracked yet |
+| Judge verdict overturned by the owner, or a defect found after a PASS that the checklist covers | validation-judge | Not tracked yet |
+| Misclassified root cause, or an incomplete run accepted | orchestrator | Not tracked yet |
+| Environment, infrastructure, dependency, flaky | none | Stage 6 `environment`, `dependency`; `unclear` is also attributed to no role |
+
+A run with a Testing escalation counts toward A-5's escalation trigger for
+each role attributed a failure in that run.
 
 ## 4. Acceptance criteria
 | Id | Given / When / Then | Covers |
@@ -187,6 +190,9 @@ agent up to a stronger model or higher effort is always the owner's call.
 | A-14 | **Build increments (Product).** F-002 is built in five increments, each its own PR (§ 13). | Owner, 2026-12-01 (decision card) | Approved |
 | A-15 | **Rung names (Interfaces).** A rung is named `<model>@<effort>`; endpoint rungs keep F-013's `<endpoint>/<model>` and join a project's ladder per FR-26. Names replace v13's numbers because numbers shift whenever a model is added, and the master repo may not hold endpoint names (F-013 FR-1). | Owner, 2026-12-01 03:01Z (decision card, v14 sign-off) | Approved |
 | A-16 | **Master ladder (Product).** Haiku 5.5, Sonnet 5.5 and Opus 5.5 at `low`, `medium` and `high`; Opus 5.5 at `max`; Fable 5.2 at `high` (11 rungs). Each role's master default stays today's `engine/config/models.yaml` model at its own default effort until calibration proposes otherwise. | Owner, 2026-12-01 (decision card) | Approved |
+| A-17 | **Who writes the run review (Architecture).** Engine code, from recorded facts, never a model session; `agents/orchestrator/AGENT.md` and `workflows/feature-development/workflow.yaml` say so (H-0317). | Owner, 2026-12-01 (decision card) | Approved |
+| A-18 | **What is attributed in increment 2 (Product).** Only the causes the engine already records (table above); the other rows are listed in each review as not tracked yet until a later change tracks them. | Owner, 2026-12-01 (decision card) | Approved |
+| A-19 | **Applying an approved rung change (Product).** The engine commits it to the project config repo's `main` itself (FR-15), so the owner edits nothing by hand. | Owner, 2026-12-01 (decision card) | Approved |
 | A-13 | **Where cost figures come from (Product).** A Claude run's cost is the Agent SDK's own `total_cost_usd`; a run on an F-013 endpoint uses LiteLLM's price table; FR-1's hand-kept prices only where neither has one. This applies to every agent run (FR-3), not only to calibration trials, so a role's real runs and its calibration trials are measured the same way for the ladder order (FR-18). On a subscription plan A-1's plan-usage measure still applies. ADR 0023 set this for trials; extending it to every run is new in v13. | ADR 0023 (trials); owner approved for every run, 2026-11-13 (decision card) | Approved |
 
 ### Master calibration tasks per role (shape, not content)
@@ -241,6 +247,15 @@ All changes are additive (A-8):
 - **Agent report v1.0 → v1.1:** optional envelope fields `model`, `effort`,
   `usage: { input_tokens, output_tokens, cost_usd, duration_s }`, and
   `transcript_ref` so a run can be selected for calibration.
+- **v15, increment 2 (H-0318):** Run review v1.1: `rung` is a rung name;
+  `evaluator`, `transcripts_proposed` and `derived_complexity` become
+  optional until increments 3 to 5 fill them; new `not_tracked` (the
+  attribution rows not tracked yet) and per-role `step_down` (why no move
+  down was proposed). Role history v1.0 (new):
+  `.factory/tuning/history.json`, per role the last 20 runs
+  (`feature`, `at`, `rung`, `attributed`, `testing_escalation`,
+  `first_try_pass`), written only by the engine. Tuning metrics v1.2: rung
+  keys and `ladder_order` hold rung names.
 - **Run review v1.0 (new):** `.factory/runs/<feature>/review.json` with
   `feature`, `outcome`, `derived_complexity`, `transcripts_proposed`, and per
   role: `rung`, `runs`, `first_try_pass`, `fix_cycles`, `reruns`,
@@ -258,7 +273,7 @@ All changes are additive (A-8):
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [x] Assumptions explicit and approved (A-1 to A-16; A-14 to A-16 approved 2026-12-01)
+- [x] Assumptions explicit and approved (A-1 to A-19; A-14 to A-19 approved 2026-12-01)
 - [x] Blocking decisions resolved (v13: OQ-1 to OQ-3 decided; Security and Testability Review re-review done)
 
 ## 12. Change log
@@ -276,6 +291,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
+| 15 | 2026-12-01 | Increment 2 decisions: engine writes the run review (A-17), recorded causes only (A-18), engine commits approved rung changes (A-19); Run review v1.1, Role history v1.0, Tuning metrics v1.2 (H-0318); derived complexity moves to increment 3 | Owner, 2026-12-01 (A-17 to A-19 by decision cards at 03:10Z; v15, H-0317, H-0318 signed off 03:12Z) |
 | 14 | 2026-12-01 | Aligned with F-013 and F-017: rung names (A-15), endpoint rungs per project after F-017 (FR-26), master ladder (A-16), build increments (A-14, § 13) | Owner, 2026-12-01 (decision cards: A-14, A-16; v14 sign-off with A-15 and H-0315 at 03:01Z) |
 | 13 | 2026-11-13 | Calibration and replays run on promptfoo (ADR 0023): A-7 revised; FR-1, FR-3 cost sources (A-13 new); FR-22 to FR-25, AC-21 to AC-24; constraints, edge cases, dependencies; Security and Testability Review re-review adds SR-11 to SR-13; OQ-1 to OQ-3 decided (child process, review accepted, local viewer) | Owner, 2026-11-13 (decision cards) |
 
@@ -283,7 +299,7 @@ All changes are additive (A-8):
 | # | Scope | Covers |
 |---|---|---|
 | 1 | Per-project model and effort per role: master ladder file, `settings.agents.<role>.rung`, the engine runs each role on its resolved rung and records model, effort, rung, tokens, cost and duration in the agent report | FR-1, FR-2, FR-3, FR-26 (manifest validation); AC-1, AC-2, AC-23 |
-| 2 | Run reviews, failure attribution, metrics, step-up suggestions | FR-10 to FR-12, FR-14 to FR-18; AC-8 to AC-10, AC-13 to AC-16 |
-| 3 | Calibration on promptfoo with master tasks | FR-4, FR-7 to FR-9, FR-22 to FR-25; AC-3 to AC-5, AC-21, AC-22, AC-24 |
+| 2 | Run reviews, failure attribution, history, metrics, step-up suggestions and applying them; a step-down trigger records that transcripts are needed | FR-10 to FR-12, FR-14, FR-15, FR-17, FR-18; AC-8 to AC-10, AC-13 to AC-15, AC-17 |
+| 3 | Calibration on promptfoo with master tasks; derived complexity (needs the tiers) | FR-4, FR-7 to FR-9, FR-16, FR-22 to FR-25; AC-3 to AC-5, AC-16, AC-21, AC-22, AC-24 |
 | 4 | Transcript tasks and step-down checks | FR-5, FR-6, FR-13; AC-6, AC-7, AC-11, AC-12, AC-17 |
 | 5 | Project evaluator advice | FR-19 to FR-21; AC-18 to AC-20 |

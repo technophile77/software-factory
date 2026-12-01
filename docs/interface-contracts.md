@@ -1430,11 +1430,11 @@ are never listed here (F-013 FR-1).
 
 ---
 
-## Run review — v1.0
+## Run review — v1.1
 
-- Status: Approved
-- Owner decision: F-002 A-8
-- Used by: orchestrator (writes), engine (reads triggers), owner
+- Status: Approved (v1.0); v1.1 approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card)
+- Owner decision: F-002 A-8; v1.1 F-002 A-15, A-17, A-18
+- Used by: engine (writes, from v1.1 alone; reads triggers), owner
 - Compatibility: as for inbox items.
 
 **Location:** `.factory/runs/<feature>/review.json`, written once a feature's
@@ -1464,11 +1464,50 @@ run ends. Only the engine and orchestrator write it (F-002 SR-8).
 
 `outcome` is `pr_opened` or `stopped` (the run ended at an inbox item).
 
+**v1.1 (F-002 v15).** `schema` is `run-review/1.1`. Only the engine writes
+it, from recorded facts (A-17). `rung` (per role, and in
+`evaluator.predicted`) is a rung name, such as `claude-sonnet-5-5@medium`.
+`evaluator`, `transcripts_proposed` and `derived_complexity` are optional
+until the increments that fill them. New `not_tracked`: the attribution
+rows the engine doesn't track yet (A-18), for example
+`["security-reviewer", "validation-judge", "orchestrator"]`. New optional
+per-role `testing_escalation` (boolean) and `step_down` (`{ met: true,
+proposed: false, reason }` when the step-down trigger was met but no move
+was proposed, such as "no selected transcripts").
+
 ---
 
-## Tuning metrics — v1.1
+## Role history — v1.0
 
-- Status: Approved (v1.0); v1.1 draft, awaiting owner approval (H-0015)
+- Status: Approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card)
+- Owner decision: F-002 FR-17, A-5, A-17
+- Used by: engine (writes; reads A-5 triggers), owner (reads)
+- Compatibility: as for inbox items.
+
+**Location:** `.factory/tuning/history.json` on the project config repo's
+`factory/state` branch. Only the engine writes it (SR-8).
+
+```json
+{
+  "schema": "role-history/1.0",
+  "roles": {
+    "software-developer": [
+      { "feature": "F-012", "at": "2026-12-01T00:00:00Z", "rung": "claude-opus-5-5", "attributed": 1, "testing_escalation": false, "first_try_pass": false }
+    ]
+  },
+  "suggestions": [{ "role": "software-developer", "item": "H-0042", "direction": "up", "from": "claude-opus-5-5", "to": "claude-opus-5-5@max", "state": "open", "runs_at_filing": 7 }]
+}
+```
+
+Each role keeps its last 20 runs, oldest first, in completion order.
+`suggestions` records items the engine filed, so a trigger isn't refiled
+while one is open (FR-14) or within 5 runs of a rejected one (§ 6).
+
+---
+
+## Tuning metrics — v1.2
+
+- Status: Approved (v1.0); v1.1 draft, awaiting owner approval (H-0015); v1.2 approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card)
 - Owner decision: F-002 A-1, A-8; v1.1 adds the cost unit (owner, 2026-11-10, decision card)
 - Used by: engine (writes; orders the ladder), orchestrator and owner (read)
 - Compatibility: as for inbox items.
@@ -1506,6 +1545,10 @@ From v1.1, `cost_unit` follows the project's budget mode (ADR 0012):
 `usd` in `tokens` mode, `plan_usage` (share of the plan's usage window) in
 `subscription` mode. `cost_usd` fields then hold that unit; the ladder
 order always uses it. Token counts are kept either way.
+
+From v1.2 (F-002 A-15), `schema` is `tuning-metrics/1.2` and the keys of
+`rungs` and the entries of `ladder_order` are rung names
+(`claude-sonnet-5-5@medium`, `lan/qwen3.8-27b`), not numbers.
 
 ---
 
