@@ -304,6 +304,18 @@ function pytestHits(t: string, cases: TestCase[]): TestCase[] {
 }
 
 /** Every case from one test file, so a CI-only entry can name a whole Linux-only file (FR-29). */
+/**
+ * A mapped test file stands for every test in it (mesbot T-0008: whole files
+ * read as missing although they ran). It passes when any of its tests ran and
+ * none failed, since its CI-only skips are pending on CI, not missing.
+ */
+function fileStatus(file: string, cases: TestCase[]): TestCase["status"] | null {
+  const hits = fileHits(file, cases);
+  if (!hits.length) return null;
+  const rank: Array<TestCase["status"]> = ["error", "failed", "passed", "skipped"];
+  return rank.find((r) => hits.some((c) => c.status === r)) ?? hits[0]!.status;
+}
+
 function fileHits(file: string, cases: TestCase[]): TestCase[] {
   if (!/\.py$/.test(file)) return [];
   const module = file.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.py$/, "").split("/").join(".");
@@ -333,7 +345,7 @@ export function runReport(commit: string, cases: TestCase[], criteriaMap: Record
   const missing: string[] = [];
   for (const [ac, tests] of Object.entries(criteriaMap)) {
     criteria[ac] = tests.map((t) => {
-      const status = find(t)?.status ?? pytestStatus(t, cases);
+      const status = find(t)?.status ?? pytestStatus(t, cases) ?? fileStatus(t, cases);
       if (!status) missing.push(t);
       return { test: t, status: status ?? "missing" };
     });

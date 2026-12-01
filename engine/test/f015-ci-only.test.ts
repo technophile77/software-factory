@@ -82,3 +82,21 @@ describe("F-015 FR-29: tests only CI can run", () => {
     expect(checksVerdict(req as never, run("success") as never, SHA).state).toBe("green");
   });
 });
+
+describe("F-015 FR-24: a criteria map may name a whole test file (mesbot T-0008)", () => {
+  it("a mapped file whose tests ran is not missing, and takes the worst status of what ran", () => {
+    const run = parseJunit(`<testsuite>
+  <testcase classname="tests.test_docs" name="test_a"/>
+  <testcase classname="tests.test_docs" name="test_b"/>
+  <testcase classname="tests.test_contract_mysql" name="test_c"><skipped message="needs MySQL"/></testcase>
+  <testcase classname="tests.test_mixed" name="test_d"/>
+  <testcase classname="tests.test_mixed" name="test_e"><failure message="boom"/></testcase>
+</testsuite>`);
+    const r = runReport(SHA, run, { "AC-21": ["tests/test_docs.py"], "AC-03": ["tests/test_contract_mysql.py"], "AC-9": ["tests/test_mixed.py"], "AC-X": ["tests/test_gone.py"] }, null, "", [{ test: "tests/test_contract_mysql.py", reason: "needs MySQL" }], false);
+    expect(r.criteria["AC-21"]).toEqual([{ test: "tests/test_docs.py", status: "passed" }]);
+    expect(r.criteria["AC-03"]).toEqual([{ test: "tests/test_contract_mysql.py", status: "skipped" }]);
+    expect(r.criteria["AC-9"]).toEqual([{ test: "tests/test_mixed.py", status: "failed" }]);
+    expect(r.criteria["AC-X"]).toEqual([{ test: "tests/test_gone.py", status: "missing" }]);
+    expect(r.incomplete).toBe("1 mapped test is missing from the results");
+  });
+});
