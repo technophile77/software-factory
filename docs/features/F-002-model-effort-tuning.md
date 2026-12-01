@@ -1,7 +1,7 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Draft v18 (gate-role calibration tasks, A-23; v17 approved 2026-12-01 03:37Z)
+- **Status:** Approved v18 (owner sign-off 2026-12-01 03:53Z, decision card)
 - **Requested by / date:** Alex, 2026-11-10
 - **Spec version:** 18
 
@@ -196,7 +196,7 @@ each role attributed a failure in that run.
 | A-20 | **Cost measure on a subscription plan, for now (Product).** The engine can't read how much of the plan a Claude run used, so metrics rank rungs by the Agent SDK's dollar figure in both budget modes (`cost_unit: usd`) until it can; A-1's plan-usage measure replaces it then. | Owner, 2026-12-01 03:22Z (decision card) | Approved |
 | A-21 | **Which roles calibrate first (Product).** Master calibration tasks come first for the gate roles, the security reviewer and validation judge (F-013 OQ-4's order), so the endpoint advisory pass can be measured; the other roles keep their approved rung until their tasks follow. | Owner, 2026-12-01 03:33Z (decision card) | Approved |
 | A-22 | **Starting a calibration before the evaluator exists (Interfaces).** `factory-engine calibrate <project> <role>` shows the estimated cost (FR-8), waits for the owner's yes, runs the tier from the manifest's `complexity` (`moderate` when unset), and files one hygiene item with the result (FR-9). Increment 5's evaluator starts initial calibration itself. | Owner, 2026-12-01 03:32Z (decision card) | Approved |
-| A-23 | **Gate-role calibration tasks (Interfaces).** A master task is a small repo before and after one change, in one JSON file (`calibration/<role>/<tier>/<name>.json`, Calibration task v1.0), with the files as JSON strings so code scanners don't report the planted defects as the factory's own. The security reviewer's trial is its Code Review of that change (stage 7, gate 2 report); the judge's trial is its validation of it (stage 8), with the test run and gate reports given in the task. Checks (A-9): the security reviewer passes when every planted finding is reported on its file, under one of the task's accepted criteria, at the planted severity, and no finding that blocks at the task's maturity lands on a file and criterion where nothing was planted; the judge passes when the engine's verdict from its report matches the task's and every planted Blocking defect is reported as Blocking on its file. A missed planted Critical or High (Blocking for the judge) in any trial fails the rung (A-2). Two tasks per tier to start, 12 in all, at maturity Alpha. | Proposed | Awaiting owner |
+| A-23 | **Gate-role calibration tasks (Interfaces).** A master task is a small repo before and after one change, in one JSON file (`calibration/<role>/<tier>/<name>.json`, Calibration task v1.0), with the files as JSON strings so code scanners don't report the planted defects as the factory's own. The security reviewer's trial is its Code Review of that change (stage 7, gate 2 report); the judge's trial is its validation of it (stage 8), with the test run and gate reports given in the task. Checks (A-9): the security reviewer passes when every planted finding is reported on its file, under one of the task's accepted criteria, at the planted severity, and no finding that blocks at the task's maturity lands on a file and criterion where nothing was planted; the judge passes when the engine's verdict from its report matches the task's and every planted Blocking defect is reported as Blocking on its file. A missed planted Critical or High (Blocking for the judge) in any trial fails the rung (A-2). Two tasks per tier to start, 12 in all, at maturity Alpha. | Owner, 2026-12-01 03:53Z (decision card) | Approved |
 | A-13 | **Where cost figures come from (Product).** A Claude run's cost is the Agent SDK's own `total_cost_usd`; a run on an F-013 endpoint uses LiteLLM's price table; FR-1's hand-kept prices only where neither has one. This applies to every agent run (FR-3), not only to calibration trials, so a role's real runs and its calibration trials are measured the same way for the ladder order (FR-18). On a subscription plan A-1's plan-usage measure still applies. ADR 0023 set this for trials; extending it to every run is new in v13. | ADR 0023 (trials); owner approved for every run, 2026-11-13 (decision card) | Approved |
 
 ### Master calibration tasks per role (shape, not content)
@@ -280,7 +280,7 @@ All changes are additive (A-8):
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [ ] Assumptions explicit and approved (A-1 to A-22 approved; A-14 to A-22 on 2026-12-01; A-23 awaiting owner)
+- [x] Assumptions explicit and approved (A-1 to A-23; A-14 to A-23 approved 2026-12-01)
 - [x] Blocking decisions resolved (v13: OQ-1 to OQ-3 decided; Security and Testability Review re-review done)
 
 ## 12. Change log
@@ -298,7 +298,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
-| 18 | 2026-12-01 | Gate-role calibration tasks: Calibration task v1.0 and its checks (A-23); 12 master tasks for the security reviewer and validation judge, two per tier | Draft |
+| 18 | 2026-12-01 | Gate-role calibration tasks: Calibration task v1.0 and its checks (A-23); 12 master tasks for the security reviewer and validation judge, two per tier | Approved (owner, 2026-12-01 03:53Z, decision card) |
 | 17 | 2026-12-01 | Increment 3 decisions: gate roles calibrate first (A-21), calibration started by an engine command (A-22); Calibration result v1.1 (rung names; `proposed_rung` null when nothing passes or the batch stopped); FR-23 runs trials where real runs run (ADR 0026); increment 3 split into 3a (engine side) and 3b (gate tasks, command) | Approved (owner, 2026-12-01 03:37Z, decision card) |
 | 16 | 2026-12-01 | A-19 revised: an approved rung change becomes a config repo pull request the owner merges (F-023 FR-17 unchanged); A-20: metrics use the SDK's dollar figure in both budget modes for now | Owner, 2026-12-01 03:22Z (decision cards) |
 | 15 | 2026-12-01 | Increment 2 decisions: engine writes the run review (A-17), recorded causes only (A-18), engine commits approved rung changes (A-19); Run review v1.1, Role history v1.0, Tuning metrics v1.2 (H-0318); derived complexity moves to increment 3 | Owner, 2026-12-01 (A-17 to A-19 by decision cards at 03:10Z; v15, H-0317, H-0318 signed off 03:12Z) |

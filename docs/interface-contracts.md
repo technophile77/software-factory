@@ -1592,7 +1592,7 @@ cap (FR-9, SR-9). Only the engine writes it.
 
 ## Calibration task — v1.0
 
-- Status: Draft, awaiting owner approval (F-002 v18)
+- Status: Approved (F-002 v18; owner, 2026-12-01 03:53Z, decision card)
 - Owner decision: F-002 A-7, A-9, A-23
 - Used by: master factory repo (holds), engine (reads, materializes, checks)
 - Compatibility: as for inbox items.
