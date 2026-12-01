@@ -25,6 +25,7 @@ export const FIXTURES: unknown[] = [
   { repo: "r", job: "secrets", action: "add", template: "gitleaks", params: {}, reason: "fixture" },
   { repo: "r", job: "secret-scan-weekly", action: "add", template: "gitleaks", params: { schedule: true, schedule_cron: "0 5 * * 0", pr_range: true }, reason: "fixture: F-026 FR-22" },
   { repo: "r", job: "sast", action: "add", template: "semgrep", params: { configs: ["p/default", "rules/extra.yml"] }, reason: "fixture" },
+  { repo: "r", job: "warn-sast", action: "add", template: "semgrep", params: { report_warnings: true, configs: ["p/default", "rules/extra.yml"] }, reason: "fixture" },
   { repo: "r", job: "deps", action: "add", template: "osv-scanner", params: {}, reason: "fixture" },
   { repo: "r", job: "deps-lock", action: "add", template: "osv-scanner", params: { lockfiles: ["requirements.txt"], schedule: false }, reason: "fixture" },
 ];

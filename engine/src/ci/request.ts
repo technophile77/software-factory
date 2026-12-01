@@ -101,6 +101,8 @@ const gitleaks = z.strictObject({
 const semgrep = z.strictObject({
   /** Registry rule sets (`p/<name>`) or rule files in the repo. */
   configs: z.array(z.union([z.string().regex(/^p\/[a-z0-9][a-z0-9-]{0,63}$/), repoPath])).min(1).max(10),
+  /** F-026 FR-23: only ERROR findings fail the job, and a second run reports WARNING findings without failing it. */
+  report_warnings: z.boolean().default(false),
   timeout_minutes: z.number().int().min(1).max(60).default(20),
 });
 

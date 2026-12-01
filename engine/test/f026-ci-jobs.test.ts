@@ -626,6 +626,24 @@ describe("F-026 v10 FR-22: secret scan with a weekly run and a pull-request rang
   });
 });
 
+describe("F-026 v11 FR-23: Semgrep reports warnings without failing on them (mesbot F-005 FR-22)", () => {
+  const sast = { repo: "mesbot", job: "static-analysis", action: "add", template: "semgrep", params: { configs: ["tests/semgrep/python.yml", "tests/semgrep/secrets.yml"], report_warnings: true }, covers: [], reason: "F-005 FR-22." };
+
+  it("AC-26: an ERROR run that fails the job, then a WARNING run that only reports; without the option the file is as before", () => {
+    const out = rendered(sast);
+    const steps = (YAML.parse(out.content) as { jobs: Record<string, { steps: Array<Record<string, unknown>> }> }).jobs["factory-static-analysis"]!.steps;
+    expect(steps.map((x) => x.name)).toEqual(["Check out", "Semgrep (ERROR fails the job)", "Semgrep warnings (report only)"]);
+    expect(String(steps[1]!.run)).toMatch(/--severity ERROR .*--error$/);
+    expect(steps[2]).toMatchObject({ if: "always()" });
+    expect(String(steps[2]!.run)).toContain("--severity WARNING");
+    expect(String(steps[2]!.run)).not.toContain("--error");
+    expect(renderedProblems(out.path, out.content)).toEqual([]);
+    const plain = rendered({ ...sast, params: { configs: sast.params.configs } });
+    expect(plain.content).not.toContain("--severity");
+    expect(plain.content).toContain("name: Semgrep\n");
+  });
+});
+
 describe("F-026 v8 FR-19: a scheduled job may set its weekly time (mesbot F-005 A-001)", () => {
   const fuzz = { repo: "mesbot", job: "fuzz", action: "add", template: "test-command", params: { runtime: py, run: ["python", "tests/fuzz_harness.py"], triggers: "scheduled", schedule_cron: "0 6 * * 1" }, covers: ["AC-14"], reason: "Bounded fuzz run." };
 
