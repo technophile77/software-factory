@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-11-27 ("how is the test engineer
   supposed to add test to CI today?"; "Spec it"; "f5 should use the new
   ability to propose CI jobs")
-- **Spec version:** 7
+- **Spec version:** 8
 - **Depends on:** F-011 (one inbox, hygiene items and their auto-merge),
   F-015 (build to PR: SR-2 token, SR-3 CI files denied, FR-28 configuration
   changes table, FR-29 CI-only tests, FR-31 required checks), F-020 (JSON
@@ -88,6 +88,7 @@ write a workflow file, and nothing lands without the owner's approval.
 | FR-16 | **Approved, not landed, re-rendered.** Before landing an approved item, the engine renders its requests again with the current templates and catalog. When the result differs from the approved diff (a template or catalog fix since), it doesn't land the item: it revises the item with the new diff and asks the owner again, since the approval is for the diff shown. |
 | FR-17 | **Scheduled-only jobs and failure artifacts (owner, 2026-12-01 03:28Z, decision card "Add both options to the CI templates").** `test-command` takes two optional params. (a) `triggers`: `all` (the default, FR-4's triggers as before) or `scheduled`, which renders only the weekly `schedule` and `workflow_dispatch`, never `pull_request` or `push`, for long runs such as a bounded fuzz run. A scheduled-only job never runs on a pull request, so for FR-9 and SR-10 it covers no `ci_only` test, the engine never asks the owner to make it required, and the hygiene item says so. (b) `artifacts`: up to 3 entries `{ name, path }`, with `name` matching `^[a-z][a-z0-9-]{0,63}$`, unique within the job, and `path` relative and inside the repo (FR-3). Each renders as a last step using `actions/upload-artifact`, pinned to a full SHA in the catalog, with `if: failure()`, `if-no-files-found: ignore`, `retention-days: 7` and `include-hidden-files: false`; no other upload option can be set. `coverage` takes neither. Found in mesbot F-005, whose AC-14 and AC-16 ask for a fuzz job that runs only on a schedule and uploads the crashing input. |
 | FR-18 | **The local test run sees approved CI jobs (owner, 2026-12-01 06:23Z, decision card "Test with approved CI files").** Before the engine's stage 6 test run (F-015 FR-6), it writes the rendered files of every approved item for the feature's code repo whose files aren't on the feature branch yet into the run's test copy, oldest item first, and removes the files a removal names. Only `.github/workflows/factory-*.yml` paths are written. Nothing is committed or pushed, and the items still land on the feature branch when its pull request waits on CI (FR-8). The run's log names the items and files. Agents' `run_tests` calls don't get them. Found in mesbot F-005, whose tests of the rendered fuzz workflow failed three test-engineer cycles while H-0005 waited to land (T-0011). |
+| FR-19 | **A scheduled job may set its weekly time (owner, 2026-12-01 06:37Z, decision card "Let jobs set their weekly time").** `test-command`, `coverage` and `osv-scanner` take optional `schedule_cron`: one weekly time in UTC, `minute hour * * weekday`, with single numbers only (minute 0-59, hour 0-23, weekday 0-6, 0 being Sunday); ranges, steps, lists, names and other fields are refused, so a job still runs at most once a week (SR-12). It is refused on a job that doesn't run weekly (`schedule: true` or `triggers: scheduled`). Without it, the engine picks a time spread by job name, as before. Found in mesbot F-005, whose approved A-001 puts the fuzz job on Monday at 06:00 (`0 6 * * 1`). |
 
 ## 4. Acceptance criteria
 
@@ -113,6 +114,8 @@ write a workflow file, and nothing lands without the owner's approval.
 | AC-18 | Given a `test-command` request with `triggers: scheduled` and an artifact, then the rendered workflow triggers only on `schedule` and `workflow_dispatch` and ends with the pinned upload step run only on failure; it passes actionlint and zizmor (SR-11); the hygiene item names it as scheduled only and states the upload's risk; it covers no `ci_only` test and isn't named as a check to make required. | FR-17, SR-15 |
 | AC-19 | Given an artifact path that is absolute or contains `..`, a name outside the pattern, a repeated name, more than 3 artifacts, an unknown upload option, or `triggers`/`artifacts` on `coverage`, then the request is refused with the reason. | FR-17 |
 | AC-20 | Given an approved CI item whose files aren't on the feature branch, then the stage 6 test run's copy has those files (a later item's version of a file wins, a removal deletes it), the run's log names the item, and the branch and its pull request are unchanged until FR-8 lands it; open, landed or other repos' items are not added. | FR-18 |
+| AC-21 | Given a scheduled request with `schedule_cron: "0 6 * * 1"`, then the rendered workflow's only `schedule` entry is that cron; without it, the engine's spread time is rendered. | FR-19 |
+| AC-22 | Given `schedule_cron` with a range, step, list, name, extra text or an out-of-range number, or on a job that doesn't run weekly, then the request is refused with the reason. | FR-19 |
 
 ## 5. Constraints
 
@@ -219,6 +222,7 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | H-0308 | `docs/interface-contracts.md`, `docs/schemas/agent-report-1.test-engineer.schema.json` | CI job request params: `services`, `env` (FR-13, FR-14) and `measure` (FR-15) |
 | H-0319 | `engine/src/ci/catalog.json` | Catalog version 3: `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2, released 2026-10-07), and risk text `scheduled_only` and `artifacts` (FR-17, SR-15) |
 | H-0320 | `docs/interface-contracts.md` | Agent report v1.12: `test-command` params `triggers` and `artifacts` (FR-17) |
+| H-0321 | `docs/interface-contracts.md` | Agent report v1.13: `schedule_cron` on `test-command`, `coverage` and `osv-scanner` params (FR-19) |
 
 ## 11. Readiness gate
 - [x] Clear objective
@@ -247,3 +251,4 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | 5 | 2026-11-30 | FR-8, FR-9, SR-2, section 2 step 5: approved CI jobs land in the feature's own pull request instead of a `hygiene/<item>` PR on `main`; FR-16, AC-16, AC-17: an approved, unlanded item is re-rendered and asked again when it changed. Found in mesbot PR #40, whose jobs ran on `main` without the feature's files | Owner (approved as drafted on a decision card, 2026-11-30 23:19Z) |
 | 6 | 2026-12-01 | FR-17, AC-18, AC-19, SR-15, H-0319, H-0320; FR-4 allows a scheduled-only job: `test-command` may run only on its schedule and upload artifacts on failure. Found in mesbot F-005 (T-0008) | Owner (approved as drafted on a decision card, 2026-12-01 03:33Z) |
 | 7 | 2026-12-01 | FR-18, AC-20: the stage 6 test run includes approved CI files that haven't landed yet. Found in mesbot F-005 (T-0011) | Owner (decision card 2026-12-01 06:23Z; approved as drafted 06:25Z) |
+| 8 | 2026-12-01 | FR-19, AC-21, AC-22, H-0321: a scheduled CI job may set its weekly time. Found in mesbot F-005 (A-001) | Owner (decision card 2026-12-01 06:37Z; approved as drafted 06:56Z) |

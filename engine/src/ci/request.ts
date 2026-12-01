@@ -43,6 +43,17 @@ const env = z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/, "must be upper c
   .refine((e) => !Object.keys(e).some(reservedEnv), "may not set a reserved name (PATH, NODE_OPTIONS, GITHUB_*, FACTORY_* and the others the catalog lists)")
   .default({});
 
+/**
+ * F-026 FR-19: a fixed weekly time, `minute hour * * weekday` in UTC, with
+ * single numbers only (no ranges, steps or lists), so a job runs at most once a week.
+ */
+const weeklyAt = z.string().max(20)
+  .regex(/^(\d{1,2}) (\d{1,2}) \* \* (\d)$/, "must be \"minute hour * * weekday\", single numbers only, such as \"0 6 * * 1\"")
+  .refine((c) => {
+    const [m, h, , , d] = c.split(" ").map(Number);
+    return m! <= 59 && h! <= 23 && d! <= 6;
+  }, "minute 0-59, hour 0-23, weekday 0-6 (0 is Sunday)");
+
 const testCommand = z.strictObject({
   runtime,
   services,
@@ -52,6 +63,8 @@ const testCommand = z.strictObject({
   run: argv,
   /** Also run weekly on main (fuzz and other long suites). */
   schedule: z.boolean().default(false),
+  /** FR-19: the weekly time, when the engine's spread-out default won't do. */
+  schedule_cron: weeklyAt.optional(),
   timeout_minutes: z.number().int().min(1).max(120).default(30),
 });
 
@@ -88,10 +101,21 @@ const osv = z.strictObject({
   /** Lockfiles to scan; none scans the repo recursively. */
   lockfiles: z.array(repoPath).max(20).default([]),
   schedule: z.boolean().default(true),
+  schedule_cron: weeklyAt.optional(),
   timeout_minutes: z.number().int().min(1).max(60).default(15),
 });
 
-export const PARAMS = { "test-command": testCommandJob, coverage, gitleaks, semgrep, "osv-scanner": osv } as const;
+/** FR-19: a weekly time only means something on a job that runs weekly. */
+const timed = <T extends { schedule: boolean; schedule_cron?: string; triggers?: string }>(p: T) => !p.schedule_cron || p.schedule || p.triggers === "scheduled";
+const TIMED = "schedule_cron needs schedule: true or triggers: scheduled";
+
+export const PARAMS = {
+  "test-command": testCommandJob.refine(timed, TIMED),
+  coverage: coverage.refine(timed, TIMED),
+  gitleaks,
+  semgrep,
+  "osv-scanner": osv.refine(timed, TIMED),
+} as const;
 export type Params<T extends Template> = z.output<(typeof PARAMS)[T]>;
 
 const ids = z.array(z.string().min(1).max(300)).max(200);

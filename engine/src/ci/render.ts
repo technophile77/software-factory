@@ -169,6 +169,10 @@ function jobServices(r: Extract<CiJobRequest, { action: "add" | "update" }>): Re
 const scheduledOnly = (r: Extract<CiJobRequest, { action: "add" | "update" }>): boolean =>
   r.template === "test-command" && r.params.triggers === "scheduled";
 
+/** FR-19: the requested weekly time, or one spread by job name. */
+const cronOf = (r: Extract<CiJobRequest, { action: "add" | "update" }>): string =>
+  ("schedule_cron" in r.params && typeof r.params.schedule_cron === "string" ? r.params.schedule_cron : undefined) ?? weeklyCron(r.job);
+
 const scheduled = (r: Extract<CiJobRequest, { action: "add" | "update" }>): boolean =>
   scheduledOnly(r) || ((r.template === "test-command" || r.template === "coverage" || r.template === "osv-scanner") && r.params.schedule);
 
@@ -178,7 +182,7 @@ export function renderWorkflow(r: Extract<CiJobRequest, { action: "add" | "updat
   const on: Record<string, unknown> = {
     ...(scheduledOnly(r) ? {} : { pull_request: { branches: [base] }, push: { branches: [base] } }),
     workflow_dispatch: {},
-    ...(scheduled(r) ? { schedule: [{ cron: weeklyCron(r.job) }] } : {}),
+    ...(scheduled(r) ? { schedule: [{ cron: cronOf(r) }] } : {}),
   };
   const job: Record<string, unknown> = {
     name,
