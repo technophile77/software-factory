@@ -1558,7 +1558,7 @@ From v1.2 (F-002 A-15), `schema` is `tuning-metrics/1.2` and the keys of
 
 ## Calibration result — v1.1
 
-- Status: Approved (v1.0); v1.1 draft, awaiting owner approval (F-002 v17)
+- Status: Approved (v1.0); v1.1 approved (F-002 v17; owner, 2026-12-01 03:37Z, decision card)
 - Owner decision: F-002 A-8; v1.1 A-15
 - Used by: engine (writes), orchestrator (files the hygiene item), owner
 - Compatibility: as for inbox items.
