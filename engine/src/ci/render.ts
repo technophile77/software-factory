@@ -93,6 +93,8 @@ const COVERAGE_CHECK = [
   "sys.exit(0 if rate >= need else 1)",
 ].join("\n");
 
+const SCAN_ALL = `"$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .`;
+
 function steps(r: Extract<CiJobRequest, { action: "add" | "update" }>): Step[] {
   switch (r.template) {
     case "test-command":
@@ -114,7 +116,13 @@ function steps(r: Extract<CiJobRequest, { action: "add" | "update" }>): Step[] {
             `tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks`,
           ].join("\n"),
         },
-        { name: "Scan history", run: `"$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .` },
+        ...(r.params.pr_range
+          ? [
+            // F-026 FR-22: the SHAs reach the shell through env, never as an expression in the script.
+            { name: "Scan the pull request's commits", if: "github.event_name == 'pull_request'", env: { BASE_SHA: "${{ github.event.pull_request.base.sha }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" }, run: `"$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 --log-opts="$BASE_SHA..$HEAD_SHA" .` },
+            { name: "Scan history", if: "github.event_name != 'pull_request'", run: SCAN_ALL },
+          ]
+          : [{ name: "Scan history", run: SCAN_ALL }]),
       ];
     }
     case "semgrep":
@@ -174,7 +182,7 @@ const cronOf = (r: Extract<CiJobRequest, { action: "add" | "update" }>): string 
   ("schedule_cron" in r.params && typeof r.params.schedule_cron === "string" ? r.params.schedule_cron : undefined) ?? weeklyCron(r.job);
 
 const scheduled = (r: Extract<CiJobRequest, { action: "add" | "update" }>): boolean =>
-  scheduledOnly(r) || ((r.template === "test-command" || r.template === "coverage" || r.template === "osv-scanner") && r.params.schedule);
+  scheduledOnly(r) || ((r.template === "test-command" || r.template === "coverage" || r.template === "osv-scanner" || r.template === "gitleaks") && r.params.schedule);
 
 /** FR-2 to FR-4: the workflow file for an add or update request. */
 export function renderWorkflow(r: Extract<CiJobRequest, { action: "add" | "update" }>, base = "main"): { path: string; content: string } {

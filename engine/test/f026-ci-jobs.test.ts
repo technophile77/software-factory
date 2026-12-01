@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Pull, RequiredCheck } from "../src/build/pulls";
 import { type ChangedFile, diffHash } from "../src/inbox/auto-merge";
 import type { IssueComment } from "../src/inbox/github-issues";
-import { approvedOverlay, ciHold, ciOnlyCovered, type CiItem, overlayNote, pushedHead, testedHead, withPending } from "../src/ci/hold";
+import { approvedOverlay, ciHold, ciOnlyCovered, type CiItem, overlayNote, pendingCiItems, pushedHead, testedHead, withPending } from "../src/ci/hold";
 import { changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "../src/ci/item";
 import { type MainView, blobSha, commandFlags, coveredCiOnly, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
 import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange } from "../src/ci/push";
@@ -578,6 +578,51 @@ describe("F-026 v9 FR-20: Code Review and the judge see approved CI jobs before 
     expect(src).toContain('reviewCheckout(p, f, ctx, "ci")');
     expect(src).toContain('reviewCheckout(p, f, ctx, "auto-merge")');
     expect(src.match(/\.\.\.co\.overlay,/g)).toHaveLength(2);
+  });
+});
+
+describe("F-026 v10 FR-21: the test run waits for the owner's answer on a CI item (mesbot H-0014, T-0014)", () => {
+  it("AC-24: only the repo's open, unlanded items hold the run", () => {
+    const rec = { ...changeRecord("F-005", "o/mesbot", SHA, planJobs([contract], "mesbot", EMPTY).jobs) };
+    const items: CiItem[] = [
+      { id: "H-0014", status: "open", landed: false, change: rec },
+      { id: "H-0013", status: "approved", landed: false, change: rec },
+      { id: "H-0012", status: "rejected", landed: false, change: rec },
+      { id: "H-0011", status: "deferred", landed: false, change: rec },
+      { id: "H-0010", status: "open", landed: false, change: { ...rec, repo: "o/other" } },
+    ];
+    expect(pendingCiItems(items, "o/mesbot")).toEqual(["H-0014"]);
+    expect(pendingCiItems(items.slice(1), "o/mesbot")).toEqual([]);
+  });
+});
+
+describe("F-026 v10 FR-22: secret scan with a weekly run and a pull-request range (mesbot F-005 FR-21)", () => {
+  const scan = { repo: "mesbot", job: "secret-scan", action: "add", template: "gitleaks", params: { schedule: true, schedule_cron: "0 5 * * 0", pr_range: true }, covers: [], reason: "F-005 FR-21." };
+
+  it("AC-25: a weekly full-history run, and on a pull request only its own commits, with the SHAs passed through env", () => {
+    const out = rendered(scan);
+    const doc = YAML.parse(out.content) as { on: Record<string, unknown>; jobs: Record<string, { steps: Array<Record<string, unknown>> }> };
+    expect(Object.keys(doc.on).sort()).toEqual(["pull_request", "push", "schedule", "workflow_dispatch"]);
+    expect(doc.on.schedule).toEqual([{ cron: "0 5 * * 0" }]);
+    const steps = doc.jobs["factory-secret-scan"]!.steps;
+    const pr = steps.find((x) => x.name === "Scan the pull request's commits")!;
+    expect(pr).toMatchObject({ if: "github.event_name == 'pull_request'", env: { BASE_SHA: "${{ github.event.pull_request.base.sha }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" } });
+    expect(String(pr.run)).toContain('--log-opts="$BASE_SHA..$HEAD_SHA"');
+    expect(String(pr.run)).not.toContain("${{");
+    expect(steps.find((x) => x.name === "Scan history")).toMatchObject({ if: "github.event_name != 'pull_request'" });
+    expect(renderedProblems(out.path, out.content)).toEqual([]);
+    const item = ciJobsItem({ feature: "F-005", repo: "o/mesbot", jobs: planJobs([scan], "mesbot", EMPTY).jobs, record: "ci/x.json", diff: "d", key: "k" });
+    expect(JSON.stringify(item)).toContain("scans only the pull request's own commits");
+  });
+
+  it("AC-25: without the options the scan is as before; schedule_cron without schedule is refused", () => {
+    const plain = rendered({ ...scan, params: {} });
+    expect(plain.content).not.toContain("schedule:");
+    expect(plain.content).not.toContain("log-opts");
+    expect(plain.content).not.toContain("if:");
+    const refused = planJobs([{ ...scan, params: { schedule_cron: "0 5 * * 0" } }], "mesbot", EMPTY);
+    expect(refused.jobs).toEqual([]);
+    expect(refused.refused[0]!.why).toMatch(/schedule_cron needs schedule: true/);
   });
 });
 

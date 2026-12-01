@@ -23,6 +23,7 @@ export const FIXTURES: unknown[] = [
   { repo: "r", job: "integration", action: "add", template: "test-command", params: { runtime: python, services: ["mysql-8"], env: { APP_TEST_DB_HOST: "127.0.0.1" }, run: ["python", "-m", "pytest", "-m", "integration"] }, reason: "fixture" },
   { repo: "r", job: "coverage-branch", action: "add", template: "coverage", params: { runtime: python, services: ["mysql-8"], run: ["python", "-m", "pytest", "--cov=pkg", "--cov-branch", "--cov-report=xml"], report: "coverage.xml", min_percent: 65, measure: "branch" }, reason: "fixture" },
   { repo: "r", job: "secrets", action: "add", template: "gitleaks", params: {}, reason: "fixture" },
+  { repo: "r", job: "secret-scan-weekly", action: "add", template: "gitleaks", params: { schedule: true, schedule_cron: "0 5 * * 0", pr_range: true }, reason: "fixture: F-026 FR-22" },
   { repo: "r", job: "sast", action: "add", template: "semgrep", params: { configs: ["p/default", "rules/extra.yml"] }, reason: "fixture" },
   { repo: "r", job: "deps", action: "add", template: "osv-scanner", params: {}, reason: "fixture" },
   { repo: "r", job: "deps-lock", action: "add", template: "osv-scanner", params: { lockfiles: ["requirements.txt"], schedule: false }, reason: "fixture" },

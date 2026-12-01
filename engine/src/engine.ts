@@ -45,7 +45,7 @@ import { HttpPulls, type Pull, type PullsApi } from "./build/pulls";
 import { HttpTokenCheck, type TokenCheckApi, tokenProblems, tokensToCheck } from "./build/token-check";
 import { HttpMerge, type MergeApi, autoMergeFeature, autoMergeHygiene } from "./inbox/auto-merge";
 import { type CiChange, changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "./ci/item";
-import { type CiItem, approvedOverlay, ciHold, overlayNote, ciOnlyCovered, pushedHead, testedHead, withPending } from "./ci/hold";
+import { type CiItem, approvedOverlay, ciHold, overlayNote, pendingCiItems, ciOnlyCovered, pushedHead, testedHead, withPending } from "./ci/hold";
 import { type MainView, impostorChecks, planJobs } from "./ci/plan";
 import { CI_TOKEN_MAX_DAYS, CI_TOKEN_RENEW_DAYS, type CiChangeApi, HttpCiChange, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange, loadCiToken } from "./ci/push";
 import { readHeader } from "./ci/render";
@@ -3251,7 +3251,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     // F-026 FR-8, FR-10: an approved CI job item lands as approved; a rejection's note waits for the test engineer.
     // Before the cancelled check, so the removal SR-12 offers for a cancelled feature can land.
     if (type === "ci_jobs") {
-      if (e.action !== "approved") return done("record_only");
+      const waiter = f ?? (typeof r.effect?.feature === "string" ? p.features.get(r.effect.feature) : undefined);
+      // F-026 FR-21: a test run waiting on this item starts once the owner has answered it.
+      const wake = () => {
+        if (waiter && isBuildStage(waiter.stage()) && machineState(waiter) === "testing") startBuild(p, waiter);
+      };
+      if (e.action !== "approved") {
+        await done("record_only");
+        wake();
+        return;
+      }
       const diff = String(r.effect?.diff ?? "");
       const rec = await readCiChange(p, String(r.effect?.record ?? ""));
       if (!rec || rec.diff !== diff || !p.manifest!.repos.some((x) => `${x.owner}/${x.repo}` === rec.repo)) return done("ci_target_invalid");
@@ -3265,6 +3274,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       // v5: the files go onto the feature branch from the feature's own build, which owns that branch, while its PR waits.
       const owner = f ?? p.features.get(rec.feature);
       if (owner && isBuildStage(owner.stage()) && machineState(owner) === "ci_wait") startBuild(p, owner);
+      wake();
       return;
     }
 
@@ -4705,6 +4715,13 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       } else if (state === "resolving") {
         if (!(await resolveConflicts(p, f))) return;
       } else if (state === "testing") {
+        // F-026 FR-21: tests that read CI files the owner hasn't answered on would test the old files; the answer starts the run.
+        const ctx = p.inbox ? await buildContext(p, f) : null;
+        const pending = ctx ? pendingCiItems(await ciItems(p, f), `${ctx.target.owner}/${ctx.target.repo}`) : [];
+        if (pending.length) {
+          log.info(`${f.id}: the test run waits for your answer on ${pending.join(", ")} (F-026 FR-21).`);
+          return;
+        }
         await runTests(p, f);
       } else if (state === "classifying") {
         await classify(p, f);

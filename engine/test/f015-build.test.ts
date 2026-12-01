@@ -219,6 +219,10 @@ describe("F-015 M1: stage 5 on the engine", () => {
     expect(rec.files[0].content).toContain("run: npm test");
     expect(rec.diff).toBe(item.record.effect!.diff);
     expect(e.feature("acme", feature)!.state.build.actions).toEqual(expect.arrayContaining(["done", "done"]));
+    // F-026 FR-21, AC-24: the test run waits for the owner's answer on the item.
+    await until("the wait", () => w.log.lines.some((l) => String(l.message ?? "").includes(`the test run waits for your answer on ${item.record.id}`)), 30_000);
+    expect(e.feature("acme", feature)!.state.build.actions).not.toEqual(expect.arrayContaining(["passed"]));
+    expect(e.feature("acme", feature)!.state.build.actions).not.toEqual(expect.arrayContaining(["failed"]));
   }, 90_000);
 });
 
