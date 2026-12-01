@@ -1,4 +1,5 @@
 import type { CiChange } from "./item";
+import type { MainView } from "./plan";
 import { coveredCiOnly } from "./plan";
 
 /**
@@ -96,4 +97,21 @@ export function testedHead(events: readonly BuildEvent[]): string | null {
     else if (e.action === "ci_committed" && tested !== null && e.from === tested && typeof e.head === "string") tested = e.head;
   }
   return tested;
+}
+
+/**
+ * v5: the feature's approved jobs reach main only with its PR, so a new
+ * request is planned against main with those jobs' files on top: an update
+ * of a job approved earlier is a change to that job, not refused.
+ */
+export function withPending(view: MainView, items: ReadonlyArray<CiItem & { merged?: boolean }>, repo: string): MainView {
+  const files = new Map(view.workflows.map((w) => [w.path, w.text]));
+  for (const i of items) {
+    if (i.change?.repo !== repo || i.merged || (i.status !== "approved" && !i.landed)) continue;
+    for (const x of i.change.files) {
+      if (x.content === null) files.delete(x.path);
+      else files.set(x.path, x.content);
+    }
+  }
+  return { ...view, workflows: [...files].map(([path, text]) => ({ path, text })) };
 }
