@@ -11,7 +11,7 @@ import { consoleAnswer, inboxPrivate } from "./inbox-local";
 import { modelEval } from "./model-eval";
 import { prRecord } from "./pr-record";
 import { reviewLinks } from "./review-links";
-import { calibrationResult, runReview, tuningMetrics } from "./tuning";
+import { calibrationResult, roleHistory, runReview, tuningMetrics } from "./tuning";
 import { webReaderAnswer } from "./web-reader-answer";
 import { ciChange } from "../ci/item";
 import { decisionDelegation } from "../delegation/policy";
@@ -35,6 +35,7 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "agent-report-1": storedReport,
   ...Object.fromEntries(Object.keys(ROLE_BODIES).map((r) => [`agent-report-1.${r}`, modelReport(r as keyof typeof ROLE_BODIES)])),
   "run-review-1": runReview,
+  "role-history-1": roleHistory,
   "tuning-metrics-1": tuningMetrics,
   "calibration-result-1": calibrationResult,
   "advisor-answer-1": advisorAnswer,

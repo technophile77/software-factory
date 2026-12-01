@@ -212,6 +212,8 @@ export class InterviewState {
   readonly lateChoices = new Map<number, { item: string; option?: string; label?: string }>();
   readonly readiness: ReadinessState = { last: null, runs: 0, signoff: null, signedOff: null };
   returns: Return[] = [];
+  /** F-002 A-18: times the readiness gate sent the spec back; unlike `returns`, a passing spec doesn't clear it. */
+  readinessSendBacks = 0;
   /** F-015: the build's recorded actions in order; the build machine is rebuilt from them (ADR 0031). */
   readonly build: BuildRecord = { actions: [], events: [] };
 
@@ -292,6 +294,7 @@ export class InterviewState {
         break;
       case "returned":
         this.returns.push({ ...(e.return as Return) });
+        if ((e.return as Return).why === "readiness_failed") this.readinessSendBacks++;
         if ((e.return as Return).why === "st_review_unresolved") {
           this.stReview.unresolvedRounds++;
           if (!(e.return as Return).item) this.stReview.unresolvedSent++;

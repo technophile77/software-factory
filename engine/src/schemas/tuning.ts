@@ -1,37 +1,58 @@
 import { z } from "zod";
 
-/** Run review v1.0, Tuning metrics v1.1 and Calibration result v1.0 (F-002 A-8; F-020 FR-1). */
+/** Run review v1.1, Role history v1.0, Tuning metrics v1.1 and Calibration result v1.0 (F-002 A-8, v15; F-020 FR-1). */
 
 const text = (max: number) => z.string().max(max);
 const role = text(60);
 const rung = z.number().int().min(1).max(20);
+/** F-002 A-15: `claude-sonnet-5-5@medium`, a bare model id, or `<endpoint>/<model>`. */
+const rungName = text(200).regex(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$/);
 const usage = z.strictObject({ input_tokens: z.number().int().min(0), output_tokens: z.number().int().min(0), cost_usd: z.number().min(0), duration_s: z.number().min(0) });
 const spread = z.strictObject({ median: z.number().min(0), p90: z.number().min(0) });
 const hygieneId = z.string().regex(/^H-\d{4,}$/);
 
+/** v1.1 (F-002 v15): rung names; the engine alone writes it (A-17); later increments fill the optional fields. Nothing wrote v1.0. */
 export const runReview = z.strictObject({
-  schema: z.literal("run-review/1.0"),
+  // v1.0 was never written; it stays readable so the format list keeps one schema per name.
+  schema: z.enum(["run-review/1.0", "run-review/1.1"]),
   feature: z.string().regex(/^F-\d{3,6}$/),
   outcome: z.enum(["pr_opened", "stopped"]),
-  derived_complexity: z.enum(["simple", "moderate", "complex"]),
-  evaluator: z.strictObject({ predicted: z.record(role, rung), correct: z.boolean() }),
-  transcripts_proposed: z.array(z.strictObject({ role, ref: text(2000), action: z.enum(["add", "remove"]) })).max(50),
+  derived_complexity: z.enum(["simple", "moderate", "complex"]).optional(),
+  evaluator: z.strictObject({ predicted: z.record(role, rungName), correct: z.boolean() }).optional(),
+  transcripts_proposed: z.array(z.strictObject({ role, ref: text(2000), action: z.enum(["add", "remove"]) })).max(50).optional(),
+  not_tracked: z.array(role).max(20),
   roles: z.array(z.strictObject({
-    role, rung, runs: z.number().int().min(0), first_try_pass: z.boolean(), fix_cycles: z.number().int().min(0), reruns: z.number().int().min(0),
+    role, rung: rungName, runs: z.number().int().min(0), first_try_pass: z.boolean(), fix_cycles: z.number().int().min(0), reruns: z.number().int().min(0),
     attributed_failures: z.array(z.strictObject({ cause: text(100), stage: text(60), report: text(500) })).max(200),
     usage,
     suggestions_filed: z.array(hygieneId).max(50),
+    testing_escalation: z.boolean().optional(),
+    step_down: z.strictObject({ met: z.literal(true), proposed: z.boolean(), reason: text(500) }).optional(),
   })).max(20),
 });
 
+/** Role history v1.0 (F-002 v15 FR-17): each role's last 20 runs and the suggestions the engine filed. */
+export const roleHistory = z.strictObject({
+  schema: z.literal("role-history/1.0"),
+  roles: z.record(role, z.array(z.strictObject({
+    feature: z.string().regex(/^F-\d{3,6}$/), at: text(40), rung: rungName, attributed: z.number().int().min(0),
+    testing_escalation: z.boolean(), first_try_pass: z.boolean(),
+  })).max(20)),
+  suggestions: z.array(z.strictObject({
+    role, item: hygieneId, direction: z.enum(["up", "down"]), from: rungName, to: rungName.nullable(),
+    state: z.enum(["open", "approved", "rejected", "applied"]), runs_at_filing: z.number().int().min(0),
+  })).max(500),
+});
+
 export const tuningMetrics = z.strictObject({
-  schema: z.literal("tuning-metrics/1.0"),
+  schema: z.enum(["tuning-metrics/1.0", "tuning-metrics/1.2"]),
   updated_at: text(40),
   cost_unit: z.enum(["usd", "plan_usage"]),
   prices: z.strictObject({ source: text(2000), as_of: text(40) }),
   roles: z.record(role, z.strictObject({
-    ladder_order: z.array(rung).max(20),
-    rungs: z.record(z.string().regex(/^\d{1,2}$/), z.strictObject({
+    // v1.2 (F-002 A-15): rung names; v1.0 numbers.
+    ladder_order: z.array(z.union([rung, rungName])).max(60),
+    rungs: z.record(z.union([z.string().regex(/^\d{1,2}$/), rungName]), z.strictObject({
       samples: z.number().int().min(0), passes: z.number().int().min(0),
       tokens: spread, cost_usd: spread, duration_s: spread,
       by_repo: z.record(text(200), z.strictObject({ samples: z.number().int().min(0), passes: z.number().int().min(0) })),

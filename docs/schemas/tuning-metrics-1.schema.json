@@ -4,7 +4,10 @@
   "properties": {
     "schema": {
       "type": "string",
-      "const": "tuning-metrics/1.0"
+      "enum": [
+        "tuning-metrics/1.0",
+        "tuning-metrics/1.2"
+      ]
     },
     "updated_at": {
       "type": "string",
@@ -45,19 +48,37 @@
         "type": "object",
         "properties": {
           "ladder_order": {
-            "maxItems": 20,
+            "maxItems": 60,
             "type": "array",
             "items": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 20
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20
+                },
+                {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$"
+                }
+              ]
             }
           },
           "rungs": {
             "type": "object",
             "propertyNames": {
-              "type": "string",
-              "pattern": "^\\d{1,2}$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{1,2}$"
+                },
+                {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$"
+                }
+              ]
             },
             "additionalProperties": {
               "type": "object",
