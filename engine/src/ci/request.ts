@@ -55,6 +55,19 @@ const testCommand = z.strictObject({
   timeout_minutes: z.number().int().min(1).max(120).default(30),
 });
 
+/** F-026 FR-17: an artifact the job uploads when it fails, such as a fuzzer's crashing input. */
+const artifact = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/, "must be lower case letters, digits and dashes"),
+  path: repoPath,
+});
+
+const testCommandJob = testCommand.extend({
+  /** FR-17: `scheduled` runs only weekly on main and by hand, never on pull requests or pushes. */
+  triggers: z.enum(["all", "scheduled"]).default("all"),
+  artifacts: z.array(artifact).max(3)
+    .refine((xs) => new Set(xs.map((x) => x.name)).size === xs.length, "may not name an artifact twice").default([]),
+});
+
 const coverage = testCommand.extend({
   /** The Cobertura XML report `run` writes (coverage.py `coverage xml`, Jest/Vitest `cobertura`). */
   report: repoPath,
@@ -78,7 +91,7 @@ const osv = z.strictObject({
   timeout_minutes: z.number().int().min(1).max(60).default(15),
 });
 
-export const PARAMS = { "test-command": testCommand, coverage, gitleaks, semgrep, "osv-scanner": osv } as const;
+export const PARAMS = { "test-command": testCommandJob, coverage, gitleaks, semgrep, "osv-scanner": osv } as const;
 export type Params<T extends Template> = z.output<(typeof PARAMS)[T]>;
 
 const ids = z.array(z.string().min(1).max(300)).max(200);

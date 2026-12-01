@@ -1,12 +1,13 @@
 {
   "schema": "ci-catalog/1.0",
   "description": "F-026: the fixed parts of every CI job the engine renders. Change-controlled (H-0284): every pin and every flag rule here was reviewed; a change is a hygiene item. Actions are pinned to full commit SHAs, tools to a version and SHA-256 (S4.3).",
-  "version": 2,
+  "version": 3,
   "runner": "ubuntu-24.04",
   "actions": {
     "checkout": { "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "tag": "v4.4.0" },
     "setup-node": { "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020", "tag": "v4.4.0" },
-    "setup-python": { "uses": "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1", "tag": "v6.3.0" }
+    "setup-python": { "uses": "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1", "tag": "v6.3.0" },
+    "upload-artifact": { "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", "tag": "v7.0.2" }
   },
   "tools": {
     "gitleaks": {
@@ -54,6 +55,8 @@
     "services": "Starts the named service containers on the runner, from images pinned by digest, with throwaway test credentials; nothing outside the job can reach them.",
     "env": "Sets the listed environment variables for the job's commands; names that change how code loads or where packages come from are refused.",
     "branch": "Gates on branch coverage (the report's branch-rate) instead of line coverage.",
-    "schedule": "Also runs weekly on main, so it uses Actions minutes even when nothing changes (billed on private repos)."
+    "schedule": "Also runs weekly on main, so it uses Actions minutes even when nothing changes (billed on private repos).",
+    "scheduled_only": "Runs only weekly on main and when started by hand, never on pull requests or pushes, so it can't be a required check and doesn't count for this feature's CI-only tests. Its failures show on the Actions tab, not on a pull request.",
+    "artifacts": "When the job fails, uploads the listed paths from the runner as a build artifact, kept for 7 days. Anyone who can read the repo can download it (anyone at all for a public repo). The job has no secrets and its checkout keeps no credentials, so it holds only what the job's own commands wrote there."
   }
 }

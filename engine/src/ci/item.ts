@@ -97,13 +97,18 @@ export function ciJobsItem(o: { feature: string; repo: string; jobs: readonly Pl
       ];
     }),
     ...o.jobs.filter((j) => j.scheduled).map((j) => ({ engine: `\`${j.request.job}\` runs on a weekly schedule, up to ${j.timeout} minutes a run. ${catalog.risks.schedule}` })),
+    ...o.jobs.filter((j) => j.scheduledOnly).map((j) => ({ engine: `\`${j.request.job}\`: ${catalog.risks.scheduled_only}` })),
+    ...o.jobs.flatMap((j): Part[] => {
+      if (j.request.action === "remove" || j.request.template !== "test-command" || !j.request.params.artifacts.length) return [];
+      return [{ engine: `\`${j.request.job}\` uploads ${j.request.params.artifacts.map((a) => `\`${a.path}\` as \`${a.name}\``).join(", ")}. ${catalog.risks.artifacts}` }];
+    }),
     ...flagged.map((j) => ({ engine: `\`${j.request.job}\`'s commands name a network tool, an address or a package index the catalog flags: ${j.flags.map((x) => `\`${x.replace(/`/g, "'")}\``).join(", ")}. On a private repo such a command could send the code out.` })),
   ];
   const recommendation: Part[] = flagged.length
     ? [{ engine: `Reject: ${flagged.map((j) => `\`${j.request.job}\``).join(", ")} ${flagged.length > 1 ? "have" : "has"} a flagged command (F-026 SR-6). Rejecting sends your note to the test engineer.` }]
     : o.jobs.every((j) => j.request.action === "remove")
     ? [{ engine: `Approve. The engine then pushes these files on their own branch with the CI token, opens a pull request and merges it once its required checks pass and its files are exactly these.` }]
-    : [{ engine: `Approve. The engine then commits these files to ${o.feature}'s branch with the CI token, so the jobs run on ${o.feature}'s pull request and reach main when you merge it. Then mark ${o.jobs.filter((j) => j.request.action !== "remove").map((j) => `\`${checkName(j.request.job)}\``).join(", ") || "nothing new"} required on main in GitHub's branch settings if ${o.feature} relies on ${o.jobs.length > 1 ? "them" : "it"}.` }];
+    : [{ engine: `Approve. The engine then commits these files to ${o.feature}'s branch with the CI token, so the jobs run on ${o.feature}'s pull request and reach main when you merge it. Then mark ${o.jobs.filter((j) => j.request.action !== "remove" && !j.scheduledOnly).map((j) => `\`${checkName(j.request.job)}\``).join(", ") || "nothing new"} required on main in GitHub's branch settings if ${o.feature} relies on ${o.jobs.length > 1 ? "them" : "it"}.` }];
   return {
     kind: "hygiene",
     title: `CI jobs for ${o.feature} in ${o.repo}: ${names.join(", ")}`.slice(0, 200),

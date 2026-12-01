@@ -1,6 +1,8 @@
 import type { CiChange } from "./item";
 import type { MainView } from "./plan";
 import { coveredCiOnly } from "./plan";
+import { workflowPath } from "./render";
+import YAML from "yaml";
 
 /**
  * F-026 FR-9, FR-11, SR-10, OQ-3 A: whether a feature's pull request must
@@ -26,6 +28,22 @@ export type CiHold =
   | { kind: "mark_required"; why: string; checks: string[] }
   /** A rejected or missing job leaves CI-only tests with nothing to run them; the owner decides. */
   | { kind: "stuck"; why: string };
+
+/**
+ * F-026 FR-17: a scheduled-only job never runs on the pull request, so it
+ * neither covers a CI-only test there nor needs to be a required check. A
+ * job whose file can't be read counts as running on pull requests, as before.
+ */
+function runsOnPr(change: CiChange, job: string): boolean {
+  const f = change.files.find((x) => x.path === workflowPath(job));
+  if (!f?.content) return true;
+  try {
+    const on = (YAML.parse(f.content) as { on?: unknown } | null)?.on;
+    return !(on && typeof on === "object" && !("pull_request" in on));
+  } catch {
+    return true;
+  }
+}
 
 const WAITING = new Set(["open", "deferred", "changes_requested", "research_requested"]);
 
@@ -53,7 +71,7 @@ export function ciHold(o: {
   const missingSpec = o.specJobs.filter((j) => !landedJobs.has(j));
   // A request the engine replaced or withdrew closes without the owner's answer; only the owner's rejection leaves tests orphaned.
   const rejected = o.items.filter((i) => !i.landed && i.change && i.status === "rejected");
-  const landedCover = new Set(landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove").flatMap((j) => coveredCiOnly(j.covers, o.ciOnly, o.criteria))));
+  const landedCover = new Set(landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove" && runsOnPr(i.change!, j.job)).flatMap((j) => coveredCiOnly(j.covers, o.ciOnly, o.criteria))));
   const orphaned = rejected.flatMap((i) => i.change!.jobs.flatMap((j) => coveredCiOnly(j.covers, o.ciOnly, o.criteria))).filter((t) => !landedCover.has(t));
   if (missingSpec.length || orphaned.length) {
     return {
@@ -65,7 +83,7 @@ export function ciHold(o: {
     };
   }
   // OQ-3 A: a job that runs CI-only tests counts only once the owner has made its check required.
-  const need = landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove" && coveredCiOnly(j.covers, o.ciOnly, o.criteria).length).map((j) => j.check));
+  const need = landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove" && runsOnPr(i.change!, j.job) && coveredCiOnly(j.covers, o.ciOnly, o.criteria).length).map((j) => j.check));
   const unmarked = [...new Set(need)].filter((c) => !o.required.includes(c));
   if (unmarked.length) return { kind: "mark_required", why: `mark ${unmarked.join(", ")} required on main: ${unmarked.length > 1 ? "they run" : "it runs"} this feature's CI-only tests`, checks: unmarked };
   return { kind: "none" };
@@ -75,7 +93,7 @@ export function ciHold(o: {
 export function ciOnlyCovered(items: readonly CiItem[], ciOnly: ReadonlyArray<{ test: string }>, criteria: Readonly<Record<string, readonly string[]>> = {}): boolean {
   if (!ciOnly.length) return false;
   const live = items.filter((i) => i.change && (WAITING.has(i.status) || i.status === "approved" || i.landed));
-  const covered = new Set(live.flatMap((i) => i.change!.jobs.flatMap((j) => coveredCiOnly(j.covers, ciOnly, criteria))));
+  const covered = new Set(live.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove" && runsOnPr(i.change!, j.job)).flatMap((j) => coveredCiOnly(j.covers, ciOnly, criteria))));
   return ciOnly.every((t) => covered.has(t.test));
 }
 

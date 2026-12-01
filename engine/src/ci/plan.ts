@@ -33,6 +33,8 @@ export interface PlannedJob {
   file: PlannedFile;
   flags: string[];
   scheduled: boolean;
+  /** FR-17: never runs on a pull request, so it is never a required check. */
+  scheduledOnly?: boolean;
   timeout: number | null;
 }
 
@@ -150,7 +152,7 @@ export function planJobs(raw: readonly unknown[], repo: string, main: MainView):
       }
     }
     if (q.action === "remove") {
-      jobs.push({ request: q, file: { path, content: null, before: mine!.text }, flags: [], scheduled: false, timeout: null });
+      jobs.push({ request: q, file: { path, content: null, before: mine!.text }, flags: [], scheduled: false, scheduledOnly: false, timeout: null });
       continue;
     }
     const out = renderWorkflow(q);
@@ -164,7 +166,7 @@ export function planJobs(raw: readonly unknown[], repo: string, main: MainView):
       continue;
     }
     const s = scheduleOf(q);
-    jobs.push({ request: q, file: { path: out.path, content: out.content, before: mine?.text ?? null }, flags: commandFlags(commandsOf(q)), scheduled: s.scheduled, timeout: s.timeout });
+    jobs.push({ request: q, file: { path: out.path, content: out.content, before: mine?.text ?? null }, flags: commandFlags(commandsOf(q)), scheduled: s.scheduled, scheduledOnly: s.scheduledOnly, timeout: s.timeout });
   }
   return { jobs, refused };
 }

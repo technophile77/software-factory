@@ -23,6 +23,19 @@
 | 7 | Testability | Low | No | AC-4 needs actionlint and zizmor in the factory's own CI. Today the factory CI runs zizmor on its own workflows (H-0147) but not on templates. | SR-11: a factory CI job renders every template with its fixture params and runs pinned actionlint and zizmor on the output. That is a change to `.github/workflows/`, so it needs its own hygiene item (H-0291). |
 | 8 | S5.1, cost | Low | No | A weekly `schedule` keeps running after the feature is done and uses Actions minutes on private repos, which are billed. | SR-12: the hygiene item says which jobs run on a schedule and their timeout. `remove` is offered on the item when the feature that asked for the job is cancelled (F-015 cancel). |
 
+## v6 delta (FR-17, 2026-12-01)
+
+Scope: the `triggers: scheduled` option and failure artifacts on
+`test-command`. Checked against S4.3 (pinning), S6.1 and S8.3 (CI), and
+zizmor's audits on a rendered fixture (actionlint 1.7.12 and zizmor 1.32.0
+at every severity: no findings).
+
+| # | Criterion | Severity | Blocks? | Finding | Recommendation |
+|---|---|---|---|---|---|
+| 9 | S6.1, S8.3 | Low | No | An uploaded artifact can be downloaded by anyone who can read the repo, so a public repo publishes it. The job has no secrets and its checkout keeps no credentials (FR-4, zizmor `artipacked`), so it can hold only what the job's commands wrote, such as a fuzzer's input. | SR-15: upload only on failure, keep 7 days, no hidden files; the item names each path and states who can read it. |
+| 10 | S4.3 | Low | No | A new third-party action enters the catalog. | SR-15: pin `actions/upload-artifact` by full SHA (v7.0.2, released 2026-10-07, past the two-week wait), changed only by a hygiene item (H-0319). |
+| 11 | Testability | Low | No | A scheduled-only job never reports on a pull request, so counting it as covering `ci_only` tests or asking for it to be required would hold a PR forever. | FR-17: it covers no `ci_only` test, and the engine never names it as a check to make required (AC-18). |
+
 ## Threat model (S9.7)
 
 STRIDE over the parts this feature adds: the test engineer's request, the
