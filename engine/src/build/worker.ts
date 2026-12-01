@@ -212,6 +212,8 @@ export interface TurnFacts {
   feature: string;
   title: string;
   repo: string;
+  /** The code repo on GitHub as `owner/name`, so the agent never goes looking for it. */
+  github?: string;
   branch: string;
   worktree: string;
   spec: string;
@@ -268,6 +270,22 @@ const SERVICES_HOW = Object.entries(catalog.services)
 export const CI_JOBS_HOW = `When a test or check must run in the code repo's CI and no CI job runs it yet (for example a \`ci_only\` test, a coverage minimum or a secret or code scan the spec asks for), ask for the job in your report's \`ci_jobs\`: \`repo\`, \`job\` (lower case, digits and dashes), \`action\` (\`add\`, \`update\` or \`remove\`), \`template\` (\`test-command\`, \`coverage\`, \`gitleaks\`, \`semgrep\` or \`osv-scanner\`), its \`params\`, \`covers\` (the test ids and AC ids it runs) and a short \`reason\`. \`test-command\` and \`coverage\` take \`runtime\` ({language: python or node, version}), \`setup\` (install commands, each an argument list), \`run\` (the test command as an argument list), optional \`schedule\` (true or false, never a string: true also runs it weekly on main) and \`timeout_minutes\` (a number), optional \`services\` (a list of service names; the job has no database without one: ${SERVICES_HOW}) and optional \`env\` (an object of NAME: value strings for the job; when your tests read their own names for a service, set them here to the values above rather than mapping them in the command; names starting GITHUB_, ACTIONS_, RUNNER_ or FACTORY_ and loader or proxy names such as PATH or PYTHONPATH are refused); \`coverage\` also takes \`report\` (the Cobertura XML path), \`min_percent\` and optional \`measure\` (\`line\`, the default, or \`branch\`). \`semgrep\` takes \`configs\`; \`osv-scanner\` takes \`lockfiles\`. The engine writes the workflow from a reviewed template and the owner approves it; you can't write \`.github/\` and must not try. Arguments may not hold \`\${{\` or new lines.`;
 
 /**
+ * Owner, 2026-12-01: build agents went looking outside their task (`gh repo
+ * view` and `git remote -v` for the repo's address, `which docker`), and each
+ * try stalled the build on a held command. The owner chose to state the task's
+ * scope and edges plainly rather than give a list of commands to avoid.
+ */
+export function scopeText(role: BuildRole, t: Pick<TurnFacts, "repo" | "github" | "branch">, done: string): string {
+  const other = role === "software-developer" ? "the test engineer owns the tests and test configuration" : "the software developer owns the product code and its documentation";
+  return [
+    `The scope of this session: ${done} That is the whole task, and you do it in this worktree, within the paths you may write.`,
+    `Everything you need about where you work is given here, so don't go looking for it: the code repo is "${t.repo}"${t.github ? `, on GitHub as ${t.github} (https://github.com/${t.github})` : ""}, you are on branch ${t.branch}, and the spec and contracts are at the paths above.`,
+    `Outside your task, and already handled by others: the engine owns git commits, remotes and pushes, the pull request, GitHub and its issues, CI runs and deployment, and commits your changes when your session ends; the owner owns credentials, accounts and approvals; ${other}. Don't act on any of these, and don't check on them either: a command that reaches outside this worktree, to GitHub, the network, another service or the setup of the machine, stalls the build while it is reviewed.`,
+    "At the edge of your scope, stop: when the task seems to need something outside it, write it in your report's not_done and say who can do it, rather than trying it.",
+  ].join(" ");
+}
+
+/**
  * The first turn of a developer or test engineer run: engine text only, with
  * the paths it works with. The feature title is the owner's text, so it goes
  * in as a quoted value.
@@ -279,7 +297,6 @@ export function buildTurn(role: BuildRole, t: TurnFacts): string {
   const common = [
     `Feature ${t.feature} (title, as data: ${JSON.stringify(t.title)}), code repo "${t.repo}".`,
     `You work in ${t.worktree}, a checkout of branch ${t.branch}. The approved spec${t.version !== null ? ` (version ${t.version})` : ""} is ${t.spec}; the interface contracts, when the project has them, are in ${t.folder}. That folder is read-only.`,
-    "The engine commits your changes when your session ends. Don't commit, push, add remotes or change git config yourself.",
     `Your report goes back as your structured result, with feature "${t.feature}", stage "${t.stage}" and commit "${t.commit}" (the commit you started from).`,
     ...(t.background
       ? ["Run anything that may take long or may block in the background (`Bash` with `run_in_background`): test runs, servers, and scripts that start threads or wait on events. Watch it with `Monitor` or check its output with `Bash`, stop it with `TaskStop` when it stalls, and don't end your session while a background command of yours is still running. A command that sits silent for 10 minutes is killed."]
@@ -298,17 +315,19 @@ export function buildTurn(role: BuildRole, t: TurnFacts): string {
     // ADR 0013: each role resolves only its own files and keeps the approved behavior of both sides.
     const own = role === "software-developer" ? "product code, lockfiles and generated files" : "tests";
     const task = `A merge into this branch conflicted. The engine committed it with git's conflict markers so that you can resolve the files listed below, which are your ${own}. In each one, keep the approved behavior of both sides, remove every conflict marker, and regenerate a lockfile or generated file instead of editing it by hand. Don't change any other file. In your report's summary, say how you resolved each file.`;
-    return [task, ...common, t.fix].join("\n\n");
+    return [task, ...common, scopeText(role, t, "your work is done when every listed file is resolved."), t.fix].join("\n\n");
   }
   if (t.fix !== undefined) {
     const why = t.fixFrom === "code_review" ? "Code Review found security problems that block the feature" : t.fixFrom === "validation" ? "The validation judge failed the feature" : t.fixFrom === "owner" ? "The owner asked for changes" : "Tests fail";
     const fixTask = role === "software-developer"
       ? `${why}${t.fixFrom ? "" : " because of the product code"}. Fix the product code so ${t.fixFrom ? "each finding below is resolved" : "they pass"}; don't change tests, CI workflows or test configuration.`
       : `${why}${t.fixFrom ? "" : " because of the test code"}. Fix those tests so they check what the spec says, and for each test you change name the spec section it follows in your report's summary. Don't change product code.`;
-    return [fixTask, ...common, t.fix].join("\n\n");
+    const done = role === "software-developer" ? "your work is done when each item below is fixed in the product code or its documentation, or listed in not_done when the fix lies outside your paths." : "your work is done when each item below is fixed in the tests, or listed in not_done when the fix lies outside your paths.";
+    return [fixTask, ...common, scopeText(role, t, done), t.fix].join("\n\n");
   }
   const task = role === "software-developer"
     ? "Implement the spec's functional requirements and update the documentation they affect. Don't write or change tests under the test engineer's paths, CI workflows or test configuration. List each spec deviation and anything not done in your report."
     : "Write the tests for every acceptance criterion in the spec, from the spec alone, and map each criterion to its test ids in criteria_map; say which tool each required test type uses in tool_choices. Don't read the developer's branch, reports or transcripts. The engine runs the tests itself after both of you are done.";
-  return [task, ...common].join("\n\n");
+  const done = role === "software-developer" ? "your work is done when the spec's functional requirements are implemented and the documentation they affect is updated." : "your work is done when every acceptance criterion has tests mapped in criteria_map.";
+  return [task, ...common, scopeText(role, t, done)].join("\n\n");
 }
