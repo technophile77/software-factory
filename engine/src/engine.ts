@@ -44,7 +44,7 @@ import { HttpPulls, type Pull, type PullsApi } from "./build/pulls";
 import { HttpTokenCheck, type TokenCheckApi, tokenProblems, tokensToCheck } from "./build/token-check";
 import { HttpMerge, type MergeApi, autoMergeFeature, autoMergeHygiene } from "./inbox/auto-merge";
 import { type CiChange, changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "./ci/item";
-import { type CiItem, ciHold, ciOnlyCovered, pushedHead, testedHead, withPending } from "./ci/hold";
+import { type CiItem, approvedOverlay, ciHold, ciOnlyCovered, pushedHead, testedHead, withPending } from "./ci/hold";
 import { type MainView, impostorChecks, planJobs } from "./ci/plan";
 import { CI_TOKEN_MAX_DAYS, CI_TOKEN_RENEW_DAYS, type CiChangeApi, HttpCiChange, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange, loadCiToken } from "./ci/push";
 import { readHeader } from "./ci/render";
@@ -5038,12 +5038,23 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const head = await ctx.repo.head(ctx.branches.feature);
     if (!head) throw new SessionRefused(`the branch ${ctx.branches.feature} is gone`);
     const wt = await prepareWorktree(git, ctx.repo.localDir, path.join(buildRoot(p), f.id, "test-run"), ctx.branches.feature, undefined, head);
+    // F-026 FR-18: approved CI jobs that haven't landed yet are in the test copy only; they still land with the PR.
+    const overlay = p.inbox ? approvedOverlay(await ciItems(p, f), `${ctx.target.owner}/${ctx.target.repo}`) : { items: [], files: [] };
+    for (const x of overlay.files) {
+      if (!/^\.github\/workflows\/factory-[a-z0-9-]+\.yml$/.test(x.path)) continue;
+      const to = path.join(wt.path, ...x.path.split("/"));
+      if (x.content === null) fs.rmSync(to, { force: true });
+      else {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, x.content);
+      }
+    }
     const platform = o.agents?.platform ?? process.platform;
     const runEnv = testEnv(env, platform);
     const n = (await nextBuildReport(p, f.id, "test-engineer", "test_run"));
     const logPath = `runs/${f.id}/test_run/run-${n}.log`;
     const { cases, problem, out } = await runSuite({ git, worktree: wt.path, gitDir: wt.gitDir, build: cmds.build, test: cmds.test, results: cmds.results, env: runEnv, platform, wallMs: caps.testRun.wallTimeMs, maxOutput: caps.testRun.outputBytes, children });
-    const log = await scrubOutput(out.join("\n"));
+    const log = await scrubOutput([...(overlay.items.length ? [`$ approved CI files not yet on the branch, from ${overlay.items.join(", ")} (F-026 FR-18): ${overlay.files.map((x) => x.path).join(", ")}`] : []), ...out].join("\n"));
     const { criteria, tools, ciOnly } = latestCriteria(f);
     // F-026: CI-only tests a requested CI job will run stay pending; stage 9 waits for that job (FR-9).
     const noCheck = ciOnly.length && !(p.inbox && ciOnlyCovered(await ciItems(p, f), ciOnly, criteria)) ? await noRequiredCheck(p, ctx) : false;
