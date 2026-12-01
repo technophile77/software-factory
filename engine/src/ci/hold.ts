@@ -126,14 +126,16 @@ export function testedHead(events: readonly BuildEvent[]): string | null {
  */
 export function withPending(view: MainView, items: ReadonlyArray<CiItem & { merged?: boolean }>, repo: string): MainView {
   const files = new Map(view.workflows.map((w) => [w.path, w.text]));
+  const pending = new Set(view.pending ?? []);
   for (const i of items) {
     if (i.change?.repo !== repo || i.merged || (i.status !== "approved" && !i.landed)) continue;
     for (const x of i.change.files) {
       if (x.content === null) files.delete(x.path);
       else files.set(x.path, x.content);
+      pending.add(x.path);
     }
   }
-  return { ...view, workflows: [...files].map(([path, text]) => ({ path, text })) };
+  return { ...view, workflows: [...files].map(([path, text]) => ({ path, text })), pending: [...pending] };
 }
 
 /**

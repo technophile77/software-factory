@@ -18,6 +18,8 @@ export interface MainView {
   checks: readonly string[];
   /** main's required checks (rulesets and classic protection, F-015 FR-31). */
   required: readonly string[];
+  /** Paths whose text comes from an approved item not yet on main (withPending), not from main itself. */
+  pending?: readonly string[];
 }
 
 export interface PlannedFile {
@@ -157,7 +159,8 @@ export function planJobs(raw: readonly unknown[], repo: string, main: MainView):
     }
     const out = renderWorkflow(q);
     if (mine && mine.text === out.content) {
-      refused.push({ job: q.job, why: `${path} on main is already what this update asks for` });
+      // N-0004: an approved item's file isn't on main yet; naming main sent the owner looking for it there.
+      refused.push({ job: q.job, why: main.pending?.includes(path) ? `${path} is already approved as this update asks for; it lands with the feature's pull request` : `${path} on main is already what this update asks for` });
       continue;
     }
     const problems = renderedProblems(out.path, out.content);

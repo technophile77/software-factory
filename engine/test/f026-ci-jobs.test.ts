@@ -449,6 +449,8 @@ describe("F-026 v5: approved jobs land in the feature's pull request (FR-8, FR-1
     const plan = planJobs([update], "mesbot", pending);
     expect(plan.refused).toEqual([]);
     expect(plan.jobs[0]!.file.before).toBe(rec.files[0]!.content);
+    // N-0004: the same request again names the approval, not main.
+    expect(planJobs([{ ...contract, action: "update" }], "mesbot", pending).refused[0]!.why).toBe(`${workflowPath("contract")} is already approved as this update asks for; it lands with the feature's pull request`);
     expect(withPending(EMPTY, [{ id: "H-0002", status: "open", change: rec, landed: false }], "o/mesbot").workflows).toEqual([]);
     expect(withPending(EMPTY, [{ id: "H-0002", status: "approved", change: rec, landed: false }], "o/other").workflows).toEqual([]);
   });
