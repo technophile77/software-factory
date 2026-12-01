@@ -1,7 +1,7 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Draft v20 (tier bands A-26, local viewer command; v19 approved 2026-12-01 05:40Z)
+- **Status:** Approved v20 (owner, 2026-12-01 06:16Z, decision card, as drafted)
 - **Requested by / date:** Alex, 2026-11-10
 - **Spec version:** 19
 
@@ -301,7 +301,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
-| 20 | 2026-12-01 | Increment 3c: derived complexity from tier bands in the ladder (A-26, Model ladder v1.2, Role history v1.1); calibration batches kept in promptfoo's database and the `factory-engine calibration view` command (FR-25) | Draft (A-26 approved 2026-12-01 06:04Z by decision card) |
+| 20 | 2026-12-01 | Increment 3c: derived complexity from tier bands in the ladder (A-26, Model ladder v1.2, Role history v1.1); calibration batches kept in promptfoo's database and the `factory-engine calibration view` command (FR-25) | Approved 2026-12-01 06:16Z (decision card, as drafted; A-26 chosen 06:04Z) |
 | 19 | 2026-12-01 | Calibration is asked for with `factory-engine calibrate <role>`, which files one inbox item with the estimate and cap that the owner approves (A-24, channel v1.14); seed trial estimates in the ladder until a rung has 3 measured runs (A-25, Model ladder v1.1) | Approved 2026-12-01 05:40Z (decision card, as drafted; A-24, A-25 chosen 05:13Z) |
 | 18 | 2026-12-01 | Gate-role calibration tasks: Calibration task v1.0 and its checks (A-23); 12 master tasks for the security reviewer and validation judge, two per tier | Approved (owner, 2026-12-01 03:53Z, decision card) |
 | 17 | 2026-12-01 | Increment 3 decisions: gate roles calibrate first (A-21), calibration started by an engine command (A-22); Calibration result v1.1 (rung names; `proposed_rung` null when nothing passes or the batch stopped); FR-23 runs trials where real runs run (ADR 0026); increment 3 split into 3a (engine side) and 3b (gate tasks, command) | Approved (owner, 2026-12-01 03:37Z, decision card) |

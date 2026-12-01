@@ -1406,7 +1406,7 @@ agent's environment (SR-2).
 
 ## Model ladder — v1.2
 
-- Status: Approved (v1.0: F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card); v1.1 (F-002 v19 A-25) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.2 (F-002 v20 A-26) draft, awaiting owner approval
+- Status: Approved (v1.0: F-002 v14 A-15, A-16, H-0315; owner, 2026-12-01 03:01Z, decision card); v1.1 (F-002 v19 A-25) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.2 (F-002 v20 A-26) approved by the owner, 2026-12-01 06:16Z (decision card, as drafted)
 - Owner decision: F-002 FR-1, A-15, A-16
 - Used by: engine (reads), owner (approves changes)
 - Compatibility: as for inbox items.
@@ -1500,7 +1500,7 @@ was proposed, such as "no selected transcripts").
 
 ## Role history — v1.1
 
-- Status: Approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card); v1.1 (F-002 v20 FR-16) draft, awaiting owner approval
+- Status: Approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card); v1.1 (F-002 v20 FR-16) approved by the owner, 2026-12-01 06:16Z (decision card, as drafted)
 - Owner decision: F-002 FR-17, A-5, A-17
 - Used by: engine (writes; reads A-5 triggers), owner (reads)
 - Compatibility: as for inbox items.
