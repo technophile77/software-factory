@@ -1556,10 +1556,10 @@ From v1.2 (F-002 A-15), `schema` is `tuning-metrics/1.2` and the keys of
 
 ---
 
-## Calibration result — v1.0
+## Calibration result — v1.1
 
-- Status: Approved
-- Owner decision: F-002 A-8
+- Status: Approved (v1.0); v1.1 draft, awaiting owner approval (F-002 v17)
+- Owner decision: F-002 A-8; v1.1 A-15
 - Used by: engine (writes), orchestrator (files the hygiene item), owner
 - Compatibility: as for inbox items.
 
@@ -1582,6 +1582,11 @@ config repo's `factory/state` branch.
   }]
 }
 ```
+
+**v1.1 (F-002 v17).** `schema` is `calibration-result/1.1`. `rung` and
+`proposed_rung` are rung names (`claude-sonnet-5-5@medium`), and
+`proposed_rung` is `null` when no rung passed or the batch stopped at its
+cap (FR-9, SR-9). Only the engine writes it.
 
 ---
 

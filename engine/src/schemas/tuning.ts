@@ -60,8 +60,9 @@ export const tuningMetrics = z.strictObject({
   })),
 });
 
+/** Calibration result v1.1 (F-002 A-15): rung names; nothing wrote v1.0. */
 export const calibrationResult = z.strictObject({
-  schema: z.literal("calibration-result/1.0"),
+  schema: z.enum(["calibration-result/1.0", "calibration-result/1.1"]),
   reason: z.enum(["initial", "owner_request", "step_down_check"]),
   source: text(100),
   ladder_version: text(100),
@@ -70,7 +71,7 @@ export const calibrationResult = z.strictObject({
   stopped_at_cap: z.boolean(),
   roles: z.array(z.strictObject({
     role,
-    tried: z.array(z.strictObject({ rung, trials: z.number().int().min(0), passes: z.number().int().min(0), tokens: z.number().int().min(0), cost_usd: z.number().min(0), passed: z.boolean() })).max(20),
-    proposed_rung: rung,
+    tried: z.array(z.strictObject({ rung: z.union([rung, rungName]), trials: z.number().int().min(0), passes: z.number().int().min(0), tokens: z.number().int().min(0), cost_usd: z.number().min(0), passed: z.boolean() })).max(40),
+    proposed_rung: z.union([rung, rungName]).nullable(),
   })).max(20),
 });
