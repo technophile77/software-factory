@@ -8,7 +8,7 @@ import { type ChangedFile, diffHash } from "../src/inbox/auto-merge";
 import type { IssueComment } from "../src/inbox/github-issues";
 import { ciHold, ciOnlyCovered, type CiItem, pushedHead, testedHead, withPending } from "../src/ci/hold";
 import { changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "../src/ci/item";
-import { type MainView, blobSha, commandFlags, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
+import { type MainView, blobSha, commandFlags, coveredCiOnly, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
 import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange } from "../src/ci/push";
 import { Git } from "../src/git";
 import { Children } from "../src/proc";
@@ -350,6 +350,18 @@ describe("F-026 the pull request waits for its CI jobs (FR-9 to FR-11, SR-10, OQ
     expect(specCiJobs(spec, "mesbot")).toEqual(["contract"]);
     expect(ciHold({ ...base, ciOnly: [], specJobs: ["contract"], items: [] })).toMatchObject({ kind: "stuck" });
     expect(ciHold({ ...base, ciOnly: [], specJobs: ["contract"], mainJobs: ["contract"], items: [] })).toEqual({ kind: "none" });
+  });
+
+  it("mesbot D-0069: a job that covers an AC id covers that AC's tests, so a rejected request naming the files leaves nothing orphaned", () => {
+    const byAc: CiItem = { id: "H-0401", status: "approved", landed: true, change: { ...rec, jobs: rec.jobs.map((j) => ({ ...j, covers: ["AC-03"] })) } };
+    const criteria = { "AC-03": ["tests/test_deploy.py::test_lock"], "AC-04": ["tests/other.py::test_x"] };
+    expect(ciHold({ ...base, items: [item("rejected"), byAc] })).toMatchObject({ kind: "stuck" });
+    expect(ciHold({ ...base, criteria, required: ["factory-contract"], items: [item("rejected"), byAc] })).toEqual({ kind: "none" });
+    expect(ciHold({ ...base, criteria, items: [item("rejected"), byAc] })).toMatchObject({ kind: "mark_required", checks: ["factory-contract"] });
+    expect(ciOnlyCovered([{ ...byAc, status: "open", landed: false }], ciOnly, criteria)).toBe(true);
+    expect(coveredCiOnly(["AC-04"], ciOnly, criteria)).toEqual([]);
+    expect(coveredCiOnly(["tests/test_deploy.py"], [{ test: "tests/test_deploy.py::test_lock" }])).toEqual(["tests/test_deploy.py::test_lock"]);
+    expect(coveredCiOnly(["toString"], ciOnly, criteria)).toEqual([]);
   });
 
   it("SR-10: CI-only tests stay pending while a live request covers every one of them", () => {

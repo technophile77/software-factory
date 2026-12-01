@@ -36,6 +36,8 @@ export function ciHold(o: {
   /** FR-11: jobs the spec's configuration changes table names for this repo, and the factory jobs on main. */
   specJobs: readonly string[];
   mainJobs: readonly string[];
+  /** The test engineer's criteria map, so a job that covers an AC id covers its tests. */
+  criteria?: Readonly<Record<string, readonly string[]>>;
 }): CiHold {
   const waiting = o.items.filter((i) => WAITING.has(i.status));
   const landing = o.items.filter((i) => i.status === "approved" && !i.landed);
@@ -51,8 +53,8 @@ export function ciHold(o: {
   const missingSpec = o.specJobs.filter((j) => !landedJobs.has(j));
   // A request the engine replaced or withdrew closes without the owner's answer; only the owner's rejection leaves tests orphaned.
   const rejected = o.items.filter((i) => !i.landed && i.change && i.status === "rejected");
-  const landedCover = new Set(landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove").flatMap((j) => j.covers)));
-  const orphaned = rejected.flatMap((i) => i.change!.jobs.flatMap((j) => coveredCiOnly(j.covers, o.ciOnly))).filter((t) => !landedCover.has(t));
+  const landedCover = new Set(landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove").flatMap((j) => coveredCiOnly(j.covers, o.ciOnly, o.criteria))));
+  const orphaned = rejected.flatMap((i) => i.change!.jobs.flatMap((j) => coveredCiOnly(j.covers, o.ciOnly, o.criteria))).filter((t) => !landedCover.has(t));
   if (missingSpec.length || orphaned.length) {
     return {
       kind: "stuck",
@@ -63,17 +65,17 @@ export function ciHold(o: {
     };
   }
   // OQ-3 A: a job that runs CI-only tests counts only once the owner has made its check required.
-  const need = landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove" && coveredCiOnly(j.covers, o.ciOnly).length).map((j) => j.check));
+  const need = landed.flatMap((i) => i.change!.jobs.filter((j) => j.action !== "remove" && coveredCiOnly(j.covers, o.ciOnly, o.criteria).length).map((j) => j.check));
   const unmarked = [...new Set(need)].filter((c) => !o.required.includes(c));
   if (unmarked.length) return { kind: "mark_required", why: `mark ${unmarked.join(", ")} required on main: ${unmarked.length > 1 ? "they run" : "it runs"} this feature's CI-only tests`, checks: unmarked };
   return { kind: "none" };
 }
 
 /** FR-29 with F-026: CI-only tests stay pending, not incomplete, while a requested job will run them. */
-export function ciOnlyCovered(items: readonly CiItem[], ciOnly: ReadonlyArray<{ test: string }>): boolean {
+export function ciOnlyCovered(items: readonly CiItem[], ciOnly: ReadonlyArray<{ test: string }>, criteria: Readonly<Record<string, readonly string[]>> = {}): boolean {
   if (!ciOnly.length) return false;
   const live = items.filter((i) => i.change && (WAITING.has(i.status) || i.status === "approved" || i.landed));
-  const covered = new Set(live.flatMap((i) => i.change!.jobs.flatMap((j) => coveredCiOnly(j.covers, ciOnly))));
+  const covered = new Set(live.flatMap((i) => i.change!.jobs.flatMap((j) => coveredCiOnly(j.covers, ciOnly, criteria))));
   return ciOnly.every((t) => covered.has(t.test));
 }
 
