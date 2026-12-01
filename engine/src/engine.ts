@@ -76,13 +76,17 @@ import { type EndpointLookup } from "./config/endpoint-address";
 import { RoleAssignmentError, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
 import { type Endpoint, EndpointsError, readEndpointsFile } from "./config/endpoints";
 import { LADDER_FILE, type Ladder, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
+import { RungChangeError, rungBranch, setRung } from "./tuning/apply";
 import { stepUpItem } from "./tuning/item";
+import { type Sample, buildMetrics } from "./tuning/metrics";
 import { type RoleHistory, addToHistory, answerSuggestion, buildRunReview, emptyHistory, recordSuggestion, triggers } from "./tuning/review";
-import { roleHistory, runReview } from "./schemas/tuning";
+import { roleHistory, runReview, tuningMetrics as tuningMetricsSchema } from "./schemas/tuning";
 import { jsonFileContent, parseJsonFile } from "./schemas/json-file";
 
 /** F-002 FR-17 (Role history v1.0), on factory/state. */
 const HISTORY_FILE = "tuning/history.json";
+/** F-002 FR-18 (Tuning metrics v1.2), on factory/state. */
+const METRICS_FILE = "tuning/metrics.json";
 import { Models, MODELS_FILE, readDefaultModels } from "./config/models";
 import { LIMITS_FILE, Limits, LimitsError, agentLimits, stReviewLimits, containerLimits, manifestLimits, maxPageBytes, mergeLimits, readDefaultLimits, readinessLimits, roleContainerLimits, worktreeLimits, buildLimits } from "./config/limits";
 import { Manifest, interviewSignIn, type InterviewSignIn, manifestName, readManifest } from "./config/manifest";
@@ -94,7 +98,7 @@ import { type ImportResult, PROJECTS_DIR, type ProjectEntry, importPathsFile, li
 import { type ProjectMachine, projectMachine } from "./project-life";
 import { PinStore, comparePin, pinnedKeys } from "./config/pins";
 import { ConfirmIo, confirmProject as runConfirm } from "./config/confirm";
-import { CAPABILITIES, CLAUDE_CODE_VERSION, ENGINE_JSON, FEATURE_ID_RE, GITHUB_API_BASE, BUILD_STAGE, GITHUB_WEB_BASE, INTERVIEW_STAGE, MAX_RESUMES, PATHS_FILE, SERVED_CHANNEL_VERSION } from "./constants";
+import { CAPABILITIES, CLAUDE_CODE_VERSION, ENGINE_JSON, FEATURE_ID_RE, GITHUB_API_BASE, BUILD_STAGE, GITHUB_WEB_BASE, INTERVIEW_STAGE, MANIFEST_FILE, MAX_RESUMES, PATHS_FILE, SERVED_CHANNEL_VERSION } from "./constants";
 import { type EvalParts, type EvaluationInput, type EvaluationSummary, EvaluationNotNeeded, applyEvaluationAnswer, runEvaluation } from "./evaluation/evaluate";
 import { gatewayPart2 } from "./evaluation/gateway-part2";
 import { type EvalContext, type RoleDefinition, effectivePolicy, endpointScope, liveKeySource, resolveRoleDefinition } from "./evaluation/live";
@@ -3112,7 +3116,17 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       if (e.action !== "approved" && e.action !== "rejected") return done("record_only");
       const h = answerSuggestion(await readRoleHistory(p), r.id, e.action);
       await p.state_repo!.commit([{ path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, h, roleHistory) }], `${r.id}: rung suggestion ${e.action}`);
-      return done(e.action === "approved" ? "rung_change_approved" : "rung_change_rejected");
+      if (e.action === "rejected") return done("rung_change_rejected");
+      const role = String(r.effect?.role ?? ""), to = typeof r.effect?.to === "string" ? r.effect.to : null;
+      if (!to) return done("record_only");
+      try {
+        const pr = await openRungPr(p, r.id, role, to);
+        await p.inbox!.engineComment(r.id, `The change is in pull request #${pr} on the config repo. Merge it, then run git pull --ff-only in the config repo and restart the engine.`).catch(() => undefined);
+      } catch (err) {
+        log.warn(`${r.id}: the rung change pull request wasn't opened (${engineWords(err)}).`);
+        await p.inbox!.engineComment(r.id, `The engine couldn't open the pull request for this change: ${engineWords(err)}. Set settings.agents.${role}.rung: ${to} in the manifest yourself, or answer again once it's fixed.`).catch(() => undefined);
+      }
+      return done("rung_change_approved");
     }
     // F-026 FR-8, FR-10: an approved CI job item lands as approved; a rejection's note waits for the test engineer.
     // Before the cancelled check, so the removal SR-12 offers for a cancelled feature can land.
@@ -3505,6 +3519,73 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return raw ? parseJsonFile(HISTORY_FILE, raw, roleHistory) : emptyHistory();
   }
 
+  /** The code repo each feature built (A-7: samples are tagged by member repo), read once from its signed-off spec. */
+  const featureRepos = new Map<string, string>();
+  async function featureRepo(p: Project, fid: string): Promise<string> {
+    const k = `${p.name}:${fid}`;
+    if (featureRepos.has(k)) return featureRepos.get(k)!;
+    let name = "";
+    const f = p.features.get(fid);
+    const so = f?.state.readiness.signedOff;
+    const specPath = f?.state.lastSpecReady?.spec_path;
+    if (so && specPath) {
+      try {
+        name = targetRepo((await readFileAt(git, p.real!, so.commit, specPath, 1024 * 1024, "The spec")).toString("utf8"), p.manifest!.repos).name;
+      } catch {
+        // An unreadable spec leaves the samples untagged ("unknown"), not the metrics unwritten.
+      }
+    }
+    featureRepos.set(k, name);
+    return name;
+  }
+
+  /**
+   * F-002 FR-18: the tuning metrics from every run review on factory/state,
+   * with `current` in place of its feature's stored one. Costs are the Agent
+   * SDK's dollar figures in both budget modes until plan usage can be read (A-20).
+   */
+  async function tuningMetrics(p: Project, current: z.infer<typeof runReview>) {
+    const reviews = [current];
+    for (const e of await p.state_repo!.list("runs").catch(() => [])) {
+      if (!e.path.endsWith("/review.json") || e.path.endsWith(`/${current.feature}/review.json`)) continue;
+      const raw = await p.state_repo!.read(e.path.slice(e.path.indexOf("runs/"))).catch(() => null);
+      if (!raw) continue;
+      try {
+        reviews.push(parseJsonFile(e.path, raw, runReview));
+      } catch {
+        log.warn(`${p.name}: ${e.path} isn't a valid run review; the tuning metrics leave it out.`);
+      }
+    }
+    const samples: Sample[] = [];
+    for (const r of reviews) {
+      const repo = await featureRepo(p, r.feature);
+      for (const x of r.roles) samples.push({ role: x.role, rung: x.rung, repo, tokens: x.usage.input_tokens + x.usage.output_tokens, cost: x.usage.cost_usd, duration_s: x.usage.duration_s, pass: x.first_try_pass });
+    }
+    return buildMetrics(samples, p.ladder?.order ?? [], { at: iso(clock.now()), priceSource: "Agent SDK total_cost_usd (F-002 A-13)", priceAsOf: iso(clock.now()).slice(0, 10) });
+  }
+
+  /**
+   * F-002 FR-15 (v16 A-19): an approved rung change goes to the config repo as
+   * a pull request on `hygiene/<item>` holding the one-line manifest edit; the
+   * owner merges it. Opened once; the engine never merges it.
+   */
+  async function openRungPr(p: Project, itemId: string, role: string, to: string): Promise<number> {
+    const slug = await configSlug(p);
+    const api = leased(p, o.ciChange ? o.ciChange(p.token!) : new HttpCiChange(p.token!, log, GITHUB_API_BASE), CI_WRITES);
+    const branch = rungBranch(itemId);
+    const open = await api.findPull(slug, branch);
+    if (open) return open.number;
+    const fetched = await p.state_repo!.fetchConfigMain(p.token!, gitBase);
+    if (!fetched) throw new RungChangeError("the config repo on GitHub has no main branch");
+    const before = await git.readBlob(p.real!, fetched.remote, MANIFEST_FILE);
+    if (!before) throw new RungChangeError(`${MANIFEST_FILE} isn't on the config repo's main`);
+    const content = setRung(before.toString("utf8"), role, to);
+    const title = `${itemId}: ${role} rung to ${to}`;
+    await api.pushFiles(slug, fetched.remote, branch, [{ path: MANIFEST_FILE, content, before: before.toString("utf8") }], `${title}\n\nApproved in ${itemId} (F-002 FR-15).`);
+    const pr = await api.createPull(slug, { title, head: branch, base: "main", body: `Sets \`settings.agents.${role}.rung: ${to}\`, approved by the owner in ${itemId} (F-002 FR-12, FR-15). Merge it, then run \`git pull --ff-only\` in the config repo and restart the engine (F-023 FR-17).` });
+    return pr.number;
+  }
+
   /** The `<fid>:<events>` each feature run was last reviewed at, so the build loop's passes review it once. */
   const reviewedAt = new Map<string, number>();
 
@@ -3548,9 +3629,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         history = recordSuggestion(history, t, id);
       }
       const reviewFile = `runs/${f.id}/review.json`;
+      const metrics = await tuningMetrics(p, review);
       await p.state_repo!.commit([
         { path: reviewFile, content: jsonFileContent(reviewFile, review, runReview) },
         { path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, history, roleHistory) },
+        { path: METRICS_FILE, content: jsonFileContent(METRICS_FILE, metrics, tuningMetricsSchema) },
       ], `${f.id}: run review (F-002)`);
     } catch (e) {
       log.warn(`${f.id}: the run review wasn't written (${engineWords(e)}).`);
