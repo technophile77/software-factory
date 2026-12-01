@@ -1,9 +1,9 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Approved v16 (A-19 revised to a config repo pull request, A-20 added; owner, 2026-12-01 03:22Z, decision cards)
+- **Status:** Approved v17 (owner sign-off 2026-12-01 03:37Z, decision card)
 - **Requested by / date:** Alex, 2026-11-10
-- **Spec version:** 16
+- **Spec version:** 17
 
 ## 1. Objective and business purpose
 Run each agent on the cheapest model and lowest effort level that still does
@@ -65,7 +65,7 @@ agent up to a stronger model or higher effort is always the owner's call.
 | FR-19 | Project evaluator: when the project's software spec is complete, and again when the owner asks, an evaluator agent reads it and files a Product decision proposing the complexity preset, with per-role reasons (for example: many interfaces raise the test engineer's tier; untrusted input raises the security reviewer's). It never sets rungs; calibration does. |
 | FR-20 | Per-task complexity: before stage 5 of each feature, the project evaluator rates the feature's complexity and predicts the rung each role will need. The prediction and the rung actually needed are recorded in the run review, giving the evaluator's running accuracy. |
 | FR-22 | Calibration trials and transcript replays (FR-7, FR-13) run on promptfoo, driven by engine code (ADR 0023, A-7). The engine builds one promptfoo evaluation per role and rung: each task is a test case, the trial count is promptfoo's `repeat` (5, A-2), and each objective check (A-9) is a promptfoo assertion that calls the engine's check code. The analyst's rubric grader is a promptfoo `llm-rubric` assertion whose grading provider is also the engine adapter. The engine reads promptfoo's results and applies the pass bar, floors, ladder order and hygiene items itself. |
-| FR-23 | Every model call promptfoo makes goes through one custom provider, the engine adapter, which hands the trial to the engine's session runner, so the trial runs under the role's policy and in its container (SR-1, SR-2). promptfoo's built-in model providers are not used and promptfoo holds no API key or credential. Because the engine makes every call, calibration works on a subscription plan and on F-013 endpoints the same way as real runs. |
+| FR-23 | Every model call promptfoo makes goes through one custom provider, the engine adapter, which hands the trial to the engine's session runner, so the trial runs under the role's policy and in its container (SR-1, SR-2). promptfoo's built-in model providers are not used and promptfoo holds no API key or credential. Because the engine makes every call, calibration works on a subscription plan and on F-013 endpoints the same way as real runs. **v17:** "its container" means wherever real runs of the role run; until Beta that is the owner's PC in a worktree (ADR 0026), the same as real runs. |
 | FR-24 | The adapter keeps a running total of a batch's cost. When the next trial would pass the SR-9 cap, it stops the evaluation through promptfoo's `abortSignal` and the engine keeps the results so far. |
 | FR-25 | promptfoo's own result files and database live in an engine-owned folder outside Git (`PROMPTFOO_CONFIG_DIR`), with promptfoo's response cache off, so every trial really runs. The Calibration result v1.0 file remains the record; promptfoo's files are working data. The owner can open them in promptfoo's web viewer on demand; the engine starts it bound to 127.0.0.1 only, reading only that folder (OQ-3). |
 | FR-26 | A role's ladder in a project is the master ladder plus the endpoint rungs (`<endpoint>/<model>`, F-013 FR-1) of the endpoints the project lists in `settings.endpoints`, each only while it has a passing F-017 record on this PC, and only for a role F-013 allows (SR-9: read-only roles; gate roles take an endpoint only as an advisory pass, FR-10). An unavailable endpoint rung is skipped by calibration with its reason (§ 6). An endpoint rung chosen for a role is written as F-013's `model` with a Claude `fallback`; F-013's keys are unchanged. |
@@ -194,6 +194,8 @@ each role attributed a failure in that run.
 | A-18 | **What is attributed in increment 2 (Product).** Only the causes the engine already records (table above); the other rows are listed in each review as not tracked yet until a later change tracks them. | Owner, 2026-12-01 (decision card) | Approved |
 | A-19 | **Applying an approved rung change (Product).** ~~The engine commits it to the project config repo's `main` itself~~ **v16:** the engine opens a pull request on the config repo with the one-line change; the owner merges it, then pulls and restarts (FR-15). F-023 FR-17 is unchanged. | Owner, 2026-12-01 (decision card; revised 03:22Z by decision card) | Approved |
 | A-20 | **Cost measure on a subscription plan, for now (Product).** The engine can't read how much of the plan a Claude run used, so metrics rank rungs by the Agent SDK's dollar figure in both budget modes (`cost_unit: usd`) until it can; A-1's plan-usage measure replaces it then. | Owner, 2026-12-01 03:22Z (decision card) | Approved |
+| A-21 | **Which roles calibrate first (Product).** Master calibration tasks come first for the gate roles, the security reviewer and validation judge (F-013 OQ-4's order), so the endpoint advisory pass can be measured; the other roles keep their approved rung until their tasks follow. | Owner, 2026-12-01 03:33Z (decision card) | Approved |
+| A-22 | **Starting a calibration before the evaluator exists (Interfaces).** `factory-engine calibrate <project> <role>` shows the estimated cost (FR-8), waits for the owner's yes, runs the tier from the manifest's `complexity` (`moderate` when unset), and files one hygiene item with the result (FR-9). Increment 5's evaluator starts initial calibration itself. | Owner, 2026-12-01 03:32Z (decision card) | Approved |
 | A-13 | **Where cost figures come from (Product).** A Claude run's cost is the Agent SDK's own `total_cost_usd`; a run on an F-013 endpoint uses LiteLLM's price table; FR-1's hand-kept prices only where neither has one. This applies to every agent run (FR-3), not only to calibration trials, so a role's real runs and its calibration trials are measured the same way for the ladder order (FR-18). On a subscription plan A-1's plan-usage measure still applies. ADR 0023 set this for trials; extending it to every run is new in v13. | ADR 0023 (trials); owner approved for every run, 2026-11-13 (decision card) | Approved |
 
 ### Master calibration tasks per role (shape, not content)
@@ -274,7 +276,7 @@ All changes are additive (A-8):
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [x] Assumptions explicit and approved (A-1 to A-20; A-14 to A-20 approved 2026-12-01)
+- [x] Assumptions explicit and approved (A-1 to A-22; A-14 to A-22 approved 2026-12-01)
 - [x] Blocking decisions resolved (v13: OQ-1 to OQ-3 decided; Security and Testability Review re-review done)
 
 ## 12. Change log
@@ -292,6 +294,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
+| 17 | 2026-12-01 | Increment 3 decisions: gate roles calibrate first (A-21), calibration started by an engine command (A-22); Calibration result v1.1 (rung names; `proposed_rung` null when nothing passes or the batch stopped); FR-23 runs trials where real runs run (ADR 0026); increment 3 split into 3a (engine side) and 3b (gate tasks, command) | Approved (owner, 2026-12-01 03:37Z, decision card) |
 | 16 | 2026-12-01 | A-19 revised: an approved rung change becomes a config repo pull request the owner merges (F-023 FR-17 unchanged); A-20: metrics use the SDK's dollar figure in both budget modes for now | Owner, 2026-12-01 03:22Z (decision cards) |
 | 15 | 2026-12-01 | Increment 2 decisions: engine writes the run review (A-17), recorded causes only (A-18), engine commits approved rung changes (A-19); Run review v1.1, Role history v1.0, Tuning metrics v1.2 (H-0318); derived complexity moves to increment 3 | Owner, 2026-12-01 (A-17 to A-19 by decision cards at 03:10Z; v15, H-0317, H-0318 signed off 03:12Z) |
 | 14 | 2026-12-01 | Aligned with F-013 and F-017: rung names (A-15), endpoint rungs per project after F-017 (FR-26), master ladder (A-16), build increments (A-14, § 13) | Owner, 2026-12-01 (decision cards: A-14, A-16; v14 sign-off with A-15 and H-0315 at 03:01Z) |
@@ -302,6 +305,6 @@ All changes are additive (A-8):
 |---|---|---|
 | 1 | Per-project model and effort per role: master ladder file, `settings.agents.<role>.rung`, the engine runs each role on its resolved rung and records model, effort, rung, tokens, cost and duration in the agent report | FR-1, FR-2, FR-3, FR-26 (manifest validation); AC-1, AC-2, AC-23 |
 | 2 | Run reviews, failure attribution, history, metrics, step-up suggestions and applying them; a step-down trigger records that transcripts are needed | FR-10 to FR-12, FR-14, FR-15, FR-17, FR-18; AC-8 to AC-10, AC-13 to AC-15, AC-17 |
-| 3 | Calibration on promptfoo with master tasks; derived complexity (needs the tiers) | FR-4, FR-7 to FR-9, FR-16, FR-22 to FR-25; AC-3 to AC-5, AC-16, AC-21, AC-22, AC-24 |
+| 3 | Calibration on promptfoo with master tasks; derived complexity (needs the tiers). **v17:** 3a the engine side (pinned promptfoo, child process, adapter, cost cap, pass bar, climb, Calibration result v1.1); 3b master tasks for the security reviewer and validation judge (A-21), their trial runner, and the `calibrate` command (A-22) | FR-4, FR-7 to FR-9, FR-16, FR-22 to FR-25; AC-3 to AC-5, AC-16, AC-21, AC-22, AC-24 |
 | 4 | Transcript tasks and step-down checks | FR-5, FR-6, FR-13; AC-6, AC-7, AC-11, AC-12, AC-17 |
 | 5 | Project evaluator advice | FR-19 to FR-21; AC-18 to AC-20 |
