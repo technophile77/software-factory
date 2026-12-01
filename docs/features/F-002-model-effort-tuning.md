@@ -1,7 +1,7 @@
 # Feature: Model and effort tuning per agent
 
 - **Id:** F-002
-- **Status:** Draft v15 (increment 2 decisions: A-17 to A-19; v14 approved 2026-12-01 03:01Z)
+- **Status:** Approved v15 (increment 2 decisions A-17 to A-19; owner, 2026-12-01 03:12Z, decision card)
 - **Requested by / date:** Alex, 2026-11-10
 - **Spec version:** 15
 
@@ -291,7 +291,7 @@ All changes are additive (A-8):
 | 10 | 2026-11-10 | A-11 approved; A-12 approved with the stricter bar (90% of last 30) | Owner, 2026-11-10 |
 | 11 | 2026-11-10 | Security and Testability Review security review: SR-2 tightened, SR-7 to SR-10 added, abuse cases added; readiness gate passed | Owner, 2026-11-10 (PR #8 merged) |
 | 12 | 2026-11-10 | A-1: on a subscription plan, cost is plan usage used; calibration counts against the budget (ADR 0012) | Owner, 2026-11-10 (decision card) |
-| 15 | 2026-12-01 | Increment 2 decisions: engine writes the run review (A-17), recorded causes only (A-18), engine commits approved rung changes (A-19); Run review v1.1, Role history v1.0, Tuning metrics v1.2 (H-0318); derived complexity moves to increment 3 | Draft (A-17 to A-19 approved 2026-12-01 by decision cards) |
+| 15 | 2026-12-01 | Increment 2 decisions: engine writes the run review (A-17), recorded causes only (A-18), engine commits approved rung changes (A-19); Run review v1.1, Role history v1.0, Tuning metrics v1.2 (H-0318); derived complexity moves to increment 3 | Owner, 2026-12-01 (A-17 to A-19 by decision cards at 03:10Z; v15, H-0317, H-0318 signed off 03:12Z) |
 | 14 | 2026-12-01 | Aligned with F-013 and F-017: rung names (A-15), endpoint rungs per project after F-017 (FR-26), master ladder (A-16), build increments (A-14, § 13) | Owner, 2026-12-01 (decision cards: A-14, A-16; v14 sign-off with A-15 and H-0315 at 03:01Z) |
 | 13 | 2026-11-13 | Calibration and replays run on promptfoo (ADR 0023): A-7 revised; FR-1, FR-3 cost sources (A-13 new); FR-22 to FR-25, AC-21 to AC-24; constraints, edge cases, dependencies; Security and Testability Review re-review adds SR-11 to SR-13; OQ-1 to OQ-3 decided (child process, review accepted, local viewer) | Owner, 2026-11-13 (decision cards) |
 

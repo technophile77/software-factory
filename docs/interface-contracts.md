@@ -1432,7 +1432,7 @@ are never listed here (F-013 FR-1).
 
 ## Run review — v1.1
 
-- Status: Approved (v1.0); v1.1 draft, awaiting owner approval (F-002 v15, H-0318)
+- Status: Approved (v1.0); v1.1 approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card)
 - Owner decision: F-002 A-8; v1.1 F-002 A-15, A-17, A-18
 - Used by: engine (writes, from v1.1 alone; reads triggers), owner
 - Compatibility: as for inbox items.
@@ -1479,7 +1479,7 @@ was proposed, such as "no selected transcripts").
 
 ## Role history — v1.0
 
-- Status: Draft, awaiting owner approval (F-002 v15, H-0318)
+- Status: Approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card)
 - Owner decision: F-002 FR-17, A-5, A-17
 - Used by: engine (writes; reads A-5 triggers), owner (reads)
 - Compatibility: as for inbox items.
@@ -1507,7 +1507,7 @@ while one is open (FR-14) or within 5 runs of a rejected one (§ 6).
 
 ## Tuning metrics — v1.2
 
-- Status: Approved (v1.0); v1.1 draft, awaiting owner approval (H-0015); v1.2 draft, awaiting owner approval (F-002 v15, H-0318)
+- Status: Approved (v1.0); v1.1 draft, awaiting owner approval (H-0015); v1.2 approved (F-002 v15, H-0318; owner, 2026-12-01 03:12Z, decision card)
 - Owner decision: F-002 A-1, A-8; v1.1 adds the cost unit (owner, 2026-11-10, decision card)
 - Used by: engine (writes; orders the ladder), orchestrator and owner (read)
 - Compatibility: as for inbox items.
