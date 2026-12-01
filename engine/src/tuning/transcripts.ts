@@ -15,7 +15,8 @@ export type ReplayRole = ReplayRecord["role"];
 
 /** A-29: the roles increment 4 records and replays. */
 export const REPLAY_ROLES: readonly ReplayRole[] = ["security-reviewer", "validation-judge"];
-export const TRANSCRIPTS_FILE = "calibration/transcripts.json";
+/** On factory/state since F-002 v23 (A-35), next to the role history. */
+export const TRANSCRIPTS_FILE = "tuning/transcripts.json";
 /** A-10: a role's set replaces master tasks once it has this many, at least one of them hard. */
 export const TRANSCRIPTS_MIN = 5;
 

@@ -56,7 +56,7 @@ import { PR_RECORD_SCHEMA, type PrRecord } from "./schemas/pr-record";
 import { type CheckoutState, changedPaths, checkoutState } from "./build/checkout-state";
 import { type LoadedTask, type JudgeTask, type Tier, TASKS_DIR, TIERS, TaskError, checkTask, loadTasks } from "./calibration/tasks";
 import { CAP_FACTOR, CALIBRATED_ROLES, CalibrationRefused, type ClimbOutcome, REPEAT, type TrialUnit, climb, estimate, rungPasses, rungsToTry, trialEstimate } from "./calibration/calibrate";
-import { calibrateItem, calibratedItem, ratingItem, replayItem, stepDownItem, transcriptsItem, transcriptsRemoveItem } from "./tuning/item";
+import { calibrateItem, calibratedItem, ratingItem, replayItem, stepDownItem } from "./tuning/item";
 import { REPLAY_ROLES, type ReplayRecord, TRANSCRIPTS_FILE, type TranscriptSet, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, isReplayRole, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies } from "./tuning/transcripts";
 import { materialize } from "./calibration/fixture";
 import { type TrialRunner, runBatch } from "./calibration/driver";
@@ -931,6 +931,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     await loadFeatures(p);
     await checkRemote(p);
     await checkConfigBehind(p);
+    await carryOverTranscripts(p);
   }
 
   /** OQ-3: a project held for a pins confirm keeps its inbox; the token is looked up under the pinned name, never the changed manifest's. */
@@ -3182,39 +3183,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       return done("rung_change_approved");
     }
-    // F-002 A-28: approved transcripts go into the config repo's set as a pull request the owner merges.
-    if (type === "transcripts") {
-      if (e.action !== "approved") return done("record_only");
-      const add = String(r.effect?.ids ?? "").split(" ").filter(Boolean).flatMap((id) => {
-        const rec = readReplay(p, id);
-        return rec && isReplayRole(rec.record.role) ? [{ id, role: rec.record.role, sha256: rec.sha256, hard: rec.record.hard }] : [];
-      });
-      if (!add.length) return done("record_only");
-      try {
-        const pr = await openConfigPr(p, r.id, TRANSCRIPTS_FILE, (before) => {
-          const set = before === null ? emptySet() : parseJsonFile(TRANSCRIPTS_FILE, Buffer.from(before), transcriptSet);
-          return jsonFileContent(TRANSCRIPTS_FILE, addToSet(set, add, r.id), transcriptSet);
-        }, `${r.id}: calibration transcripts`, `Adds ${add.map((a) => `\`${a.id}\``).join(", ")} to \`${TRANSCRIPTS_FILE}\`, approved by the owner in ${r.id} (F-002 A-28). Merge it, then run \`git pull --ff-only\` in the config repo.`);
-        await p.inbox!.engineComment(r.id, `The change is in pull request #${pr} on the config repo. Merge it, then run git pull --ff-only in the config repo.`).catch(() => undefined);
-      } catch (err) {
-        log.warn(`${r.id}: the transcripts pull request wasn't opened (${engineWords(err)}).`);
-        await p.inbox!.engineComment(r.id, `The engine couldn't open the pull request for this change: ${engineWords(err)}.`).catch(() => undefined);
-      }
-      return done("transcripts_approved");
-    }
-    // F-002 A-28, § 6: records that can't be replayed come out of the set the same way.
-    if (type === "transcripts_remove") {
+    // F-002 A-35: an item filed before v23, answered now, changes the set on factory/state directly.
+    if (type === "transcripts" || type === "transcripts_remove") {
       if (e.action !== "approved") return done("record_only");
       const ids = String(r.effect?.ids ?? "").split(" ").filter(Boolean);
-      try {
-        const pr = await openConfigPr(p, r.id, TRANSCRIPTS_FILE, (before) => {
-          const set = before === null ? emptySet() : parseJsonFile(TRANSCRIPTS_FILE, Buffer.from(before), transcriptSet);
-          return jsonFileContent(TRANSCRIPTS_FILE, removeFromSet(set, ids), transcriptSet);
-        }, `${r.id}: remove calibration transcripts`, `Removes ${ids.map((x) => `\`${x}\``).join(", ")} from \`${TRANSCRIPTS_FILE}\`, approved by the owner in ${r.id} (F-002 § 6).`);
-        await p.inbox!.engineComment(r.id, `The change is in pull request #${pr} on the config repo.`).catch(() => undefined);
-      } catch (err) {
-        await p.inbox!.engineComment(r.id, `The engine couldn't open the pull request for this change: ${engineWords(err)}.`).catch(() => undefined);
-      }
+      await changeTranscripts(p, (set) => (type === "transcripts" ? addToSet(set, replayEntries(p, ids), r.id) : removeFromSet(set, ids)), `${r.id}: calibration transcripts`);
       return done("transcripts_approved");
     }
     // F-002 A-30: an approved step-down replay runs in the background; a rejected one counts like a rejected suggestion.
@@ -3816,11 +3789,13 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         }
       }
       // A-28: at most one new record per gate role from this run, hard cases first, in one item.
+      // A-35: kept straight away, with nothing for the owner to answer.
       const picks = pickProposals(await featureReplays(p, f.id), set);
-      if (picks.length) {
-        // Not tied to the feature: an open item on it would hold its pull request (F-015 FR-18).
-        await p.inbox!.file(transcriptsItem({ feature: f.id, add: picks }));
-        review.transcripts_proposed = picks.map((x) => ({ role: x.role, ref: x.id, action: "add" as const }));
+      const kept = addToSet(set, replayEntries(p, picks.map((x) => x.id)));
+      const added = kept.transcripts.slice(set.transcripts.length);
+      if (added.length) {
+        review.transcripts_proposed = added.map((x) => ({ role: x.role, ref: x.id, action: "add" as const }));
+        log.info(`${f.id}: kept ${added.map((x) => x.id).join(", ")} as calibration transcripts (F-002 A-35).`);
       }
       const reviewFile = `runs/${f.id}/review.json`;
       const metrics = await tuningMetrics(p, review);
@@ -3828,6 +3803,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         { path: reviewFile, content: jsonFileContent(reviewFile, review, runReview) },
         { path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, history, roleHistory) },
         { path: METRICS_FILE, content: jsonFileContent(METRICS_FILE, metrics, tuningMetricsSchema) },
+        ...(added.length ? [{ path: TRANSCRIPTS_FILE, content: jsonFileContent(TRANSCRIPTS_FILE, kept, transcriptSet) }] : []),
       ], `${f.id}: run review (F-002)`);
     } catch (e) {
       log.warn(`${f.id}: the run review wasn't written (${engineWords(e)}).`);
@@ -6166,15 +6142,58 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return out;
   }
 
-  /** Transcript set v1.0 at the config commit the engine runs; empty when the file isn't there or isn't valid. */
+  /** Transcript set v1.0 on factory/state (A-35); empty when the file isn't there or isn't valid. */
   async function readTranscriptSet(p: Project): Promise<TranscriptSet> {
-    const raw = await readFileAt(git, p.real!, p.manifest!.commit, TRANSCRIPTS_FILE, 1024 * 1024, "The transcript set").catch(() => null);
+    const raw = await p.state_repo!.read(TRANSCRIPTS_FILE).catch(() => null);
     if (!raw) return emptySet();
     try {
       return parseJsonFile(TRANSCRIPTS_FILE, raw, transcriptSet);
     } catch (e) {
       log.warn(`${p.name}: ${TRANSCRIPTS_FILE} isn't a valid transcript set (${engineWords(e)}); no transcripts are used.`);
       return emptySet();
+    }
+  }
+
+  /** The set entries for kept records that are here and belong to a gate role; any other id is skipped. */
+  function replayEntries(p: Project, ids: readonly string[]): Array<{ id: string; role: ReplayRecord["role"]; sha256: string; hard: boolean }> {
+    return ids.flatMap((id) => {
+      const rec = readReplay(p, id);
+      return rec && isReplayRole(rec.record.role) ? [{ id, role: rec.record.role, sha256: rec.sha256, hard: rec.record.hard }] : [];
+    });
+  }
+
+  /** A-35: one change to the set, committed and pushed by the engine; a failure is logged and the set stays as it was. */
+  async function changeTranscripts(p: Project, change: (set: TranscriptSet) => TranscriptSet, why: string): Promise<void> {
+    try {
+      const before = await readTranscriptSet(p);
+      const after = change(before);
+      if (JSON.stringify(after) === JSON.stringify(before)) return;
+      await p.state_repo!.commit([{ path: TRANSCRIPTS_FILE, content: jsonFileContent(TRANSCRIPTS_FILE, after, transcriptSet) }], why);
+      await pushState(p);
+      const ids = (s: TranscriptSet) => new Set(s.transcripts.map((t) => t.id));
+      const added = [...ids(after)].filter((x) => !ids(before).has(x));
+      const gone = [...ids(before)].filter((x) => !ids(after).has(x));
+      log.info(`${p.name}: ${why}: calibration transcripts${added.length ? ` kept ${added.join(", ")}` : ""}${gone.length ? ` removed ${gone.join(", ")}` : ""} (F-002 A-35).`);
+    } catch (e) {
+      log.warn(`${p.name}: ${why}: the transcript set wasn't changed (${engineWords(e)}).`);
+    }
+  }
+
+  /**
+   * A-35, once per start: transcripts items from before v23 leave the inbox.
+   * An approved one's records join the set, oldest item first, under the same
+   * limit; an open one is withdrawn, as nothing about transcripts waits on the owner now.
+   */
+  async function carryOverTranscripts(p: Project): Promise<void> {
+    if (!p.inbox || !p.state_repo) return;
+    const items = (await p.inbox.records()).filter((r) => r.effect?.type === "transcripts" || r.effect?.type === "transcripts_remove");
+    const byId = (a: { id: string }, b: { id: string }) => Number(a.id.slice(2)) - Number(b.id.slice(2));
+    const approved = items.filter((r) => r.effect?.type === "transcripts" && r.status === "approved").sort(byId);
+    if (approved.length) {
+      await changeTranscripts(p, (set) => approved.reduce((s, r) => addToSet(s, replayEntries(p, String(r.effect?.ids ?? "").split(" ").filter(Boolean)), r.id), set), "approved transcripts items carried over");
+    }
+    for (const r of items.filter((x) => x.status === "open")) {
+      await p.inbox.withdraw(r.id, "the engine now keeps calibration transcripts itself (F-002 A-35).").catch((e) => log.warn(`${r.id}: not withdrawn (${engineWords(e)}).`));
     }
   }
 
@@ -6636,7 +6655,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       await p.state_repo!.commit([{ path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, h, roleHistory) }], `${item}: step-down replay ended`);
       await pushState(p);
-      if (missing.length) await p.inbox!.file(transcriptsRemoveItem({ ids: [...new Set(missing)] })).catch((err) => log.warn(`${item}: the removal item wasn't filed (${engineWords(err)}).`));
+      if (missing.length) await changeTranscripts(p, (set) => removeFromSet(set, [...new Set(missing)]), `${item}: transcripts that can't be replayed`);
       const lines = done.map((d) => `${d.move.role} on ${d.move.to}: ${d.trials ? `${d.passes}/${d.trials}, ${d.passed ? "passed" : "didn't pass"}` : "not run"}${d.why ? ` (${d.why})` : ""}`);
       await p.inbox!.engineComment(item, `Step-down replay finished. ${lines.join("; ")}. It cost $${cost.toFixed(2)} of the $${approvedEstimate.toFixed(2)} estimate. The result is ${file} on factory/state.${filed}`).catch(() => undefined);
       log.info(`${p.name}: step-down replay ${item} ended, $${cost.toFixed(2)}.`);

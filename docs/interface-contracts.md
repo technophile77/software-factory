@@ -1708,30 +1708,33 @@ and gives the role `first` unchanged (SR-6).
 
 ## Transcript set — v1.0
 
-- Status: Approved (F-002 v21 A-28; owner, 2026-12-01 06:56Z, decision card, as drafted)
-- Owner decision: F-002 FR-6, A-7, A-10, A-28
-- Used by: engine (proposes changes, reads), owner (approves and merges)
+- Status: Approved (F-002 v21 A-28; owner, 2026-12-01 06:56Z, decision card, as drafted). Location and `item` changed by F-002 v23 A-35 (owner, 2026-12-01 23:31Z, decision card, as drafted).
+- Owner decision: F-002 FR-6, A-7, A-10, A-28, A-35
+- Used by: engine (writes and reads)
 - Compatibility: as for inbox items.
 
-**Location:** `calibration/transcripts.json` in the project config repo,
-changed only through a pull request the engine opens when the owner approves
-a hygiene item (A-28). It replaces the `calibration/transcripts.yaml` that
-A-7 named (H-0240: agent data is JSON).
+**Location:** `tuning/transcripts.json` on the project config repo's
+`factory/state` branch, written only by the engine (A-35). Until v23 it was
+`calibration/transcripts.json` on the config repo's main, changed through an
+owner-approved hygiene item; it replaced the `calibration/transcripts.yaml`
+that A-7 named (H-0240: agent data is JSON).
 
 ```json
 {
   "schema": "transcript-set/1.0",
   "transcripts": [
-    { "id": "F-012/security-reviewer-1", "role": "security-reviewer", "sha256": "<64 hex>", "hard": true, "item": "H-0400" }
+    { "id": "F-012/security-reviewer-1", "role": "security-reviewer", "sha256": "<64 hex>", "hard": true }
   ]
 }
 ```
 
 Each entry names a Replay record and pins the SHA-256 of its file; a record
-that is missing or no longer matches is skipped and proposed for removal
-(§ 6). `item` is the hygiene item that approved the entry. A role's entries
-replace master tasks in its calibrations once there are 5, one of them
-`hard` (A-10), and are what a step-down replay runs (FR-13, A-30).
+that is missing or no longer matches is skipped and taken out of the set
+(§ 6). `item` (optional) is the hygiene item an entry was carried over from,
+for entries approved before v23. A role takes entries until it has 5, one of
+them `hard`; with 5 and none `hard` it takes only a `hard` one (A-35). A
+role's entries replace master tasks in its calibrations once there are 5, one
+of them `hard` (A-10), and are what a step-down replay runs (FR-13, A-30).
 
 ---
 
