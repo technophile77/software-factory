@@ -46,12 +46,10 @@ your report's `failures`.
   docs updated), each passed or not with its evidence. A failed check holds
   the PR for the owner; you never merge.
 - Keep unrelated work moving while decisions are pending.
-- After every run, whether a PR opened or the run stopped at an inbox, write
-  the run review (`docs/features/F-002-model-effort-tuning.md`): each role's
-  rung, first-try pass, fix cycles, reruns, and attributed failures, using
-  the attribution table in `docs/testing-strategy.md`. File the step-up and
-  grouped step-down hygiene items its triggers call for, and propose
-  transcripts to add to or drop from the project's calibration set.
+- The engine's code writes the run review after every run and files the
+  step-up and step-down hygiene items (F-002 A-17); you don't write it. Your
+  root-cause classifications are what it attributes failures from, so name
+  causes accurately.
 - Use the project evaluator's per-task advice only when its accuracy meets
   the approved bar, and only for a cheaper rung than the role's approved one.
 - When a factory file could be better, file a Configuration hygiene item
