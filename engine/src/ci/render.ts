@@ -125,11 +125,16 @@ function steps(r: Extract<CiJobRequest, { action: "add" | "update" }>): Step[] {
           : [{ name: "Scan history", run: SCAN_ALL }]),
       ];
     }
-    case "semgrep":
+    case "semgrep": {
+      const configs = r.params.configs.map((c) => `--config ${shellQuote(c)}`).join(" ");
+      if (!r.params.report_warnings) return [checkout(), { name: "Semgrep", run: `semgrep scan ${configs} --metrics=off --disable-nosem --error` }];
+      // F-026 FR-23: the ERROR run decides the job; the WARNING run only reports, so it has no --error.
       return [
         checkout(),
-        { name: "Semgrep", run: `semgrep scan ${r.params.configs.map((c) => `--config ${shellQuote(c)}`).join(" ")} --metrics=off --disable-nosem --error` },
+        { name: "Semgrep (ERROR fails the job)", run: `semgrep scan ${configs} --severity ERROR --metrics=off --disable-nosem --error` },
+        { name: "Semgrep warnings (report only)", if: "always()", run: `semgrep scan ${configs} --severity WARNING --metrics=off --disable-nosem` },
       ];
+    }
     case "osv-scanner": {
       const t = catalog.tools["osv-scanner"];
       const target = r.params.lockfiles.length ? r.params.lockfiles.map((l) => `-L ${shellQuote(l)}`).join(" ") : "--recursive --no-resolve .";
