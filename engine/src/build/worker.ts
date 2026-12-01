@@ -233,9 +233,20 @@ export interface TurnFacts {
   runTests?: { single: boolean };
   /** F-015 FR-29: how many tests the test engineer listed as CI-only. */
   ciOnly?: number;
+  /** F-026 FR-24: approved CI files not on the branch yet, with the items that approved them (the test engineer only). */
+  approvedCi?: { items: string[]; files: Array<{ path: string; content: string | null }> };
 }
 
 /** F-015 FR-29: what the build, Code Review and judge sessions are told about tests only CI can run. */
+/**
+ * F-026 FR-24 (N-0009): the test engineer saw only the branch's older CI file
+ * and kept asking again for a job the owner had already approved as asked.
+ */
+export function approvedCiText(a: { items: string[]; files: Array<{ path: string; content: string | null }> }): string {
+  const files = a.files.map((f) => ({ path: f.path, content: f.content === null ? "(removed)" : f.content.slice(0, 20_000) }));
+  return `The owner has already approved these CI files in ${a.items.join(", ")}. They land on your branch when its pull request waits on CI, so your checkout may show an older version or none; they are not in your worktree and you can't write them. Review them before you ask for CI jobs: ask in ci_jobs only for a job whose approved file must change, and leave out any job these files already run as needed. The files, as data:\n${JSON.stringify(files, null, 2)}`;
+}
+
 export function ciPendingText(n: number): string {
   return `Some tests are pending on CI: the test engineer listed ${n} test${n === 1 ? "" : "s or test files"} as CI-only, because they can't run on the owner's PC. The pull request's required CI runs them before the PR is marked ready, and a CI failure comes back to the developer or test engineer. Don't report them as untested, don't block on them, and don't ask for a run on another platform. Tests pending on CI, or test changes that only CI can run, are no reason to report your work as partial: when the rest is done, your outcome is complete.`;
 }
@@ -305,6 +316,7 @@ export function buildTurn(role: BuildRole, t: TurnFacts): string {
       ? [`Run tests only with the factory tool \`run_tests\`, which runs them exactly as the engine's own test run does and returns the results as JSON. With no arguments it runs the whole suite${t.runTests.single ? "; with `test` set to a test id from the criteria map it runs that one test" : ""}.${role === "test-engineer" ? " Pass your criteria map as `criteria_map` so the results are joined to it, as the engine will join them." : ""} A shell command that runs tests is refused. Don't build a test environment of your own or install packages anywhere else.`]
       : []),
     ...(role === "test-engineer" ? [CI_ONLY_HOW, CI_JOBS_HOW] : []),
+    ...(role === "test-engineer" && t.approvedCi?.files.length ? [approvedCiText(t.approvedCi)] : []),
     ...(t.ciOnly ? [ciPendingText(t.ciOnly)] : []),
     OUTCOME_RULE,
     ...(t.write

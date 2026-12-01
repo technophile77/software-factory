@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-11-27 ("how is the test engineer
   supposed to add test to CI today?"; "Spec it"; "f5 should use the new
   ability to propose CI jobs")
-- **Spec version:** 11
+- **Spec version:** 12 (draft, awaiting the owner's sign-off)
 - **Depends on:** F-011 (one inbox, hygiene items and their auto-merge),
   F-015 (build to PR: SR-2 token, SR-3 CI files denied, FR-28 configuration
   changes table, FR-29 CI-only tests, FR-31 required checks), F-020 (JSON
@@ -93,6 +93,7 @@ write a workflow file, and nothing lands without the owner's approval.
 | FR-21 | **The test run waits for the owner's answer on a CI item.** While a CI item for the feature's code repo is open (filed and not yet answered), the stage 6 test run doesn't start; the engine logs which items it waits for. Any answer starts it: an approval puts the approved files in the run (FR-18), and a rejection or deferral runs it without them. Found in mesbot F-005, where test run 59 started 8 seconds before the owner approved H-0014 and its failures came back as T-0014. |
 | FR-22 | **Secret scan with a weekly run and a pull-request range (owner, 2026-12-01 19:20Z, decision card "Add both options to the template").** `gitleaks` takes three optional params. (a) `schedule` (default false) also runs the full-history scan weekly on main, at the engine's spread time or (b) `schedule_cron` (FR-19 rules; refused without `schedule`). (c) `pr_range` (default false): on a pull request the job scans only the pull request's own commits (`--log-opts="$BASE_SHA..$HEAD_SHA"`), with both SHAs passed to the step through `env:` from the pull request event and never written into the script; pushes to main, runs started by hand and the weekly run still scan the full history. The hygiene item states `pr_range`'s risk from the catalog. The catalog's version is unchanged, as no pin changed and existing renders stay byte for byte the same. Found in mesbot F-005, whose FR-21 asks for both. |
 | FR-23 | **Semgrep reports warnings without failing on them (owner, 2026-12-01 22:25Z, decision card "Add a report-only run option").** `semgrep` takes optional `report_warnings` (default false). When set, the job runs the same rule sets twice: once with `--severity ERROR --error`, which alone decides the job, and once with `--severity WARNING` and no `--error`, always run, whose findings show in the job log only. Without it the file is as before. No pin or tool changes. Found in mesbot F-005, whose FR-22 asks for ERROR findings to fail and WARNING findings to be reported. |
+| FR-24 | **The test engineer reviews approved CI files (owner, 2026-12-01 23:47Z: "let the test engineer review the file").** Each test engineer turn gets, as data, the content of every approved CI file for the feature's code repo that isn't on the feature branch yet (the FR-18 overlay set), with the item that approved it, and is told these land when the pull request waits on CI, so its checkout may show an older version or none. It asks in `ci_jobs` only for a job whose approved file must change. Nothing is written into its worktree, so it can't commit the files. A request that would change nothing is logged only, never shown to the owner (N-0009). Found in mesbot F-005 (N-0004, N-0009). |
 
 ## 4. Acceptance criteria
 
@@ -124,6 +125,7 @@ write a workflow file, and nothing lands without the owner's approval.
 | AC-24 | Given a CI item the feature filed that is still open, then the stage 6 test run doesn't start and the log names the item; once the owner answers it, the run starts, with the approved files if approved. Items for other repos, and approved, rejected or deferred items, don't hold the run. | FR-21 |
 | AC-25 | Given a `gitleaks` request with `schedule`, `schedule_cron` and `pr_range`, then the workflow has the weekly cron, a pull-request step that scans `BASE..HEAD` with the SHAs from `env:` and no expression in its script, and a full-history step for every other event; it passes the rule check, and the item states the range's risk. Without them the file is as before, and `schedule_cron` without `schedule` is refused. | FR-22 |
 | AC-26 | Given a `semgrep` request with `report_warnings: true`, then the workflow has an ERROR run with `--error` and a WARNING run with `if: always()` and no `--error`, and it passes the rule check; without it the workflow is as before. | FR-23 |
+| AC-27 | Given an approved CI item whose files aren't on the feature branch, then the test engineer's turn holds each file's path, content and approving item, and its worktree doesn't have them; given none, the turn says nothing about approved CI files. Given a request equal to an approved file, then no notice is filed. | FR-24 |
 
 ## 5. Constraints
 
@@ -263,3 +265,4 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | 9 | 2026-12-01 | FR-20, AC-23: Code Review and the validation judge see approved CI files that haven't landed yet. Found in mesbot F-005 (D-0074) | Owner (decision card 2026-12-01 17:19Z; approved as drafted 17:21Z) |
 | 10 | 2026-12-01 | FR-21, AC-24: the stage 6 test run waits for the owner's answer on an open CI item (decision card 19:20Z, "Wait for my CI answer"). FR-22, AC-25: `gitleaks` takes a weekly run and a pull-request range. Found in mesbot F-005 (H-0014, T-0014, FR-21) | Owner (decision cards 2026-12-01 19:20Z; approved as drafted 21:33Z) |
 | 11 | 2026-12-01 | FR-23, AC-26: `semgrep` may report WARNING findings in a second run that doesn't fail the job. Found in mesbot F-005 (FR-22) | Owner (decision card 2026-12-01 22:25Z; approved as drafted 23:16Z) |
+| 12 | 2026-12-01 | FR-24, AC-27: the test engineer gets the approved CI files that haven't landed, so it stops asking again for jobs already approved. Found in mesbot F-005 (N-0009) | Draft |
