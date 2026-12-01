@@ -75,7 +75,14 @@ import { TreeSnapshot, readFileAt, resolveFactoryVersion } from "./config/factor
 import { type EndpointLookup } from "./config/endpoint-address";
 import { RoleAssignmentError, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
 import { type Endpoint, EndpointsError, readEndpointsFile } from "./config/endpoints";
-import { LADDER_FILE, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
+import { LADDER_FILE, type Ladder, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
+import { stepUpItem } from "./tuning/item";
+import { type RoleHistory, addToHistory, answerSuggestion, buildRunReview, emptyHistory, recordSuggestion, triggers } from "./tuning/review";
+import { roleHistory, runReview } from "./schemas/tuning";
+import { jsonFileContent, parseJsonFile } from "./schemas/json-file";
+
+/** F-002 FR-17 (Role history v1.0), on factory/state. */
+const HISTORY_FILE = "tuning/history.json";
 import { Models, MODELS_FILE, readDefaultModels } from "./config/models";
 import { LIMITS_FILE, Limits, LimitsError, agentLimits, stReviewLimits, containerLimits, manifestLimits, maxPageBytes, mergeLimits, readDefaultLimits, readinessLimits, roleContainerLimits, worktreeLimits, buildLimits } from "./config/limits";
 import { Manifest, interviewSignIn, type InterviewSignIn, manifestName, readManifest } from "./config/manifest";
@@ -279,6 +286,8 @@ interface Project extends ProjectStatus {
   limits: Limits | null;
   sources: AgentSources | null;
   models: Models | null;
+  /** F-002: the master ladder of the project's factory version, or null when it has none. */
+  ladder?: Ladder | null;
   state_repo: StateRepo | null;
   features: Map<string, FeatureInterview>;
   sessions: SessionManager | null;
@@ -693,11 +702,13 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       await masterTree.prefetch([LIMITS_FILE, MODELS_FILE, LADDER_FILE], 64 * 1024);
       const merged = mergeLimits(await readDefaultLimits(git, o.masterRepo, masterCommit, masterTree), manifestLimits(m.raw));
       // F-002 FR-2: each role's rung from the manifest, else the master default; the map holds rung names from here on.
-      const models = resolveRoleRungs(await readDefaultModels(masterTree), await readLadder(masterTree), m.raw);
+      const ladder = await readLadder(masterTree);
+      const models = resolveRoleRungs(await readDefaultModels(masterTree), ladder, m.raw);
       if (!merged.above.length) {
         p.sources = await resolveAgentSources({ git, masterRepo: o.masterRepo, masterCommit, configRepo: p.real!, configCommit: m.commit, manifest: m.raw, masterTree });
         p.limits = merged.limits;
         p.models = models;
+        p.ladder = ladder;
         return true;
       }
       above = merged.above;
@@ -3096,6 +3107,13 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
       return done("record_only");
     }
+    // F-002 FR-12, FR-14: the owner's answer on a rung suggestion is kept in the role history; nothing else changes yet.
+    if (type === "rung_change") {
+      if (e.action !== "approved" && e.action !== "rejected") return done("record_only");
+      const h = answerSuggestion(await readRoleHistory(p), r.id, e.action);
+      await p.state_repo!.commit([{ path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, h, roleHistory) }], `${r.id}: rung suggestion ${e.action}`);
+      return done(e.action === "approved" ? "rung_change_approved" : "rung_change_rejected");
+    }
     // F-026 FR-8, FR-10: an approved CI job item lands as approved; a rejection's note waits for the test engineer.
     // Before the cancelled check, so the removal SR-12 offers for a cancelled feature can land.
     if (type === "ci_jobs") {
@@ -3481,6 +3499,64 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   }
 
   /** Records one build action, and the feature's stage when the action moves it to another (ADR 0031: the log is the truth). */
+  /** F-002 FR-17: the project's role history on factory/state, empty when there is none yet. */
+  async function readRoleHistory(p: Project): Promise<RoleHistory> {
+    const raw = await p.state_repo!.read(HISTORY_FILE);
+    return raw ? parseJsonFile(HISTORY_FILE, raw, roleHistory) : emptyHistory();
+  }
+
+  /** The `<fid>:<events>` each feature run was last reviewed at, so the build loop's passes review it once. */
+  const reviewedAt = new Map<string, number>();
+
+  /**
+   * F-002 FR-10 to FR-14, FR-17 (v15 A-17, A-18): once a feature's run ends
+   * (its PR is ready, or it stopped at an item), engine code writes its run
+   * review from the agent reports and build events, adds it to the role
+   * history and files the step-up items the history calls for. A failure here
+   * is logged and never stops the build.
+   */
+  async function reviewRun(p: Project, f: FeatureInterview, outcome: "pr_opened" | "stopped"): Promise<void> {
+    const key = `${p.name}:${f.id}`;
+    const at = f.state.build.events.length;
+    if (reviewedAt.get(key) === at) return;
+    reviewedAt.set(key, at);
+    try {
+      const reports: Array<{ role: string; rung: string; usage?: RunUsage }> = [];
+      for (const e of await p.state_repo!.list(`runs/${f.id}`).catch(() => [])) {
+        if (!e.path.endsWith(".json") || e.path.endsWith("/review.json")) continue;
+        const raw = await p.state_repo!.read(e.path.slice(e.path.indexOf("runs/"))).catch(() => null);
+        if (!raw) continue;
+        let r: { role?: unknown; rung?: unknown; model?: unknown; usage?: RunUsage };
+        try {
+          r = JSON.parse(raw.toString("utf8"));
+        } catch {
+          continue;
+        }
+        const rung = typeof r.rung === "string" ? r.rung : typeof r.model === "string" ? r.model : null;
+        if (typeof r.role === "string" && rung) reports.push({ role: r.role, rung, ...(r.usage ? { usage: r.usage } : {}) });
+      }
+      const review = buildRunReview({ feature: f.id, outcome, reports, events: f.state.build.events, readinessSendBacks: f.state.readinessSendBacks });
+      let history = addToHistory(await readRoleHistory(p), review, iso(clock.now()));
+      for (const t of triggers(history, review, p.ladder ?? null)) {
+        const entry = review.roles.find((x) => x.role === t.role)!;
+        if (t.kind === "down_unproven") {
+          entry.step_down = { met: true, proposed: false, reason: t.reason };
+          continue;
+        }
+        const id = await p.inbox!.file({ ...stepUpItem(t), feature: f.id });
+        entry.suggestions_filed.push(id);
+        history = recordSuggestion(history, t, id);
+      }
+      const reviewFile = `runs/${f.id}/review.json`;
+      await p.state_repo!.commit([
+        { path: reviewFile, content: jsonFileContent(reviewFile, review, runReview) },
+        { path: HISTORY_FILE, content: jsonFileContent(HISTORY_FILE, history, roleHistory) },
+      ], `${f.id}: run review (F-002)`);
+    } catch (e) {
+      log.warn(`${f.id}: the run review wasn't written (${engineWords(e)}).`);
+    }
+  }
+
   async function recordBuild(f: FeatureInterview, action: BuildAction, data: Record<string, unknown> = {}): Promise<BuildState> {
     const { machine, refused } = buildMachine(f.state.build.actions);
     if (refused) throw new Error(`the build's recorded actions stop at ${refused.action}`);
@@ -4405,6 +4481,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         await waitForCi(p, f);
         if (machineState(f) === "ci_wait") return;
       } else if (state === "pr_ready") {
+        await reviewRun(p, f, "pr_opened");
         await watchPullRequest(p, f);
         if (machineState(f) === "pr_ready") return;
       } else {
@@ -4413,6 +4490,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         if (state === "blocked" && last?.action === "refused" && !(p.inbox?.waitingOn(f.id) ?? []).length) {
           await refusalItem(p, f, typeof last.key === "string" ? last.key : "refused", typeof last.title === "string" ? last.title : `${f.id} can't open its pull request`, String(last.why ?? "a check before the pull request failed"));
         }
+        if (state === "blocked") await reviewRun(p, f, "stopped");
         // Blocked and final states wait on the owner.
         return;
       }

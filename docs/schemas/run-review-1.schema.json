@@ -4,7 +4,10 @@
   "properties": {
     "schema": {
       "type": "string",
-      "const": "run-review/1.0"
+      "enum": [
+        "run-review/1.0",
+        "run-review/1.1"
+      ]
     },
     "feature": {
       "type": "string",
@@ -35,9 +38,9 @@
             "maxLength": 60
           },
           "additionalProperties": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$"
           }
         },
         "correct": {
@@ -80,6 +83,14 @@
         "additionalProperties": false
       }
     },
+    "not_tracked": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 60
+      }
+    },
     "roles": {
       "maxItems": 20,
       "type": "array",
@@ -91,9 +102,9 @@
             "maxLength": 60
           },
           "rung": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$"
           },
           "runs": {
             "type": "integer",
@@ -177,6 +188,31 @@
               "type": "string",
               "pattern": "^H-\\d{4,}$"
             }
+          },
+          "testing_escalation": {
+            "type": "boolean"
+          },
+          "step_down": {
+            "type": "object",
+            "properties": {
+              "met": {
+                "type": "boolean",
+                "const": true
+              },
+              "proposed": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "met",
+              "proposed",
+              "reason"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -198,9 +234,7 @@
     "schema",
     "feature",
     "outcome",
-    "derived_complexity",
-    "evaluator",
-    "transcripts_proposed",
+    "not_tracked",
     "roles"
   ],
   "additionalProperties": false
