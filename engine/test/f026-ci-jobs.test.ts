@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Pull, RequiredCheck } from "../src/build/pulls";
 import { type ChangedFile, diffHash } from "../src/inbox/auto-merge";
 import type { IssueComment } from "../src/inbox/github-issues";
-import { ciHold, ciOnlyCovered, type CiItem, pushedHead, testedHead } from "../src/ci/hold";
+import { ciHold, ciOnlyCovered, type CiItem, pushedHead, testedHead, withPending } from "../src/ci/hold";
 import { changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "../src/ci/item";
 import { type MainView, blobSha, commandFlags, impostorChecks, planJobs, prFiles, renderedProblems } from "../src/ci/plan";
 import { type CiChangeApi, ciBranch, ciTokenName, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange } from "../src/ci/push";
@@ -428,6 +428,17 @@ describe("F-026 v5: approved jobs land in the feature's pull request (FR-8, FR-1
     expect(testedHead(ev)).toBe("b");
     expect(testedHead([{ action: "passed", commit: "a" }, { action: "ci_committed", head: "c", from: "x" }])).toBe("a");
     expect(pushedHead([{ action: "opened", head: "a" }])).toBe("a");
+  });
+
+  it("v5: a request to update a job approved earlier but not on main yet plans against that job's files", () => {
+    const update = { ...contract, action: "update", params: { ...contract.params, run: ["python", "-m", "pytest", "-m", "contract", "-x"] } };
+    expect(planJobs([update], "mesbot", EMPTY).refused[0]!.why).toContain("isn't on main");
+    const pending = withPending(EMPTY, [{ id: "H-0002", status: "approved", change: rec, landed: false }], "o/mesbot");
+    const plan = planJobs([update], "mesbot", pending);
+    expect(plan.refused).toEqual([]);
+    expect(plan.jobs[0]!.file.before).toBe(rec.files[0]!.content);
+    expect(withPending(EMPTY, [{ id: "H-0002", status: "open", change: rec, landed: false }], "o/mesbot").workflows).toEqual([]);
+    expect(withPending(EMPTY, [{ id: "H-0002", status: "approved", change: rec, landed: false }], "o/other").workflows).toEqual([]);
   });
 
   it("AC-17: an approved item renders again from the test engineer's request; a changed render is a new diff asked again", () => {

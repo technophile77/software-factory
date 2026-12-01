@@ -44,7 +44,7 @@ import { HttpPulls, type Pull, type PullsApi } from "./build/pulls";
 import { HttpTokenCheck, type TokenCheckApi, tokenProblems, tokensToCheck } from "./build/token-check";
 import { HttpMerge, type MergeApi, autoMergeFeature, autoMergeHygiene } from "./inbox/auto-merge";
 import { type CiChange, changeRecord, ciChange, ciJobsItem, filesDiff, rerender } from "./ci/item";
-import { type CiItem, ciHold, ciOnlyCovered, pushedHead, testedHead } from "./ci/hold";
+import { type CiItem, ciHold, ciOnlyCovered, pushedHead, testedHead, withPending } from "./ci/hold";
 import { type MainView, impostorChecks, planJobs } from "./ci/plan";
 import { CI_TOKEN_MAX_DAYS, CI_TOKEN_RENEW_DAYS, type CiChangeApi, HttpCiChange, ciTokenProblems, closeOldCiPull, commitCiFiles, daysLeft, landCiChange, loadCiToken } from "./ci/push";
 import { readHeader } from "./ci/render";
@@ -5004,7 +5004,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     // v5: an approved item waits on the feature's PR to land, so a newer request for the repo replaces it as it would an open one.
     const num = (id: string) => Number(id.replace(/\D/g, ""));
     for (const i of out) {
-      if (i.status === "approved" && !i.landed && out.some((x) => x.change?.repo === i.change?.repo && num(x.id) > num(i.id))) i.status = "replaced";
+      // Only a request for every one of its jobs replaces it; one that changes some of them lands after it.
+      const jobs = (x: typeof i) => new Set(x.change?.jobs.map((j) => j.job) ?? []);
+      if (i.status === "approved" && !i.landed && out.some((x) => x.change?.repo === i.change?.repo && num(x.id) > num(i.id) && [...jobs(i)].every((j) => jobs(x).has(j)))) i.status = "replaced";
     }
     return out;
   }
@@ -5018,7 +5020,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!raw.length || !p.inbox) return;
     const ctx = await buildContext(p, f);
     const repo = `${ctx.target.owner}/${ctx.target.repo}`;
-    const { view, main } = await ciMainView(p, ctx);
+    const { view: onMain, main } = await ciMainView(p, ctx);
+    const view = withPending(onMain, await ciItems(p, f), repo);
     const plan = planJobs(raw, ctx.target.name, view);
     if (plan.jobs.length) {
       const rec = changeRecord(f.id, repo, main, plan.jobs);
@@ -5141,7 +5144,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   async function landCiOnFeature(p: Project, f: FeatureInterview, i: CiItem & { diff: string }): Promise<"landed" | "revised" | "waiting"> {
     const rec = i.change!;
     const ctx = await buildContext(p, f);
-    const { view, main } = await ciMainView(p, ctx);
+    const { view: onMain, main } = await ciMainView(p, ctx);
+    const view = withPending(onMain, (await ciItems(p, f)).filter((x) => Number(x.id.replace(/\D/g, "")) < Number(i.id.replace(/\D/g, ""))), rec.repo);
     const again = rerender(rec, await ciRequests(p, f.id), ctx.target.name, view);
     if (again && filesDiff(again.map((j) => j.file)) !== i.diff) {
       const next = changeRecord(f.id, rec.repo, main, again);
@@ -5211,7 +5215,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const specJobs = specCiJobs(ctx.spec, ctx.target.name);
     if (!items.length && !specJobs.length) return "none";
     let moved = false;
-    for (const i of items.filter((x) => x.status === "approved" && !x.landed && x.change)) {
+    const num = (id: string) => Number(id.replace(/\D/g, ""));
+    // A later item that changes a job an earlier, unlanded one adds lands after it, or the earlier one would undo it.
+    const before = (i: (typeof items)[number]) => items.some((x) => num(x.id) < num(i.id) && !x.landed && (x.status === "approved" || x.status === "open") && x.change?.repo === i.change!.repo && x.change.jobs.some((j) => i.change!.jobs.some((k) => k.job === j.job)));
+    for (const i of items.filter((x) => x.status === "approved" && !x.landed && x.change && !before(x))) {
       if (i.change!.jobs.every((j) => j.action === "remove")) {
         await landCi(p, i.id, i.change!, i.diff).catch((e) => log.warn(`${i.id}: the CI jobs didn't land (${engineWords(e)}).`));
         continue;
