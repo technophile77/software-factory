@@ -61,12 +61,16 @@ export interface Pane {
 export interface Frame {
   tooSmall: boolean;
   title: string;
+  /** `title` wrapped to the screen's width. */
+  titleLines: string[];
   tabs: Array<{ label: string; selected: boolean }>;
   windowTitle: string;
   lines: string[];
   prompt: string;
   input: string;
   hints: string;
+  /** `hints` wrapped to the answer bar's width. */
+  hintLines: string[];
   pane: Pane;
 }
 
@@ -87,19 +91,37 @@ const LABELS: Record<Tab, string> = { status: "Status", inbox: "Inbox", agents: 
 
 const time = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
 
-/** Splits a line into pieces of at most `width` characters, at a space where one is near. */
-export function wrap(line: string, width: number): string[] {
-  const chars = Array.from(line);
-  if (width < 1 || chars.length <= width) return [line];
+/** Terminal cells a character takes: wide East Asian characters and emoji take two. */
+const WIDE = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]|\p{Extended_Pictographic}/u;
+const cells = (c: string) => (WIDE.test(c) ? 2 : 1);
+/** A line's width in terminal cells. */
+export const lineWidth = (line: string) => Array.from(line).reduce((n, c) => n + cells(c), 0);
+
+/**
+ * Splits a line into pieces at most `width` terminal cells wide, at a space
+ * where one is near, so nothing the console draws is cut off. Pieces after
+ * the first start with `indent`, which counts toward their width.
+ */
+export function wrap(line: string, width: number, indent = ""): string[] {
+  if (width < 1 || lineWidth(line) <= width) return [line];
+  const room = (first: boolean) => Math.max(1, width - (first ? 0 : lineWidth(indent)));
   const out: string[] = [];
-  let rest = chars;
-  while (rest.length > width) {
-    let cut = rest.lastIndexOf(" ", width);
-    if (cut < width / 2) cut = width;
-    out.push(rest.slice(0, cut).join("").trimEnd());
+  let rest = Array.from(line);
+  while (rest.length) {
+    const max = room(out.length === 0);
+    // The most characters that fit in `max` cells.
+    let fit = 0;
+    for (let w = 0; fit < rest.length && w + cells(rest[fit]!) <= max; fit++) w += cells(rest[fit]!);
+    if (fit === rest.length) {
+      out.push((out.length ? indent : "") + rest.join(""));
+      break;
+    }
+    fit = Math.max(1, fit);
+    let cut = rest.lastIndexOf(" ", fit);
+    if (cut < fit / 2) cut = fit;
+    out.push((out.length ? indent : "") + rest.slice(0, cut).join("").trimEnd());
     rest = rest.slice(rest[cut] === " " ? cut + 1 : cut);
   }
-  out.push(rest.join(""));
   return out;
 }
 
@@ -401,16 +423,20 @@ export class ConsoleModel {
     const agents = this.agents;
     if (side) {
       // Each section keeps its header; when both overflow, they share the lines.
-      const agentRows = Math.min(agents.length || 1, Math.max(1, Math.floor(height / 2) - 1));
+      // Each feature or agent is a block of wrapped lines, so a long stage or activity wraps instead of being cut.
+      const featBlocks = feats.length ? feats.map((f) => [...wrap(`${f.id} ${f.stage}`.trim(), width, "  "), ...wrap(`  ${f.activity}`, width, "  ")]) : [["No features running"]];
+      const agentBlocks = agents.length ? agents.map((a) => wrap(this.agentLine(a), width, "  ")) : [["No agents running"]];
+      const agentRows = Math.min(agentBlocks.flat().length, Math.max(1, Math.floor(height / 2) - 1));
       const featRows = Math.max(1, height - agentRows - 3);
-      const featLines = feats.length ? feats.flatMap((f) => [`${f.id} ${f.stage}`.trim(), `  ${f.activity}`]) : ["No features running"];
-      const agentLines = agents.length ? agents.map((a) => this.agentLine(a)) : ["No agents running"];
-      const cut = (lines: string[], max: number, per: number) => {
-        if (lines.length <= max) return lines;
-        const keep = Math.max(0, Math.floor((max - 1) / per) * per);
-        return [...lines.slice(0, keep), `+${(lines.length - keep) / per} more`];
+      const cut = (blocks: string[][], max: number) => {
+        const all = blocks.flat();
+        if (all.length <= max) return all;
+        const out: string[] = [];
+        let n = 0;
+        while (n < blocks.length && out.length + blocks[n]!.length <= max - 1) out.push(...blocks[n++]!);
+        return [...out, `+${blocks.length - n} more`];
       };
-      const lines = [`Features (${feats.length})`, ...cut(featLines, featRows, feats.length ? 2 : 1), "", `Agents (${agents.filter((a) => !a.ended).length})`, ...cut(agentLines, agentRows, 1)];
+      const lines = [`Features (${feats.length})`, ...cut(featBlocks, featRows), "", `Agents (${agents.filter((a) => !a.ended).length})`, ...cut(agentBlocks, agentRows)];
       return { side, lines: lines.slice(0, height) };
     }
     // A strip: one line of features, the rest agents, each item cut with "+<n> more" where it doesn't fit.
@@ -445,7 +471,11 @@ export class ConsoleModel {
     const side = this.cols >= SIDE_FROM_COLS;
     const stripLines = side ? 0 : this.rows >= 24 ? 4 : 2;
     const width = Math.max(1, this.cols - 2 - (side ? PANE_COLS : 0));
-    const height = Math.max(1, this.rows - CHROME_ROWS - (side ? 0 : stripLines + 2));
+    const titleLines = wrap(` ${this.titleText()}`, this.cols, " ");
+    const hintLines = wrap(this.hintText(), this.cols - 2, "  ");
+    // CHROME_ROWS counts one title line and one hints line; wrapped ones take rows from the window.
+    const extra = titleLines.length - 1 + hintLines.length - 1;
+    const height = Math.max(1, this.rows - CHROME_ROWS - extra - (side ? 0 : stripLines + 2));
     const pane = side ? this.pane(true, PANE_COLS - 2, this.rows - CHROME_ROWS + 1) : this.pane(false, this.cols - 2, stripLines);
     const wrapped = this.content(this.tab).flatMap((l) => {
       // A wrapped piece of engine text keeps the marker, so no line of it looks like the command's own (SR-1).
@@ -456,21 +486,29 @@ export class ConsoleModel {
     const off = Math.min(this.scroll[this.tab], max);
     this.scroll[this.tab] = off;
     const lines = wrapped.slice(Math.max(0, wrapped.length - height - off), wrapped.length - off);
-    const running = this.statusRows.filter((r) => r.includes(":")).length;
-    const reviews = this.delegation?.reviews ? `, ${this.delegation.reviews} to review` : "";
-    const paused = this.delegation?.paused ? "delegation paused" : "";
-    const summary = `${running} feature${running === 1 ? "" : "s"} running, ${this.inboxCount} item${this.inboxCount === 1 ? "" : "s"} waiting${reviews}`;
-    const engine = this.engine === "connected" ? "engine connected" : this.engine === "connecting" ? "connecting" : this.engine;
-    const title = [this.project, engine, summary, paused, this.busy ?? ""].filter(Boolean).join("  |  ") + (this.stale ? "  (stale)" : "");
+    const title = this.titleText();
     const tabs = this.visibleTabs().map((t, i) => {
       const n = this.count(t) - (t === "inbox" ? 0 : this.seen[t]);
       const badge = t === this.tab || n <= 0 ? "" : ` (${t === "inbox" ? this.inboxCount : n})`;
       return { label: `${i + 1} ${LABELS[t]}${badge}`, selected: t === this.tab };
     });
     if (this.tab !== "inbox" && this.tab !== "status") this.seen[this.tab] = this.count(this.tab);
-    const hints = this.prompt !== null
+    const hints = this.hintText();
+    return { tooSmall, title, titleLines, tabs, windowTitle, lines, prompt: this.prompt ?? "", input: this.input, hints, hintLines, pane };
+  }
+
+  private titleText(): string {
+    const running = this.statusRows.filter((r) => r.includes(":")).length;
+    const reviews = this.delegation?.reviews ? `, ${this.delegation.reviews} to review` : "";
+    const paused = this.delegation?.paused ? "delegation paused" : "";
+    const summary = `${running} feature${running === 1 ? "" : "s"} running, ${this.inboxCount} item${this.inboxCount === 1 ? "" : "s"} waiting${reviews}`;
+    const engine = this.engine === "connected" ? "engine connected" : this.engine === "connecting" ? "connecting" : this.engine;
+    return [this.project, engine, summary, paused, this.busy ?? ""].filter(Boolean).join("  |  ") + (this.stale ? "  (stale)" : "");
+  }
+
+  private hintText(): string {
+    return this.prompt !== null
       ? "Enter sends  |  Tab: next window  |  Up/Down scroll  |  Ctrl+C quits"
-      : `Tab or 1-${tabs.length}: windows  |  Up/Down ${this.tab === "agents" ? "pick an agent" : "scroll"}  |  v: ${this.transcriptOn ? "hide" : "show"} transcript${this.delegation ? `  |  p: ${this.delegation.paused ? "resume" : "pause"} delegation` : ""}  |  q: quit`;
-    return { tooSmall, title, tabs, windowTitle, lines, prompt: this.prompt ?? "", input: this.input, hints, pane };
+      : `Tab or 1-${this.visibleTabs().length}: windows  |  Up/Down ${this.tab === "agents" ? "pick an agent" : "scroll"}  |  v: ${this.transcriptOn ? "hide" : "show"} transcript${this.delegation ? `  |  p: ${this.delegation.paused ? "resume" : "pause"} delegation` : ""}  |  q: quit`;
   }
 }

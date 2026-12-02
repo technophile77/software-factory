@@ -41,7 +41,7 @@ function Screen({ model, o }: { model: ConsoleModel; o: ScreenOptions }) {
   return h(
     Box,
     { flexDirection: "column", width: cols, height: model.rows },
-    h(Text, { inverse: true, wrap: "truncate-end" }, ` ${f.title}`.padEnd(cols)),
+    ...f.titleLines.map((l, i) => h(Text, { key: `t${i}`, inverse: true, wrap: "truncate-end" }, l.padEnd(cols))),
     h(Box, { height: 1 }, ...f.tabs.map((t) => h(Text, { key: t.label, inverse: t.selected, wrap: "truncate-end" }, ` ${t.label} `))),
     h(
       Box,
@@ -63,9 +63,9 @@ function Screen({ model, o }: { model: ConsoleModel; o: ScreenOptions }) {
     ),
     h(
       Box,
-      { borderStyle: border, flexDirection: "column", width: cols, height: 4 },
+      { borderStyle: border, flexDirection: "column", width: cols, height: 3 + f.hintLines.length },
       h(Text, { wrap: "truncate-start" }, f.prompt ? `${f.prompt}${f.input}_` : " "),
-      h(Text, { dimColor: true, wrap: "truncate-end" }, f.hints),
+      ...f.hintLines.map((l, i) => h(Text, { key: `h${i}`, dimColor: true, wrap: "truncate-end" }, l)),
     ),
   );
 }

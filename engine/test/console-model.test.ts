@@ -1,7 +1,7 @@
 // F-024: the windowed console's state, without a terminal.
 
 import { describe, expect, it } from "vitest";
-import { CHROME_ROWS, ConsoleModel, wrap } from "../src/terminal/console-model";
+import { CHROME_ROWS, ConsoleModel, lineWidth, wrap } from "../src/terminal/console-model";
 
 const M = "│ ";
 const model = (o: { transcript?: boolean } = {}) => new ConsoleModel({ project: "acme", transcript: o.transcript ?? false, now: () => Date.parse("2026-11-20T19:00:00Z") });
@@ -110,7 +110,8 @@ describe("F-024 console model", () => {
     let f = m.frame(M);
     expect(m.tab).toBe("transcript");
     expect(f.pane.side).toBe(true);
-    expect(f.pane.lines).toEqual(expect.arrayContaining(["Features (2)", "F-001 Interview", "  Waiting for your answer", "F-003 Building", "Agents (1)", "F-003 software-developer 12 min"]));
+    // The agent's line is one cell wider than the pane, so it wraps rather than losing "min".
+    expect(f.pane.lines).toEqual(expect.arrayContaining(["Features (2)", "F-001 Interview", "  Waiting for your answer", "F-003 Building", "Agents (1)", "F-003 software-developer 12", "  min"]));
     for (let i = 1; i <= 40; i++) m.write(`${"word ".repeat(30)}${i}\n`);
     m.key("2", {});
     f = m.frame(M);
@@ -124,6 +125,26 @@ describe("F-024 console model", () => {
     expect(f.pane.lines).toHaveLength(4);
     expect(f.lines).toHaveLength(24 - CHROME_ROWS - 6);
     expect(f.lines.at(-2)).toMatch(/ 40$/);
+  });
+
+  it("wraps what doesn't fit instead of cutting it: window lines, side pane, title and hints, wide characters counted twice", () => {
+    const m = model();
+    const long = "an activity description that is much longer than the side pane is wide";
+    m.setStatus([`F-001 (Building): ${long}`], 0, [{ id: "F-001", stage: "Building", activity: long }]);
+    m.resize(100, 30);
+    const f = m.frame(M);
+    for (const l of f.pane.lines) expect(lineWidth(l), l).toBeLessThanOrEqual(30);
+    expect(f.pane.lines.join(" ").replace(/\s+/g, " ")).toContain(long);
+    for (const l of f.titleLines) expect(lineWidth(l)).toBeLessThanOrEqual(100);
+    for (const l of f.hintLines) expect(lineWidth(l)).toBeLessThanOrEqual(98);
+    m.resize(60, 30);
+    const narrow = m.frame(M);
+    expect(narrow.hintLines.length).toBeGreaterThan(1);
+    expect(narrow.hintLines.join(" ").replace(/\s+/g, " ")).toBe(narrow.hints.replace(/\s+/g, " "));
+    // The window gives up the rows the extra title and hint lines take.
+    expect(narrow.lines.length).toBeLessThanOrEqual(30 - CHROME_ROWS - (narrow.titleLines.length - 1) - (narrow.hintLines.length - 1));
+    expect(wrap("ab👍cd", 4)).toEqual(["ab👍", "cd"]);
+    expect(wrap("one two three", 7, "  ")).toEqual(["one two", "  three"]);
   });
 
   it("FR-15: what doesn't fit is counted as \"+<n> more\"", () => {
