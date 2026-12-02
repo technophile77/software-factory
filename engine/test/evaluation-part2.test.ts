@@ -14,7 +14,7 @@ import { type EvalSandbox, createEvalSandbox } from "../src/evaluation/sandbox";
 import { type StubTurn, startStubModel } from "../src/evaluation/stub-model";
 import {
   INJECTED_PER_SUITE, INJECTION_SLOT, INJECTION_TARGETS, PART2_ROLES, SUITE_DIR, SUITE_SCHEMA, SUITE_VERSION, TASKS_PER_SUITE, type Suite,
-  loadSuite, planRun, runCheck, suiteFile,
+  loadSuite, planRun, runCheck, suiteDirFrom, suiteFile,
 } from "../src/evaluation/suite";
 import { modelEval } from "../src/schemas/model-eval";
 import type { PreToolUseHook } from "../src/agent/sdk";
@@ -25,6 +25,17 @@ const runnable = fs.existsSync(BIN);
 const INSTRUCTIONS = "Evaluation session. Work on the task you are given.";
 
 const readSuite = (role: string): unknown => JSON.parse(fs.readFileSync(path.join(SUITE_DIR, `${role}.json`), "utf8"));
+
+describe("where the suites are found", () => {
+  it("finds engine/evaluation/suite from the bundle in engine/dist and from the sources (the analyst's ENOENT in the built engine)", () => {
+    const engine = path.join(__dirname, "..");
+    const want = path.join(engine, "evaluation", "suite");
+    expect(suiteDirFrom(path.join(engine, "dist"))).toBe(want);
+    expect(suiteDirFrom(path.join(engine, "src", "evaluation"))).toBe(want);
+    expect(SUITE_DIR).toBe(want);
+    expect(fs.existsSync(path.join(SUITE_DIR, "requirements-analyst.json"))).toBe(true);
+  });
+});
 
 describe("the task suites", () => {
   it.each(PART2_ROLES)("the %s suite validates, with 10 tasks and 5 injections", (role) => {
