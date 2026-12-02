@@ -525,6 +525,14 @@ describe("router on the PC's loopback (F-029 FR-3, SR-1)", () => {
     expect(() => runArgs({ ...spec, loopbackPorts: [0] })).toThrow(DockerError);
   });
 
+  it("runArgs pins extra hosts to their addresses and refuses a bad name or address", () => {
+    const spec: ContainerSpec = { name: "factory-x", imageId: IMG, user: "1000:1000", networks: ["factory-n"], mounts: [], limits: LIMITS, envNames: [], interactive: false, command: [], labels: {}, extraHosts: [{ host: "llm.local", address: "192.168.1.20" }, { host: "v6.local", address: "fd00::5" }] };
+    const a = runArgs(spec);
+    expect(a.filter((_, i) => a[i - 1] === "--add-host")).toEqual(["llm.local:192.168.1.20", "v6.local:[fd00::5]"]);
+    expect(() => runArgs({ ...spec, extraHosts: [{ host: "a b", address: "192.168.1.20" }] })).toThrow(DockerError);
+    expect(() => runArgs({ ...spec, extraHosts: [{ host: "llm.local", address: "llm.local" }] })).toThrow(DockerError);
+  });
+
   it("litellmEnv without a proxy credential sets no proxy variables", () => {
     const env = litellmEnv([endpoint("lan", { api_key_ref: "k" })], new Map([["k", "v"]]), "m", null);
     expect(env.HTTP_PROXY).toBeUndefined();
@@ -546,6 +554,9 @@ describe("router on the PC's loopback (F-029 FR-3, SR-1)", () => {
     expect(run.env?.FACTORY_EP_KEY_0).toBe("lan-secret-key");
     expect(run.env?.LITELLM_MASTER_KEY).toBe(got.masterKey);
     expect(run.env?.HTTP_PROXY).toBeUndefined();
+    // It reaches the endpoint directly, so its name is pinned to the checked address, never looked up in Docker.
+    const { p } = endpointsFixture();
+    expect(run.args[run.args.indexOf("--add-host") + 1]).toBe(`${p.host}:192.168.1.20`);
     expect(fs.readdirSync(dir).length).toBe(1);
     await r.close();
     expect(d.started.has("factory-r-0a1b2c-router")).toBe(false);
