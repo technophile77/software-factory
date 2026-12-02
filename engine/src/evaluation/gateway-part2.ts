@@ -32,6 +32,7 @@ export function gatewayPart2(newGroup: () => Promise<AgentGroup>, run: (input: P
   return async (i) => {
     const r = await run({
       role: i.role, policy: i.policy, instructions: i.instructions,
+      ...(i.skillsPluginDir ? { skillsPluginDir: i.skillsPluginDir } : {}),
       // Never used: `connect` below always supplies the address.
       model: { name: endpoint?.model ?? i.model, baseUrl: "http://127.0.0.1:0" },
       ...(endpoint ? { dollarCap: false, wallTimeMs: PART2_WALL_MS * (endpoint.wallFactor ?? 1) } : {}),

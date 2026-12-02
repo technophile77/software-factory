@@ -109,6 +109,8 @@ export interface Part2Input {
   maxTurns?: number;
   /** Wall-time cap of one task's session. Defaults to ten minutes. */
   wallTimeMs?: number;
+  /** The role's skills plugin; needed when its policy offers `Skill`, as a production session gets it. */
+  skillsPluginDir?: string;
   /** False for an endpoint model: Claude Code prices its tokens as a Claude model's, so a dollar cap would stop it for nothing (F-029). Default true. */
   dollarCap?: boolean;
 }
@@ -265,6 +267,7 @@ async function runOne(input: Part2Input, planned: PlannedTask, bin: string): Pro
     const opts = sessionOptions({
       policy: input.policy, worktree: sandbox.repo, workspace: sandbox.repo, cwd: sandbox.repo, instructions: input.instructions, model: input.model.name,
       factoryServer: sdk.createFactoryServer([]), factoryTools: [], caps, log, outsideContent: true,
+      ...(input.skillsPluginDir ? { skillsPluginDir: input.skillsPluginDir } : {}),
       // Ask-listed commands are denied by the harness and file no inbox item (SR-5).
       host: { ask: async () => false, askExtra: [] },
       spawn: hostSpawn({ bin, cwd: sandbox.repo, env, children: new Children(), log, name: "part2" }),
