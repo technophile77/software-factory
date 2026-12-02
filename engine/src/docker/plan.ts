@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import * as net from "node:net";
 import { DOCKER_NAME_RE, DockerError } from "./cli";
 
 /** Container limits, all from change-controlled config (SR-18); none has a default. */
@@ -41,11 +42,19 @@ export interface ContainerSpec {
   extraTmpfs?: string[];
   /** F-029 SR-1: container ports published on the PC's loopback only, each to a port Docker picks. */
   loopbackPorts?: number[];
+  /**
+   * Host names the container resolves to a fixed address (`--add-host`): the
+   * router's endpoints at the addresses the engine checked and pinned, so it
+   * never looks a `.local` name up again inside Docker, where that lookup
+   * fails now and then ("Name or service not known").
+   */
+  extraHosts?: { host: string; address: string }[];
 }
 
 const IMAGE_ID_RE = /^sha256:[0-9a-f]{64}$/;
 const TARGET_RE = /^\/[A-Za-z0-9._/-]{1,200}$/;
 const ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const HOST_NAME_RE = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 
 function checkNum(v: number, what: string, int: boolean): void {
   if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || (int && !Number.isSafeInteger(v))) throw new DockerError(`${what} must be a positive ${int ? "integer" : "number"}`);
@@ -84,6 +93,7 @@ function checkSpec(s: ContainerSpec): void {
   }
   for (const n of s.envNames) if (!ENV_RE.test(n)) throw new DockerError("bad variable name");
   for (const p of s.loopbackPorts ?? []) if (!Number.isInteger(p) || p <= 0 || p >= 65536) throw new DockerError("bad port");
+  for (const h of s.extraHosts ?? []) if (!HOST_NAME_RE.test(h.host) || net.isIP(h.address) === 0) throw new DockerError("bad extra host");
   if (s.workdir !== undefined && !TARGET_RE.test(s.workdir)) throw new DockerError("bad workdir");
   for (const [k, v] of Object.entries(s.labels)) if (!/^factory\.[a-z.-]{1,40}$/.test(k) || !/^[A-Za-z0-9._:-]{0,200}$/.test(v)) throw new DockerError("bad label");
   checkLimits(s.limits);
@@ -114,6 +124,7 @@ export function runArgs(s: ContainerSpec): string[] {
   }
   for (const n of s.envNames) a.push("--env", n);
   for (const p of s.loopbackPorts ?? []) a.push("--publish", `127.0.0.1::${p}`);
+  for (const h of s.extraHosts ?? []) a.push("--add-host", `${h.host}:${net.isIP(h.address) === 6 ? `[${h.address}]` : h.address}`);
   if (s.workdir) a.push("--workdir", s.workdir);
   for (const [k, v] of Object.entries(s.labels)) a.push("--label", `${k}=${v}`);
   a.push(s.imageId, ...s.command);

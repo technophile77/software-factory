@@ -1,5 +1,6 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 import { type DockerCli, DockerError, dockerName } from "../docker/cli";
 import { type ContainerSpec, outsideNetworkArgs, runArgs } from "../docker/plan";
@@ -77,6 +78,8 @@ export class LoopbackRouter {
         limits: r.limits, envNames: Object.keys(env), interactive: false,
         command: ["--config", CONFIG_TARGET, "--port", String(ROUTER_PORT)],
         labels: { ...this.labels() }, extraTmpfs: TMPFS, loopbackPorts: [ROUTER_PORT],
+        // The router reaches its endpoints directly here, not through the egress proxy that pins them, so it is given the checked address.
+        extraHosts: r.pins.filter((p) => net.isIP(p.host) === 0).map((p) => ({ host: p.host, address: p.address })),
       };
       await this.c.docker.run(runArgs(spec), { env });
       const port = loopbackPort((await this.c.docker.run(["port", this.name, `${ROUTER_PORT}/tcp`])).stdout.toString());
