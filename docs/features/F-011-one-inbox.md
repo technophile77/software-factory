@@ -6,7 +6,7 @@
   approval and merge in the inbox, no machine account; phone approvals,
   F-012; "can't [a VS Code issues extension] be used in place of the
   inbox?", proposal 0026)
-- **Spec version:** 31
+- **Spec version:** 32
 - **Replaces:** F-001's inbox view and all of F-012 (both superseded by this
   version, see their change logs). Their approved requirements that still
   apply are carried here, each marked with where it came from.
@@ -141,12 +141,16 @@ or a one-word command.
   the item is withdrawn and whatever waited on it offers a rerun; a close
   by any other account is reopened with a note every time (F-019 FR-10,
   SR-2; H-0231).
-- The workflow fails or Actions is down: the engine sees no issue after two
-  polls and sends the item to the workflow once more, which posts nothing for
-  an item it already posted. If two more polls still find no issue, it shows
-  an OS notification and logs it; it doesn't retry in a loop. The workflow
-  queues runs per item, since GitHub cancels all but one waiting run in a
-  group (owner, 2026-12-02, decision card).
+- The workflow fails or Actions is down: the engine sees no issue for 10
+  minutes and sends the item to the workflow once more, which posts nothing for
+  an item it already posted. If 10 more minutes still find no issue, it shows
+  an OS notification and logs it; it doesn't retry in a loop. The wait is in
+  minutes, not polls, because GitHub's issue list can take minutes to show a
+  new issue; after two one-minute polls, items were posted twice. A new
+  revision of an item whose issue hasn't been found yet waits for that issue
+  and goes on it, never on a second issue. The workflow queues runs per item,
+  since GitHub cancels all but one waiting run in a group (owner, 2026-12-02,
+  decision card).
 - GitHub rate limit or outage: the engine backs off and retries on the next
   poll; nothing is recorded twice (the record keys on comment and reaction
   ids).
@@ -411,6 +415,7 @@ token (from v19).
 | 29 | 2026-11-13 | Spec v29 signed off; status Approved | Owner, 2026-11-13 (decision card) |
 | 30 | 2026-11-14 | Edge case: a second hand-close by the owner withdraws the item; other accounts' closes are reopened (F-019 FR-10, SR-2; H-0231) | Owner, 2026-11-14 08:07Z (in thread) |
 | 31 | 2026-12-02 | Edge case: an item with no issue is sent to the workflow once more before it is reported; the workflow queues runs per item and skips an item it already posted | Owner, 2026-12-02 17:16Z (decision card) |
+| 32 | 2026-12-02 | Edge case: the resend waits 10 minutes, not two polls (GitHub's issue list lagged and items were posted twice); a revision waits for its item's issue | Pending owner approval |
 
 ## 13. Open questions
 OQ-1 to OQ-10 are decided or withdrawn as recorded in v19 (git history);

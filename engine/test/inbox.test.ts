@@ -3,7 +3,7 @@ import YAML from "yaml";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { Git } from "../src/git";
 import { parseCommand } from "../src/inbox/commands";
-import { Inbox } from "../src/inbox/store";
+import { Inbox, MISSING_AFTER_MS } from "../src/inbox/store";
 import type { ItemInput } from "../src/inbox/model";
 import { engineText, fenced, renderBody, renderTitle } from "../src/inbox/render";
 import { MemoryLogger } from "../src/log";
@@ -235,17 +235,22 @@ describe("F-011 inbox on GitHub issues", () => {
     expect(w.gh.dispatches).toHaveLength(1);
   });
 
-  it("section 6: a missing issue is sent once more after two polls and reported after two more; a closed one is reopened once", async () => {
+  it("section 6: a missing issue is sent once more after 10 minutes and reported after 10 more; a closed one is reopened once", async () => {
     w.gh.workflowDown = true;
     await w.inbox.file(decision());
     await w.inbox.poll();
     await w.inbox.poll();
+    // GitHub's issue list can lag by minutes: a few polls without the issue send nothing again.
+    await w.clock.advance(9 * 60 * 1000);
+    await w.inbox.poll();
+    expect(w.gh.dispatches).toHaveLength(1);
+    await w.clock.advance(60 * 1000);
     await w.inbox.poll();
     // The run GitHub cancelled in a burst gets one more chance before the owner hears of it.
     expect(w.gh.dispatches).toHaveLength(2);
     expect(w.gh.dispatches[1]).toEqual(w.gh.dispatches[0]);
     expect(w.notes).toEqual([]);
-    await w.inbox.poll();
+    await w.clock.advance(MISSING_AFTER_MS);
     await w.inbox.poll();
     await w.inbox.poll();
     expect(w.notes).toEqual(["Factory inbox: an item didn't appear"]);
@@ -266,10 +271,28 @@ describe("F-011 inbox on GitHub issues", () => {
     await w.inbox.poll();
     await w.inbox.poll();
     w.gh.workflowDown = false;
+    await w.clock.advance(MISSING_AFTER_MS);
     await w.inbox.poll();
     await w.inbox.poll();
     expect([...w.gh.issues.values()].filter((i) => i.title.includes("D-0001"))).toHaveLength(1);
     expect(w.notes).not.toContain("Factory inbox: an item didn't appear");
+  });
+
+  it("section 6: a revision filed before its item's issue shows waits for that issue instead of posting a second one", async () => {
+    w.gh.workflowDown = true;
+    const id = await w.inbox.file(decision());
+    await w.inbox.poll();
+    expect(w.gh.dispatches).toHaveLength(1);
+    await w.inbox.revise(id, decision({ title: "revised" }));
+    await w.inbox.poll();
+    expect(w.gh.dispatches).toHaveLength(1);
+    // The first run posts late: the revision then goes on that issue.
+    w.gh.workflowDown = false;
+    await w.gh.dispatch(w.repo, w.gh.dispatches[0]!);
+    await w.inbox.poll();
+    expect(w.gh.dispatches).toHaveLength(3);
+    expect(w.gh.dispatches[2]).toMatchObject({ rev: 2, issue: expect.any(Number) });
+    expect([...w.gh.issues.values()].filter((i) => i.body.includes(id))).toHaveLength(1);
   });
 
   it("SR-10: outside text is fenced, unmentioned and unlinked", () => {
