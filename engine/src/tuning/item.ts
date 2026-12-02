@@ -33,7 +33,8 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
  * F-002 A-22, A-24: the request to run a calibration, with the estimate the
  * owner approves (FR-8). Nothing runs until it is approved.
  */
-export function calibrateItem(o: { role: string; tier: string; rungs: readonly string[]; tasks: number; trials: number; estimate: number; cap: number; master: string }): ItemInput {
+export function calibrateItem(o: { role: string; tier: string; rungs: readonly string[]; tasks: number; trials: number; estimate: number; cap: number; master: string; only?: string }): ItemInput {
+  if (o.only !== undefined) return endpointCalibrateItem({ ...o, only: o.only });
   return {
     kind: "hygiene",
     title: `Calibrate ${o.role} on the ${o.tier} tasks (up to ${usd(o.estimate)})`,
@@ -48,6 +49,26 @@ export function calibrateItem(o: { role: string; tier: string; rungs: readonly s
       Benefits: [{ engine: `${o.role} gets the cheapest rung that does its job on these tasks, measured rather than guessed.` }],
       Risks: [{ engine: `It spends up to ${usd(o.estimate)} if every rung is tried; most climbs stop earlier. It never spends past ${usd(o.cap)}, 1.5 times the estimate (SR-9). Estimates come from the ladder's seed figures until a rung has 3 measured runs of the role (A-25).` }],
       Recommendation: [{ engine: "Approve to start it now. The engine comments here when it finishes, with the cost." }],
+    },
+  };
+}
+
+/** F-029 FR-5: calibrating a gate role on one endpoint rung, which is what lets it judge there (FR-2). */
+function endpointCalibrateItem(o: { role: string; tier: string; tasks: number; trials: number; estimate: number; cap: number; master: string; only: string }): ItemInput {
+  return {
+    kind: "hygiene",
+    title: `Calibrate ${o.role} on ${o.only} (${o.tier} tasks, up to ${usd(o.estimate)})`,
+    priority: "low",
+    blocking: false,
+    created_by: "engine",
+    effect: { type: "calibrate", role: o.role, tier: o.tier, rungs: o.only, only: o.only, estimate_usd: o.estimate, master: o.master },
+    sections: {
+      File: [{ engine: "A calibration result on factory/state. No rung change is filed: the role's model is set by the use-model pull request." }],
+      Reason: [{ engine: `${o.role} may judge on ${o.only} only once it passes calibration there (F-029 FR-2). This runs the factory's ${o.tasks} ${o.tier} calibration tasks, ${o.trials} trials, on that rung only.` }],
+      Diff: [{ engine: `Rung it tries: ${o.only}.` }],
+      Benefits: [{ engine: `If 90% of trials pass and no planted Critical or High defect is missed (A-2), ${o.role} runs its gate on ${o.only} instead of Claude.` }],
+      Risks: [{ engine: `It spends up to ${usd(o.estimate)} (a local endpoint costs nothing) and never past ${usd(o.cap)} (SR-9). Until it passes, the gate runs on Claude with the advisory pass.` }],
+      Recommendation: [{ engine: "Approve to start it now. The engine comments here when it finishes." }],
     },
   };
 }

@@ -51,7 +51,9 @@ function rung(v: unknown, where: string): RungRef {
  * @example
  * parseRoleAssignments({ "log-reader": { model: "lan/qwen3", fallback: "claude-haiku-4-5" } })
  *   .get("log-reader"); // { role: "log-reader", model: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" }
- * @throws RoleAssignmentError when `model` has no `fallback` (or the reverse), `fallback` is not a Claude model id, or a gate role is given `model` (it may only have `advisory`).
+ * A gate role may take `model` too (F-029 FR-2); the engine uses it only once calibration passed on it.
+ *
+ * @throws RoleAssignmentError when `model` has no `fallback` (or the reverse), or `fallback` is not a Claude model id.
  */
 export function parseRoleAssignments(settingsAgents: unknown): Map<string, RoleAssignment> {
   const out = new Map<string, RoleAssignment>();
@@ -73,9 +75,6 @@ export function parseRoleAssignments(settingsAgents: unknown): Map<string, RoleA
     }
     if (a.model && !a.fallback) throw new RoleAssignmentError(`${where}.model uses an endpoint, so ${where}.fallback (a Claude model id) is required.`);
     if (a.fallback && !a.model) throw new RoleAssignmentError(`${where}.fallback only goes with ${where}.model.`);
-    if (a.model && GATE_ROLES.includes(role)) {
-      throw new RoleAssignmentError(`${where}.model: the ${role} role stays on its Claude model (F-002 A-3); use ${where}.advisory for a first pass instead.`);
-    }
     if (a.advisory && !GATE_ROLES.includes(role)) throw new RoleAssignmentError(`${where}.advisory: only the gate roles (${GATE_ROLES.join(", ")}) take an advisory endpoint.`);
     out.set(role, a);
   }

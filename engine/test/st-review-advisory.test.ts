@@ -100,8 +100,8 @@ const POLICY = YAML.stringify({ policy: policyDoc({ "security-reviewer": REVIEWE
 const ADVISORY_SETTINGS = (endpoints: string) => `  endpoints: ${endpoints}\n  agents:\n    security-reviewer:\n      advisory: lan/qwen3\n`;
 
 /** A world whose manifest lists `endpoints` and sets the reviewer's advisory endpoint, with the owner's endpoints file in the master clone. */
-function world(endpoints = "[lan]", masterFiles: Record<string, string> = {}): World {
-  const w = makeWorld({ manifest: manifestYaml({ extra: ADVISORY_SETTINGS(endpoints) + POLICY }) });
+function world(endpoints = "[lan]", masterFiles: Record<string, string> = {}, settings = ADVISORY_SETTINGS(endpoints)): World {
+  const w = makeWorld({ manifest: manifestYaml({ extra: settings + POLICY }) });
   for (const [f, c] of Object.entries({ "agents/security-reviewer/AGENT.md": REVIEWER_MD, "docs/security-standards.md": STANDARDS, ...masterFiles })) {
     fs.mkdirSync(path.dirname(path.join(w.master, f)), { recursive: true });
     fs.writeFileSync(path.join(w.master, f), c);
@@ -134,9 +134,9 @@ async function boot(w: World, rt: AgentRuntime, probe: EndpointProbe = async () 
  * seeded record: this engine's own sources and manifest, with `over` changing one input, as a pin bump or an
  * overlay edit would since.
  */
-function liveInputs(e: EngineHandle, over: { pin?: string; sources?: Partial<AgentSources> } = {}) {
+function liveInputs(e: EngineHandle, over: { pin?: string; sources?: Partial<AgentSources>; settings?: string } = {}) {
   const ctx: EvalContext = {
-    manifest: YAML.parse(manifestYaml({ extra: ADVISORY_SETTINGS("[lan]") + POLICY })),
+    manifest: YAML.parse(manifestYaml({ extra: (over.settings ?? ADVISORY_SETTINGS("[lan]")) + POLICY })),
     sources: { ...e.agentSources("acme"), ...over.sources },
   };
   return liveKeySource(() => ctx, { litellmPin: () => over.pin ?? `${PIN.version}@${PIN.digest}` });
@@ -423,4 +423,55 @@ describe("F-017 on the engine: model.evaluate on the console (H-0211)", () => {
     expect(stored.key).toEqual(gateKey.key);
     expect(inboxItems(w.config).find((i) => i.id === r.itemId)?.record.kind).toBe("model-evaluation");
   }, 60_000);
+});
+
+// F-029 FR-2, AC-3: the reviewer set to the endpoint judges there only once calibrated on it, and then without the advisory pass.
+describe("the security reviewer on an endpoint rung (F-029 FR-2)", () => {
+  const GATE_SETTINGS = "  endpoints: [lan]\n  agents:\n    security-reviewer:\n      advisory: lan/qwen3\n      model: lan/qwen3\n      fallback: claude-sonnet-5-5\n";
+
+  /** A calibration result on the engine's factory/state worktree, as a finished calibration commits it. */
+  function calibrated(w: World, passed: boolean): void {
+    const dir = path.join(w.config, ".factory", "tuning", "calibration");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "2026-12-02T01-00-00-000Z-security-reviewer.json"), JSON.stringify({
+      schema: "calibration-result/1.1", reason: "owner_request", source: "master:moderate", ladder_version: "a".repeat(40), estimated_cost_usd: 0, actual_cost_usd: 0, stopped_at_cap: false,
+      roles: [{ role: "security-reviewer", tried: [{ rung: "lan/qwen3", trials: 10, passes: passed ? 10 : 6, tokens: 1, cost_usd: 0, passed }], proposed_rung: passed ? "lan/qwen3" : null }],
+    }));
+    git(path.join(w.config, ".factory"), "add", "-A");
+    git(path.join(w.config, ".factory"), "commit", "-qm", "calibration");
+  }
+
+  it.each([
+    ["passed", true, ["lan"]],
+    ["failed", false, ["lan", "claude-sonnet-5-5"]],
+  ] as const)("AC-3: with its latest calibration %s, the reviewer's sessions run on %j", async (_what, passed, models) => {
+    const w = world("[lan]", {}, GATE_SETTINGS);
+    const d = new FakeDocker();
+    let feature = "";
+    const s = scriptedSdk({
+      analyst: analyst(w, () => feature),
+      reviewer: async function* (sc) {
+        const first = (await sc.next())!;
+        const advisory = isAdvisory(sc) && !passed;
+        fs.writeFileSync(path.join(reportDir(d), "security-reviewer-1.json"), advisory ? JSON.stringify({ body: { verdict: "PASS", findings: [] } }) : claudeReport(feature, commitOf(first)));
+        await sc.next();
+        yield { type: "result", subtype: "success", session_id: advisory ? "adv-9" : "r-9", num_turns: 2 };
+      },
+    });
+    const { e, c } = await boot(w, runtime(d, s.sdk));
+    approveReviewer(w, e, { settings: GATE_SETTINGS });
+    calibrated(w, passed);
+    await interview(w, e, c, (f) => (feature = f));
+    await until("readiness_gate", () => e.feature("acme", feature)?.stage() === "readiness_gate");
+    expect(s.seen.filter((x) => isReviewerPrompt(x.systemPrompt)).map((x) => x.model)).toEqual([...models]);
+    const rep = agentReportOf(w, feature);
+    expect(rep.outcome).toBe("complete");
+    if (passed) {
+      expect(rep.model).toBe("lan/qwen3");
+      expect(rep.advisory).toBeUndefined();
+    } else {
+      expect(rep.model).toBe("claude-sonnet-5-5");
+      expect(rep.advisory).toMatchObject({ endpoint: "lan" });
+    }
+  });
 });

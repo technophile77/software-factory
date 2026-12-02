@@ -103,3 +103,28 @@ export interface TrialUnit {
   trial: (rung: string) => Promise<{ output: string; cost: number; tokens: number }>;
   check: (output: string) => CheckResult;
 }
+
+/**
+ * F-029 FR-2: why a gate role may not judge on endpoint rung `rung`, or null.
+ * The role's latest calibration that tried the rung decides: it must have
+ * passed at the A-2 bar, on the project's tier or the project's own
+ * transcripts, and be newer than the owner's approval of the model's
+ * evaluation record (`since`, ISO), since a model change voids both.
+ *
+ * @param results calibration results by their factory/state path, whose base name starts with the time it ran (`2026-12-02T01-05-40-123Z-<role>.json`).
+ * @example
+ * gateProblem([], "validation-judge", "lan/qwen3", "", "moderate"); // "not calibrated on it yet (F-002)"
+ */
+export function gateProblem(results: ReadonlyArray<{ path: string; doc: CalibrationResult }>, role: string, rung: string, since: string, tier: string): string | null {
+  const suffix = `-${role}.json`;
+  const stampOf = (p: string) => p.slice(p.lastIndexOf("/") + 1, -suffix.length);
+  const mine = results.filter((r) => r.path.endsWith(suffix)).sort((a, b) => (stampOf(a.path) < stampOf(b.path) ? 1 : -1));
+  for (const r of mine) {
+    const t = r.doc.roles.find((x) => x.role === role)?.tried.find((x) => x.rung === rung);
+    if (!t) continue;
+    if (stampOf(r.path) < since.replace(/[:.]/g, "-")) return "its latest calibration on it is older than the model's approved evaluation";
+    if (r.doc.source !== `master:${tier}` && r.doc.source !== "transcripts") return `its latest calibration on it used ${r.doc.source} tasks, not the project's ${tier} tier`;
+    return t.passed ? null : `its latest calibration on it didn't pass the 90% bar (${t.passes}/${t.trials})`;
+  }
+  return "not calibrated on it yet (F-002)";
+}
