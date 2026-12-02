@@ -12,8 +12,11 @@ on:
     types: [factory-inbox]
 permissions:
   issues: write
+# One queue per item: GitHub keeps only one waiting run per group and
+# cancels the rest, so a shared group lost items filed seconds apart. The id
+# is only a group name here; the step below checks it before any use.
 concurrency:
-  group: factory-inbox
+  group: factory-inbox-${{ github.event.client_payload.item }}
   cancel-in-progress: false
 jobs:
   post:
@@ -38,6 +41,11 @@ jobs:
           jq -e --arg m "$marker" '.comments | type == "array" and length > 0 and length <= 12 and all(.[]; type == "string" and startswith($m) and length <= 600)' <<<"$PAYLOAD" >/dev/null || { echo "malformed action comments"; exit 1; }
           issue=$(jq -r '.issue // ""' <<<"$PAYLOAD")
           if [[ -z "$issue" ]]; then
+            # The engine sends an item again when its issue hasn't appeared; a run that already posted it does nothing more.
+            posted=$(gh api --paginate "repos/$REPO/issues?state=all&labels=factory-inbox&creator=github-actions%5Bbot%5D&per_page=100" \
+              --jq '.[] | select(.body | startswith("<!-- factory-item: '"$item"' rev '"$rev"' -->")) | .number')
+            posted=${posted%%$'\n'*}
+            if [[ -n "$posted" ]]; then echo "$item rev $rev is already issue #$posted"; exit 0; fi
             jq -e --arg m "<!-- factory-item: $item rev $rev -->" '(.title | type == "string" and length <= 120) and (.body | type == "string" and startswith($m) and length <= 60000) and (.labels | type == "array" and length <= 6 and all(.[]; type == "string" and test("^(factory-inbox|factory-review|blocking|kind:[a-z]+(-[a-z]+)*|category:[a-z]+|priority:[a-z]+)$")))' <<<"$PAYLOAD" >/dev/null || { echo "malformed issue"; exit 1; }
             issue=$(jq --arg who "$OWNER_LOGIN" '{title, body, labels, assignees: [$who]}' <<<"$PAYLOAD" \
               | gh api -X POST "repos/$REPO/issues" --input - --jq .number)

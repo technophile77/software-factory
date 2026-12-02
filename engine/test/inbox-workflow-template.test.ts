@@ -50,4 +50,10 @@ describe("the config repo's factory-inbox workflow template", () => {
     const re = labelRule();
     for (const bad of ["kind:", "kind:-x", "kind:a--b", "Kind:decision", "factory-inbox ", "priority:high;x"]) expect(re.test(bad), bad).toBe(false);
   });
+
+  it("queues runs per item, so items filed seconds apart aren't cancelled, and skips an item it already posted", () => {
+    expect(text).toContain("group: factory-inbox-${{ github.event.client_payload.item }}");
+    expect(text).toContain("cancel-in-progress: false");
+    expect(text).toMatch(/startswith\("<!-- factory-item: '"\$item"' rev '"\$rev"' -->"\)/);
+  });
 });

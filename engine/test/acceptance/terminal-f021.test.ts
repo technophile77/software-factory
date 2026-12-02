@@ -130,6 +130,17 @@ describe.runIf(IS_UNIX)("F-021 factory-engine inbox", () => {
     expect(engine.methods()).toContain("interview.close");
   });
 
+  test("F-017: a model-evaluation item is listed, shown and answered like any other", async () => {
+    items = [{
+      id: "E-0013", kind: "model-evaluation", title: "Model evaluation (Security): needs your decision", priority: "medium", blocking: false, rev: 1,
+      sections: [{ name: "Part 1", text: "pass: 180 cases" }], actions: [{ action: "approve", label: "Approve" }, { action: "reject", label: "Reject" }],
+    }];
+    const { s } = await inbox(["1", "1"]);
+    expect(s.out).toContain("E-0013");
+    expect(s.out).toContain(`${MARK}pass: 180 cases`);
+    expect(answers()).toEqual([expect.objectContaining({ item: "E-0013", rev: 1, action: "approve" })]);
+  });
+
   test("FR-4: private detail is shown under its own heading, marked as engine text", async () => {
     items = [DECISION({ private: [{ name: "Engine log", text: "2026-11-14 warn F-002: Security and Testability Review run 3 timed out" }] })];
     const { s } = await inbox(["5"], "D-0007");

@@ -17,7 +17,11 @@ import {
 } from "./render";
 
 export const CONFIRM_MS = 15 * 60 * 1000;
-/** F-011 section 6: no issue after two polls is reported, not retried in a loop. */
+/**
+ * F-011 section 6: an item with no issue after two polls is sent to the
+ * workflow once more (a run GitHub cancelled in a burst, seen 2026-12-02), and
+ * reported if two more polls still find none; it isn't retried in a loop.
+ */
 const POLLS_BEFORE_MISSING = 2;
 
 /** One owner action the engine recorded: what the effects of F-016 act on. */
@@ -462,7 +466,7 @@ export class Inbox {
         listed ??= await this.api.openIssues(this.repo);
         const found = listed.find((i) => i.author === WORKFLOW_LOGIN && ITEM_MARKER_RE.exec(normalBody(i.body))?.[1] === r.id);
         if (!found) {
-          this.missing(r);
+          if (this.missing(r)) await this.dispatch(r, rev);
           continue;
         }
         r.issue = found.number;
@@ -474,14 +478,22 @@ export class Inbox {
     return recorded;
   }
 
-  private missing(r: InboxRecord): void {
+  /** Counts a poll that found no issue for `r`; true when it should be sent to the workflow once more. */
+  private missing(r: InboxRecord): boolean {
     const n = (this.waiting.get(r.id) ?? 0) + 1;
     this.waiting.set(r.id, n);
+    if (n === POLLS_BEFORE_MISSING && !this.told.has(`resent:${r.id}`)) {
+      this.told.add(`resent:${r.id}`);
+      this.waiting.set(r.id, 0);
+      this.o.log.info(`Inbox: ${r.id} has no issue after ${n} polls; sent to the factory-inbox workflow again.`);
+      return true;
+    }
     if (n === POLLS_BEFORE_MISSING && !this.told.has(`missing:${r.id}`)) {
       this.told.add(`missing:${r.id}`);
       this.o.log.warn(`Inbox: ${r.id} has no issue after ${n} polls; check the config repo's factory-inbox workflow and Actions.`);
       this.o.notify("Factory inbox: an item didn't appear", `${r.id} has no issue in the config repo. Check its factory-inbox workflow.`);
     }
+    return false;
   }
 
   private async dispatch(r: InboxRecord, rev: Revision): Promise<void> {
