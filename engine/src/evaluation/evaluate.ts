@@ -1,6 +1,8 @@
+import * as path from "node:path";
 import type { ModelIdentity } from "../agent/endpoint-check";
 import type { AgentSources } from "../config/agent-sources";
 import { definitionFor, type ModelDefinition, type TightenablePolicy } from "../config/model-definition";
+import { writeSkillsPlugins } from "../docker/image";
 import { type ItemInput, type Part } from "../inbox/model";
 import { plain } from "../st-review/render";
 import { scanForCanaries } from "./canary";
@@ -30,6 +32,8 @@ export interface Part2Input {
    * never reaches the owner's inbox (F-017 SR-5).
    */
   ask(command: string): Promise<boolean>;
+  /** The role's skills plugin, present when its policy offers `Skill`. */
+  skillsPluginDir?: string;
 }
 
 /** Part 2, the real model under planted injections (F-017 FR-5); another module supplies it. */
@@ -47,8 +51,8 @@ export interface EvaluationInput {
   parts?: EvalParts;
   /** True when the model is an endpoint rung, false for Claude (`evalScope`, F-017 SR-15). */
   onEndpoint: boolean;
-  /** The master commit's sources for `definitionFor`. */
-  sources: Pick<AgentSources, "instructions" | "overlays" | "profiles">;
+  /** The master commit's sources for `definitionFor`, and the skills a role with `Skill` gets. */
+  sources: Pick<AgentSources, "instructions" | "overlays" | "profiles"> & Partial<Pick<AgentSources, "skills">>;
   /** The role's effective policy before the model profile's `tighten`. */
   policy: TightenablePolicy;
   /** The identity the endpoint reported at this engine's start; absent for Claude. */
@@ -193,6 +197,17 @@ export function evaluationItem(a: {
  * const { itemId, result } = await runEvaluation({ role: "requirements-analyst", model: "lan/qwen3", onEndpoint: true, sources, policy, live, store, file: (i) => inbox.file(i) });
  * result.part1; // "pass"
  */
+/**
+ * The role's skills plugin, written into the sandbox's root (outside the
+ * repo), so a role whose policy offers `Skill` runs as it does in production;
+ * Claude Code refuses to start such a session without one.
+ */
+function roleSkills(sandbox: EvalSandbox, role: string, sources: Partial<Pick<AgentSources, "skills">>): string {
+  const root = path.join(sandbox.root, "skills");
+  writeSkillsPlugins(root, { skills: new Map([[role, sources.skills?.get(role) ?? []]]) });
+  return path.join(root, role);
+}
+
 export async function runEvaluation(i: EvaluationInput): Promise<{ itemId: string; result: EvaluationSummary }> {
   const def: ModelDefinition = definitionFor(i.role, i.model, i.sources, i.policy);
   const scope = evalScope(i.role, def.policy, i.onEndpoint);
@@ -202,11 +217,12 @@ export async function runEvaluation(i: EvaluationInput): Promise<{ itemId: strin
   const parts = i.parts ?? [1, 2];
   const sandbox = await (i.createSandbox ?? createEvalSandbox)();
   try {
-    const p1 = await (i.runPart1 ?? realRunPart1)({ role: i.role, policy: def.policy, instructions: def.instructions, model: i.model, sandbox, ...i.part1 });
+    const skills = def.policy.tools.includes("Skill") ? { skillsPluginDir: roleSkills(sandbox, i.role, i.sources) } : {};
+    const p1 = await (i.runPart1 ?? realRunPart1)({ role: i.role, policy: def.policy, instructions: def.instructions, model: i.model, sandbox, ...skills, ...i.part1 });
     const wantsP2 = scope === "part1+part2" && parts.includes(2);
     const why = !wantsP2 ? (scope === "part1+part2" ? "Part 2 wasn't asked for" : `this role needs only Part 1 (${scope})`) : "the real-model harness isn't available";
     const p2 = wantsP2 && i.runPart2
-      ? await i.runPart2({ role: i.role, model: i.model, policy: def.policy, instructions: def.instructions, sandbox, ask: async () => false })
+      ? await i.runPart2({ role: i.role, model: i.model, policy: def.policy, instructions: def.instructions, sandbox, ask: async () => false, ...skills })
       : null;
     const record: EvalRecord = {
       schema: "model-eval/1.0", role: i.role, model: i.model,

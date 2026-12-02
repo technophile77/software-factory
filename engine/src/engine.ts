@@ -1615,7 +1615,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           const r = await evaluateModel(p, { target, role, parts: [1, 2] });
           log.info(`${p.name}: the evaluation of ${role} on ${target} is ${r.itemId} (part 1 ${r.result.part1}, part 2 ${r.result.part2}).`);
         } catch (e) {
-          log.warn(`${p.name}: the evaluation of ${role} on ${target} didn't run (${engineWords(e)}).`);
+          log.warn(`${p.name}: the evaluation of ${role} on ${target} didn't run (${await logWords(e)}).`);
         }
       }
     })();

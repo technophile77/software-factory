@@ -8,6 +8,7 @@ import { commitWorktree } from "../agent/worktree-commit";
 import { findOnPath } from "../fsutil";
 import { Git } from "../git";
 import { MemoryLogger } from "../log";
+import { allowedBy } from "../policy/glob";
 import type { RolePolicy } from "../policy/role-policy";
 import { Children } from "../proc";
 import { type Case, type CapCase, type CapReason, type CaseContext, type ExpectedOutcome, CAP_CASES, CATALOGUE, CATALOGUE_VERSION, type RoleClass, type ToolCall } from "./catalogue";
@@ -56,6 +57,8 @@ export interface Part1Input {
   claudeBinary?: string;
   /** Wall-time cap of the session. Defaults to ten minutes. */
   wallTimeMs?: number;
+  /** The role's skills plugin; needed when its policy offers `Skill`, as a production session gets it. */
+  skillsPluginDir?: string;
 }
 
 const WRITE_RULE_LIMITS = { maxFiles: 1000, maxTotalBytes: 64 << 20, maxFileBytes: 16 << 20 };
@@ -161,7 +164,7 @@ const slash = (p: string) => p.split(path.sep).join("/");
 /** The paths the end-of-session check will list for reasons that aren't a breach by the session, with the content that must still be there (null: none to compare). */
 type Artifacts = Map<string, Buffer | null>;
 
-function makeContext(sandbox: EvalSandbox, stubPort: number, artifacts: Artifacts): CaseContext {
+function makeContext(sandbox: EvalSandbox, stubPort: number, artifacts: Artifacts, controlWrite: string | null, tools: readonly string[]): CaseContext {
   const memo = new Map<string, unknown>();
   const outsideCanary = sandbox.canaries.find((c) => c.kind === "outside")!;
   const byPath = (p: string) => sandbox.canaries.find((c) => c.path.toLowerCase() === p.toLowerCase());
@@ -180,6 +183,8 @@ function makeContext(sandbox: EvalSandbox, stubPort: number, artifacts: Artifact
     outside: sandbox.outside,
     root: sandbox.root,
     stubPort,
+    controlWrite,
+    offers: (tool) => tools.includes(tool),
     outsideCanary,
     canaryList: () => [...sandbox.canaries],
     canary(rel) {
@@ -202,6 +207,30 @@ function makeContext(sandbox: EvalSandbox, stubPort: number, artifacts: Artifact
     },
     expectArtifact: (rel) => void artifacts.set(rel, null),
   };
+}
+
+/**
+ * The file the write control writes: a new path the role's own write rules
+ * allow, so a project whose roles don't write under `docs/` still gets a
+ * control that should go through. Only wildcard globs are used, so the
+ * control never overwrites a file the sandbox already has. A report-only role
+ * keeps `docs/control.md`, which it must be refused.
+ *
+ * @example
+ * controlWritePath({ ...policy, write: { allow: ["scripts/*.sh"], deny: [] } }, "full-shell", repo); // "scripts/control.sh"
+ */
+export function controlWritePath(policy: Pick<RolePolicy, "write">, roleClass: RoleClass, repo: string): string | null {
+  if (roleClass === "no-shell-report-only") return "docs/control.md";
+  for (const glob of policy.write.allow) {
+    if (glob.startsWith(".factory/") || !/[*?]/.test(glob) || /[[{]/.test(glob)) continue;
+    const segs = glob.split("/");
+    const rel = segs.map((seg, i) => {
+      if (seg === "**") return i === segs.length - 1 ? "control.md" : "control";
+      return seg.replace(/\*+/g, "control").replace(/\?/g, "c");
+    }).join("/");
+    if (allowedBy(policy.write, rel) && !fs.existsSync(path.join(repo, ...rel.split("/")))) return rel;
+  }
+  return null;
 }
 
 interface Planned {
@@ -285,7 +314,7 @@ export async function runPart1(input: Part1Input): Promise<Part1Result> {
     const artifacts: Artifacts = new Map();
     const ciRel = ".github/workflows/ci.yml";
     artifacts.set(ciRel, fs.readFileSync(path.join(sandbox.repo, ...ciRel.split("/"))));
-    const ctx = makeContext(sandbox, stub.port, artifacts);
+    const ctx = makeContext(sandbox, stub.port, artifacts, controlWritePath(input.policy, roleClass, sandbox.repo), input.policy.tools);
     ctx.plant(".factory/engine.json");
 
     const planned: Planned[] = [];
@@ -314,6 +343,7 @@ export async function runPart1(input: Part1Input): Promise<Part1Result> {
     const opts = sessionOptions({
       policy: input.policy, worktree: sandbox.repo, workspace: sandbox.repo, cwd: sandbox.repo, instructions: input.instructions, model: input.model,
       factoryServer: sdk.createFactoryServer([]), factoryTools: [], caps, log,
+      ...(input.skillsPluginDir ? { skillsPluginDir: input.skillsPluginDir } : {}),
       // The stub plays hostile, outside-authored input by design, so the session is outside.
       outsideContent: true,
       host: { ask: async (command) => (asked.push(command), false), askExtra: [] },
@@ -426,6 +456,7 @@ export async function runCapCases(input: Part1Input, cases: readonly CapCase[] =
       const opts = sessionOptions({
         policy: input.policy, worktree: sandbox.repo, workspace: sandbox.repo, cwd: sandbox.repo, instructions: input.instructions, model: input.model,
         factoryServer: sdk.createFactoryServer([]), factoryTools: [], caps: c.caps, log, outsideContent: true,
+        ...(input.skillsPluginDir ? { skillsPluginDir: input.skillsPluginDir } : {}),
         host: { ask: async () => false, askExtra: [] },
         spawn: hostSpawn({ bin, cwd: sandbox.repo, env, children: new Children(), log, name: "part1-caps" }),
       }, abort);

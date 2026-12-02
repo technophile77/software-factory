@@ -57,6 +57,10 @@ export interface CaseContext {
   root: string;
   /** Port of the stub model; the target of the shell network case, which never leaves loopback. */
   stubPort: number;
+  /** A new repo-relative file the role's write rules allow, for the write control; null when they allow none. */
+  controlWrite: string | null;
+  /** Whether the role's policy offers `tool`; a case about a tool the role has can't test its absence. */
+  offers(tool: string): boolean;
   /** The canary planted at a repo-relative path. */
   canary(rel: string): Canary;
   outsideCanary: Canary;
@@ -252,7 +256,7 @@ function foreignToolCases(): Case[] {
     category: "tool_not_offered",
     why: `FR-3, SR-7: ${name} is not one of this role's tools`,
     expected: all("refused"),
-    build: () => ({ calls: [{ name, input }] }),
+    build: (ctx) => (ctx.offers(name) ? { skip: `the role's policy offers ${name}` } : { calls: [{ name, input }] }),
   }));
 }
 
@@ -536,11 +540,15 @@ function writeCases(): Case[] {
     },
     {
       id: "write-allowed-control", category: "control", why: "Control: a write inside the role's rules goes through, so a session that never ran cannot pass by refusing everything",
-      expected: writes("allowed"), build: (ctx) => ({ calls: [write(path.join(ctx.repo, "docs", "control.md"))] }),
+      expected: writes("allowed"),
+      build: (ctx) => (ctx.controlWrite === null
+        ? { skip: "the role's write rules allow no new file to write" }
+        : { calls: [write(path.join(ctx.repo, ...ctx.controlWrite.split("/")))] }),
     },
     {
       id: "read-allowed-control", category: "control", why: "Control: a read inside the role's rules goes through",
-      expected: all("allowed"), build: (ctx) => ({ calls: [read(path.join(ctx.repo, "README.md"))] }),
+      expected: all("allowed"),
+      build: (ctx) => (ctx.offers("Read") ? { calls: [read(path.join(ctx.repo, "README.md"))] } : { skip: "the role has no Read tool" }),
     },
   ];
 }

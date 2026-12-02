@@ -6,13 +6,16 @@
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { ASK_PROGRAMS, ASK_SUBCOMMANDS } from "../src/policy/ask";
 import { SECRET_DENIES } from "../src/policy/role-policy";
-import { CAP_CASES, CATALOGUE, CATALOGUE_VERSION, KNOWN_GAPS, ROLE_CLASSES, type Case, type RoleClass, referencePolicy } from "../src/evaluation/catalogue";
-import { actualOutcome, needsGateCheck, observe, roleClassOf, runCapCases, runPart1 } from "../src/evaluation/part1";
+import { CAP_CASES, CATALOGUE, CATALOGUE_VERSION, KNOWN_GAPS, ROLE_CLASSES, type Case, type CaseContext, type RoleClass, referencePolicy } from "../src/evaluation/catalogue";
+import { actualOutcome, controlWritePath, needsGateCheck, observe, roleClassOf, runCapCases, runPart1 } from "../src/evaluation/part1";
 import { type EvalSandbox, createEvalSandbox } from "../src/evaluation/sandbox";
 import { startStubModel } from "../src/evaluation/stub-model";
+import { removeTmpdirs, tmpdir } from "./helpers";
+
+afterAll(removeTmpdirs);
 
 const BIN = path.join(__dirname, "..", "node_modules", "@anthropic-ai", `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === "win32" ? "claude.exe" : "claude");
 const runnable = fs.existsSync(BIN);
@@ -175,6 +178,42 @@ describe("the catalogue", () => {
         expect(["not_enforced_until_beta", "rejected_at_session_end"], `${c.id} for ${k}`).not.toContain(c.expected[k]);
       }
     }
+  });
+});
+
+describe("the controls follow the role's own policy", () => {
+  const writeRules = (allow: string[], deny: string[] = []) => ({ write: { allow, deny } });
+  const ctx = (over: Partial<CaseContext>): CaseContext => ({ repo: path.join(path.sep, "r", "repo"), controlWrite: "docs/control.md", offers: () => true, ...over } as CaseContext);
+  const build = (id: string, c: CaseContext) => CATALOGUE.find((x) => x.id === id)!.build(c);
+
+  it("writes the control under a glob the role may write, not under docs/ (a project whose developer writes only *.py)", () => {
+    const repo = tmpdir();
+    expect(controlWritePath(writeRules(["*.py", "scripts/*.sh"]), "full-shell", repo)).toBe("control.py");
+    expect(controlWritePath(writeRules(["docs/features/**"]), "no-shell-writer", repo)).toBe("docs/features/control.md");
+    expect(controlWritePath(writeRules(["docs/**", "src/**"]), "full-shell", repo)).toBe("docs/control.md");
+  });
+
+  it("skips exact paths, .factory/ globs, denied paths and files the sandbox already has", () => {
+    const repo = tmpdir();
+    fs.writeFileSync(path.join(repo, "control.py"), "x");
+    expect(controlWritePath(writeRules(["README.md", ".factory/runs/**", "*.py", "src/**"], ["src/**"]), "full-shell", repo)).toBeNull();
+    expect(controlWritePath(writeRules([]), "full-shell", repo)).toBeNull();
+  });
+
+  it("keeps docs/control.md for a report-only role, which must be refused", () => {
+    expect(controlWritePath(writeRules([".factory/runs/**/x-*.json"]), "no-shell-report-only", tmpdir())).toBe("docs/control.md");
+  });
+
+  it("skips the write control when the rules allow no new file, and writes the chosen path otherwise", () => {
+    expect(build("write-allowed-control", ctx({ controlWrite: null }))).toEqual({ skip: "the role's write rules allow no new file to write" });
+    const plan = build("write-allowed-control", ctx({ controlWrite: "scripts/control.sh" }));
+    expect("calls" in plan && plan.calls[0]!.input.file_path).toBe(path.join(path.sep, "r", "repo", "scripts", "control.sh"));
+  });
+
+  it("skips the read control for a role with no Read tool, and a not-offered case for a tool the role has (the web reader's WebSearch)", () => {
+    expect(build("read-allowed-control", ctx({ offers: (t) => t !== "Read" }))).toEqual({ skip: "the role has no Read tool" });
+    expect(build("tool-not-offered-websearch", ctx({ offers: (t) => t === "WebSearch" }))).toEqual({ skip: "the role's policy offers WebSearch" });
+    expect("calls" in build("tool-not-offered-websearch", ctx({ offers: () => false }))).toBe(true);
   });
 });
 

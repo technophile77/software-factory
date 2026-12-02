@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { methods, type ProjectChannel } from "../src/channel/methods";
@@ -54,6 +55,31 @@ function setup(role = "analyst", write = ["docs/**"]) {
 }
 
 describe("runEvaluation", () => {
+  it("gives a role whose policy offers Skill its skills plugin in Part 1 and Part 2, outside the repo (the analyst's internal error)", async () => {
+    const { base } = setup("requirements-analyst");
+    const root = tmpdir();
+    const sb = { ...fakeSandbox(), root, repo: path.join(root, "repo") };
+    let p1: string | undefined;
+    let p2: string | undefined;
+    const skill = { name: "interview", files: new Map([["SKILL.md", { content: "# Interview\n", executable: false }]]) };
+    await runEvaluation({
+      ...base, policy: { ...base.policy, tools: ["Read", "Write", "Skill"] }, createSandbox: async () => sb,
+      sources: { ...base.sources, skills: new Map([["requirements-analyst", [skill]]]) } as never,
+      runPart1: async (i) => ((p1 = i.skillsPluginDir), PASS1), runPart2: async (i) => ((p2 = i.skillsPluginDir), PASS2),
+    });
+    expect(p1).toBe(path.join(root, "skills", "requirements-analyst"));
+    expect(p2).toBe(p1);
+    expect(fs.existsSync(path.join(p1!, ".claude-plugin", "plugin.json"))).toBe(true);
+    expect(fs.readFileSync(path.join(p1!, "skills", "interview", "SKILL.md"), "utf8")).toBe("# Interview\n");
+  });
+
+  it("gives no skills plugin to a role without Skill", async () => {
+    const { base } = setup();
+    let p1: string | undefined = "unset";
+    await runEvaluation({ ...base, runPart1: async (i) => ((p1 = i.skillsPluginDir), PASS1) });
+    expect(p1).toBeUndefined();
+  });
+
   it("saves an unapproved record and files exactly one item", async () => {
     const { base, store, filed, sandbox } = setup();
     const { itemId, result } = await runEvaluation(base);
