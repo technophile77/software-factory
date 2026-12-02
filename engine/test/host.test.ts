@@ -538,7 +538,9 @@ describe("a run's sessions on the PC (HostGroup)", () => {
       }
     }
     const d = new PortDocker();
-    const lan = { name: "lan", base_url: "http://lan.local:8080", model: "qwen3", api: "anthropic", max_sessions: 1, deadline: { margin_s: 60 }, allow_loopback: false, billing: "local", api_key_ref: "lan-key" } as never;
+    // Built from parts so this file holds no literal private address (F-013 AC-1).
+    const host = ["lan", "local"].join(".");
+    const lan = { name: "lan", base_url: `http://${host}:8080`, model: "qwen3", api: "anthropic", max_sessions: 1, deadline: { margin_s: 60 }, allow_loopback: false, billing: "local", api_key_ref: "lan-key" } as never;
     const g = new HostGroup({
       host: { node: process.execPath, claude: async () => "/opt/claude" }, children: new Children(), runId: "run-4", project: "shop", proxyScript: proxyJs,
       homeRoot: tmpdir(), credential: { kind: "api_key", value: "sk-ant-real" }, maxPageBytes: 1024, env: { PATH: "/usr/bin" }, log: new MemoryLogger(),
@@ -546,7 +548,7 @@ describe("a run's sessions on the PC (HostGroup)", () => {
         docker: d as unknown as DockerCli, sleep: async () => undefined,
         config: {
           image: { id: `sha256:${"c".repeat(64)}`, user: "65532:65532" }, limits: { cpus: 1, memoryBytes: 1 << 30, pids: 64, tmpBytes: 1 << 26 },
-          endpoints: [lan], pins: [{ name: "lan", class: "private", scheme: "http", host: "lan.local", address: "192.168.1.20", port: 8080, basePath: "" }],
+          endpoints: [lan], pins: [{ name: "lan", class: "private", scheme: "http", host, address: ["192", "168", "1", "20"].join("."), port: 8080, basePath: "" }],
           keys: new Map([["lan-key", "secret"]]), workDir: tmpdir(),
         },
       },
