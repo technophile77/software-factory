@@ -10,6 +10,7 @@ import type { OsApi } from "../os/ffi";
 import { Channel, connect } from "./client";
 import { readDocument, type Document } from "./document";
 import { parseSourceIssue } from "../constants";
+import { KIND_PREFIX } from "../inbox/model";
 import { ChannelFailure, Refused } from "./errors";
 import { count, engineId, itemDisplay, parseItem, revision, str, type Item } from "./items";
 import {
@@ -72,7 +73,8 @@ const INBOX_ACTION_RE = /^(?:choose:[A-D]|step:[1-9]\d?|approve|reject|changes|r
 const ROLE_RE = /^[a-z][a-z0-9-]{0,40}$/;
 const RUN_RE = /^R-[0-9a-f]{12}$/;
 const MAX_ENTRY_TEXT = 8000;
-const INBOX_KINDS = ["decision", "testing", "hygiene", "spec", "maturity", "notice"];
+/** Every kind the engine files; taken from the inbox model so a new kind (E items, F-017) can't be dropped by the console again. */
+const INBOX_KINDS: readonly string[] = Object.keys(KIND_PREFIX);
 const PRIORITY_WORDS = ["critical", "high", "medium", "low"];
 const MAX_INBOX_NOTE = 4000;
 

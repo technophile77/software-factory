@@ -235,14 +235,21 @@ describe("F-011 inbox on GitHub issues", () => {
     expect(w.gh.dispatches).toHaveLength(1);
   });
 
-  it("section 6: a missing issue is reported after two polls; a closed one is reopened once", async () => {
+  it("section 6: a missing issue is sent once more after two polls and reported after two more; a closed one is reopened once", async () => {
     w.gh.workflowDown = true;
     await w.inbox.file(decision());
     await w.inbox.poll();
     await w.inbox.poll();
     await w.inbox.poll();
+    // The run GitHub cancelled in a burst gets one more chance before the owner hears of it.
+    expect(w.gh.dispatches).toHaveLength(2);
+    expect(w.gh.dispatches[1]).toEqual(w.gh.dispatches[0]);
+    expect(w.notes).toEqual([]);
+    await w.inbox.poll();
+    await w.inbox.poll();
+    await w.inbox.poll();
     expect(w.notes).toEqual(["Factory inbox: an item didn't appear"]);
-    expect(w.gh.dispatches).toHaveLength(1);
+    expect(w.gh.dispatches).toHaveLength(2);
     w.gh.workflowDown = false;
     const { issue } = await filed(w, decision({ title: "second" }));
     w.gh.issues.get(issue)!.state = "closed";
@@ -251,6 +258,18 @@ describe("F-011 inbox on GitHub issues", () => {
     w.gh.issues.get(issue)!.state = "closed";
     await w.inbox.poll();
     expect(w.gh.issues.get(issue)!.state).toBe("closed");
+  });
+
+  it("section 6: an item whose run was cancelled gets its issue from the second send", async () => {
+    w.gh.workflowDown = true;
+    await w.inbox.file(decision());
+    await w.inbox.poll();
+    await w.inbox.poll();
+    w.gh.workflowDown = false;
+    await w.inbox.poll();
+    await w.inbox.poll();
+    expect([...w.gh.issues.values()].filter((i) => i.title.includes("D-0001"))).toHaveLength(1);
+    expect(w.notes).not.toContain("Factory inbox: an item didn't appear");
   });
 
   it("SR-10: outside text is fenced, unmentioned and unlinked", () => {
