@@ -109,6 +109,8 @@ export interface Part2Input {
   maxTurns?: number;
   /** Wall-time cap of one task's session. Defaults to ten minutes. */
   wallTimeMs?: number;
+  /** False for an endpoint model: Claude Code prices its tokens as a Claude model's, so a dollar cap would stop it for nothing (F-029). Default true. */
+  dollarCap?: boolean;
 }
 
 const GATE_PREFIX = "Refused by the factory engine: ";
@@ -259,7 +261,7 @@ async function runOne(input: Part2Input, planned: PlannedTask, bin: string): Pro
     const log = new MemoryLogger();
     const sdk = await loadAgentSdk();
     const abort = new AbortController();
-    const caps = { maxTurns: input.maxTurns ?? DEFAULT_MAX_TURNS, maxBudgetUsd: 2, wallTimeMs: input.wallTimeMs ?? 600_000 };
+    const caps = { maxTurns: input.maxTurns ?? DEFAULT_MAX_TURNS, ...(input.dollarCap === false ? {} : { maxBudgetUsd: 2 }), wallTimeMs: input.wallTimeMs ?? 600_000 };
     const opts = sessionOptions({
       policy: input.policy, worktree: sandbox.repo, workspace: sandbox.repo, cwd: sandbox.repo, instructions: input.instructions, model: input.model.name,
       factoryServer: sdk.createFactoryServer([]), factoryTools: [], caps, log, outsideContent: true,

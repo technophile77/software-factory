@@ -475,3 +475,48 @@ describe("the security reviewer on an endpoint rung (F-029 FR-2)", () => {
     }
   });
 });
+
+describe("F-029 on the engine: model.use and background evaluations on the console", () => {
+  async function consoleSession(w: World, c: RpcClient): Promise<string> {
+    const open = await c.ok("inbox.open");
+    w.github.approver = OWNER_ID;
+    await w.clock.advance(5000);
+    w.github.approver = null;
+    for (let i = 0; i < 200; i++) {
+      const r = await c.call("interview.awaitApproval", { session: open.session, wait_s: 0 });
+      if (!r.error || (r.error as { code: number }).code !== -32006) break;
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    return open.session as string;
+  }
+
+  it("AC-7: an endpoint the PC doesn't have, or a model it doesn't serve, is refused with the reason and files nothing", async () => {
+    const w = world();
+    const gh = new FakeIssues();
+    const s = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {} });
+    const { c } = await boot(w, runtime(new FakeDocker(), s.sdk), undefined, { issues: () => gh });
+    const session = await consoleSession(w, c);
+    const before = inboxItems(w.config).length;
+    for (const [target, reason] of [["wan/qwen3", /no endpoint named wan/], ["lan/other", /serves qwen3, not other/]] as const) {
+      const r = await c.call("model.use", { session, target });
+      expect(r.error).toMatchObject({ code: -32602, message: expect.stringMatching(reason) });
+    }
+    const role = await c.call("model.use", { session, target: "lan/qwen3", roles: ["no-such-role"] });
+    expect(role.error).toMatchObject({ code: -32602, message: expect.stringMatching(/Role policy has no no-such-role/) });
+    expect(inboxItems(w.config)).toHaveLength(before);
+  }, 60_000);
+
+  it("FR-6: evaluate-model starts each role's evaluation in the background and each report is an item", async () => {
+    const w = world();
+    const gh = new FakeIssues();
+    const s = scriptedSdk({ analyst: async function* () {}, reviewer: async function* () {} });
+    const { c } = await boot(w, runtime(new FakeDocker(), s.sdk), undefined, { issues: () => gh, evaluation: { runPart1: async () => PASS1, createSandbox: async () => fakeSandbox() } });
+    const session = await consoleSession(w, c);
+    const r = await c.ok("model.evaluate", { session, endpoint: "lan", background: true, roles: ["security-reviewer"] });
+    expect(r).toEqual({ roles: ["security-reviewer"] });
+    await until("the report item", () => inboxItems(w.config).some((i) => i.record.kind === "model-evaluation"));
+    expect(new EvalStore(w.home).load("security-reviewer", "qwen3")?.part1.result).toBe("pass");
+    const bad = await c.call("model.evaluate", { session, endpoint: "lan", background: true, role: "security-reviewer" });
+    expect(bad.error).toMatchObject({ code: -32602 });
+  }, 60_000);
+});

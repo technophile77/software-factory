@@ -14,7 +14,7 @@ function fakeGroup(url?: string) {
   const events: string[] = [];
   const group = {
     open: async () => void events.push("open"),
-    startAgent: async (p: RolePolicy, wt: string | null) => (events.push(`start:${p.role}:${wt}`), AGENT),
+    startAgent: async (p: RolePolicy, wt: string | null, o: { upstream?: string } = {}) => (events.push(`start:${p.role}:${wt}${o.upstream ? `:${o.upstream}` : ""}`), AGENT),
     stopAgent: async () => void events.push("stop"),
     close: async () => void events.push("close"),
     ...(url ? { gatewayUrl: () => url } : {}),
@@ -48,5 +48,18 @@ describe("gatewayPart2", () => {
     const part2 = gatewayPart2(async () => group, async (i) => (await i.connect!(i.model, {} as never), RESULT));
     await expect(part2(INPUT)).rejects.toBeInstanceOf(Part2Unreachable);
     expect(events).toEqual(["open", "start:requirements-analyst:null", "close"]);
+  });
+
+  it("F-029 FR-4: for an endpoint model, names the router's model, grants each session the upstream, and sets no dollar cap", async () => {
+    const { group, events } = fakeGroup("http://127.0.0.1:5555/gw/abc");
+    let seen: Part2Input | undefined;
+    const part2 = gatewayPart2(async () => group, async (i) => {
+      seen = i;
+      await (await i.connect!(i.model, {} as never)).close!();
+      return RESULT;
+    }, { model: "lan", upstream: "lan" });
+    await part2({ ...INPUT, model: "qwen3" });
+    expect(seen).toMatchObject({ model: { name: "lan" }, dollarCap: false });
+    expect(events).toEqual(["open", "start:requirements-analyst:null:lan", "stop", "close"]);
   });
 });

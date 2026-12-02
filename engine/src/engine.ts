@@ -81,10 +81,10 @@ import { ProjectTokens } from "./config/tokens";
 import { AgentSources, Instructions, MASTER_SOURCE_PATHS, resolveAgentSources } from "./config/agent-sources";
 import { TreeSnapshot, readFileAt, resolveFactoryVersion } from "./config/factory-source";
 import { type EndpointLookup } from "./config/endpoint-address";
-import { GATE_ROLES, RoleAssignmentError, type RungRef, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
+import { GATE_ROLES, ModelUseRefused, RoleAssignmentError, type RungRef, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
 import { type Endpoint, EndpointsError, readEndpointsFile } from "./config/endpoints";
 import { LADDER_FILE, type Ladder, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
-import { RungChangeError, rungBranch, setComplexity, setRung } from "./tuning/apply";
+import { RungChangeError, rungBranch, setComplexity, setEndpointModel, setRung } from "./tuning/apply";
 import { stepUpItem } from "./tuning/item";
 import { type Sample, buildMetrics } from "./tuning/metrics";
 import { type RoleHistory, addToHistory, answerSuggestion, buildRunReview, emptyHistory, recordSuggestion, triggers } from "./tuning/review";
@@ -110,7 +110,7 @@ import { PinStore, comparePin, pinnedKeys } from "./config/pins";
 import { ConfirmIo, confirmProject as runConfirm } from "./config/confirm";
 import { CAPABILITIES, CLAUDE_CODE_VERSION, ENGINE_JSON, FEATURE_ID_RE, GITHUB_API_BASE, BUILD_STAGE, GITHUB_WEB_BASE, INTERVIEW_STAGE, MANIFEST_FILE, MAX_RESUMES, PATHS_FILE, SERVED_CHANNEL_VERSION } from "./constants";
 import { type EvalParts, type EvaluationInput, type EvaluationSummary, EvaluationNotNeeded, applyEvaluationAnswer, runEvaluation } from "./evaluation/evaluate";
-import { gatewayPart2 } from "./evaluation/gateway-part2";
+import { Part2Unreachable, gatewayPart2 } from "./evaluation/gateway-part2";
 import { type EvalContext, type RoleDefinition, effectivePolicy, endpointScope, liveKeySource, resolveRoleDefinition } from "./evaluation/live";
 import { AttemptMonitor } from "./evaluation/monitor";
 import { EvalStore, evalScope } from "./evaluation/record";
@@ -686,12 +686,41 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       if (why) plan = { kind: "claude", model: plan.fallback, because: { endpoint: plan.rung.endpoint, reason: why } };
     }
     if (plan.kind === "claude") {
-      if (plan.because) log.info(`${p.name}: ${role} runs on ${gate ? claude : plan.model}, not endpoint ${plan.because.endpoint}: ${plan.because.reason}.`);
-      // F-002 A-3: a gate role off its endpoint runs on its floor-checked Claude rung, not on the manifest's fallback text.
-      const model = gate ? claude : plan.model;
+      const model = gate ? gateFallback(p, role, plan.model, claude) : plan.model;
+      if (plan.because) log.info(`${p.name}: ${role} runs on ${model}, not endpoint ${plan.because.endpoint}: ${plan.because.reason}.`);
       return { model, rung: null, fallback: model };
     }
-    return { model: plan.rung.model, rung: plan.rung, fallback: gate ? claude : plan.fallback };
+    return { model: plan.rung.model, rung: plan.rung, fallback: gate ? gateFallback(p, role, plan.fallback, claude) : plan.fallback };
+  }
+
+  /** F-002 A-3: a gate role's Claude fallback is used only when it is a ladder rung at or above the role's floor; otherwise the role's own rung. */
+  function gateFallback(p: Project, role: string, fallback: string, claude: string): string {
+    const ladder = p.ladder;
+    const floor = ladder?.floors.get(role);
+    if (!ladder || !ladder.rungs.has(fallback)) return claude;
+    return floor && ladder.order.indexOf(fallback) < ladder.order.indexOf(floor) ? claude : fallback;
+  }
+
+  /**
+   * F-029 FR-5 (c): once the owner approves a gate role's evaluation on an
+   * endpoint model, its calibration request on that rung is filed, unless a
+   * passing one already opens it. Before the approval the trials couldn't run
+   * there (the rung needs the record), so an earlier item would be one the
+   * owner can't act on.
+   */
+  async function calibrateOnApproval(p: Project, role: string, model: string): Promise<void> {
+    if (!CALIBRATED_ROLES.includes(role) || !p.inbox) return;
+    for (const endpoint of p.manifest!.endpoints) {
+      if (endpointSvc.modelOf(endpoint)?.model !== model) continue;
+      const rung = { endpoint, model };
+      try {
+        if ((await gateUncalibrated(p, role, rung)) === null) continue;
+        const r = await requestCalibration(p, role, undefined, `${endpoint}/${model}`);
+        log.info(`${p.name}: ${role}'s evaluation on ${endpoint}/${model} was approved, so its calibration there is ${r.itemId} (F-029 FR-5).`);
+      } catch (e) {
+        log.warn(`${p.name}: ${role}'s calibration on ${endpoint}/${model} wasn't filed (${engineWords(e)}).`);
+      }
+    }
   }
 
   /** F-002 A-2's tier for the project: the manifest's `complexity`, or moderate. */
@@ -1493,9 +1522,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   /**
    * F-017 H-0211 (`model.evaluate`): the isolation evaluation of `role` on the model behind `target`, from the
    * live master commit and manifest, filed as an inbox item the owner approves or rejects. Part 1 always runs on the
-   * PC against the scripted stub. Part 2 runs the real model through the engine's gateway on the PC, which only a
-   * Claude model has: an endpoint model sits behind a router container no process on the PC can reach, so for an
-   * endpoint Part 2 is reported "not run" and a role that needs it stays off that endpoint (fail closed).
+   * PC against the scripted stub. Part 2 runs the real model through the engine's gateway on the PC; an endpoint
+   * model is reached through its router on loopback (F-029 FR-4). Without sessions on the PC, a credential, or a
+   * free endpoint slot, Part 2 is reported "not run" and a role that needs it stays off that endpoint (fail closed).
    */
   async function evaluateModel(p: Project, req: { target: string; role: string; parts: EvalParts }): Promise<{ itemId: string; result: EvaluationSummary }> {
     const ctx = evalContextOf(p);
@@ -1521,14 +1550,104 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     const credential = modelCredentialFor(env, modelCredential);
     const rt = o.agents;
-    const viaGateway = !onEndpoint && !!rt?.host && !!credential;
+    const viaGateway = !!rt?.host && !!credential;
     const evalId = `eval-${crypto.randomBytes(6).toString("hex")}`;
+    const groupFor = async (): Promise<AgentGroup> => {
+      const agents = await agentsFor(rt!, p, credential!);
+      const id = `${evalId}-${crypto.randomBytes(3).toString("hex")}`;
+      if (!onEndpoint) return agents.group(id);
+      const settings = routeSettings(await roleDefinition(p, req.role, model!, policy));
+      const r = await evalCtx.run(ctx, () => endpointSvc.route({ rung: { endpoint: req.target, model: model! }, role: req.role, allowed: p.manifest!.endpoints, promptTokens: 0, settings, forEvaluation: true }));
+      if ("fallback" in r) throw new Part2Unreachable(`endpoint ${req.target} can't be used now: ${r.fallback.reason}`);
+      let g: AgentGroup;
+      try {
+        g = await agents.group(id, r.router, true);
+      } catch (e) {
+        r.abandon();
+        throw e;
+      }
+      const close = g.close.bind(g);
+      g.close = async () => {
+        try {
+          await close();
+        } finally {
+          r.abandon();
+        }
+      };
+      return g;
+    };
     return runEvaluation({
       role: req.role, model, parts: req.parts, onEndpoint, sources: ctx.sources, policy, ...(identity ? { identity } : {}),
       live: liveKeySource(() => ctx, { litellmPin }), store: evalStore, file: (item) => p.inbox!.file(item),
       now: () => new Date(clock.now()).toISOString(), ...o.evaluation,
-      ...(viaGateway && !o.evaluation?.runPart2 ? { runPart2: gatewayPart2(async () => (await agentsFor(rt!, p, credential!)).group(`${evalId}-${crypto.randomBytes(3).toString("hex")}`)) } : {}),
+      ...(viaGateway && !o.evaluation?.runPart2 ? { runPart2: gatewayPart2(groupFor, undefined, onEndpoint ? { model: req.target, upstream: req.target } : undefined) } : {}),
     });
+  }
+
+  /**
+   * F-029 FR-5 (`model.use`): one config repo pull request setting each role
+   * to the endpoint model with its Claude rung as fallback, then each role's
+   * evaluation in the background, one after another so they don't queue on
+   * the endpoint's slots. A gate role's calibration request is filed when its
+   * evaluation is approved (`calibrateOnApproval`). Nothing changes until the
+   * owner merges the pull request and restarts the engine.
+   */
+  /** F-029 FR-5, FR-6: the roles a `model.use` or background evaluation names, checked; default every role in the Role policy the factory runs. */
+  function rolesToMove(p: Project, asked: string[] | undefined): string[] {
+    const raw = p.manifest!.raw as { policy?: { roles?: Record<string, unknown> } };
+    const policyRoles = Object.keys(raw.policy?.roles ?? {});
+    const models = p.models as Record<string, string | undefined>;
+    const roles = asked ?? policyRoles.filter((r) => models[r] !== undefined);
+    for (const role of roles) {
+      if (!policyRoles.includes(role)) throw new ModelUseRefused(`The project's Role policy has no ${role} role.`);
+      if (!models[role]) throw new ModelUseRefused(`This factory version runs no ${role} role (models.yaml).`);
+    }
+    return roles;
+  }
+
+  /** F-029 FR-5 (b), FR-6: each role's evaluation on `target`, one after another so they don't queue on the endpoint's slots. */
+  function evaluateRoles(p: Project, target: string, roles: readonly string[]): void {
+    void (async () => {
+      for (const role of roles) {
+        try {
+          const r = await evaluateModel(p, { target, role, parts: [1, 2] });
+          log.info(`${p.name}: the evaluation of ${role} on ${target} is ${r.itemId} (part 1 ${r.result.part1}, part 2 ${r.result.part2}).`);
+        } catch (e) {
+          log.warn(`${p.name}: the evaluation of ${role} on ${target} didn't run (${engineWords(e)}).`);
+        }
+      }
+    })();
+  }
+
+  /** F-029 FR-6: `evaluate-model`, step (b) of `use-model` alone. */
+  async function evaluateInBackground(p: Project, req: { target: string; roles?: string[] }): Promise<{ roles: string[] }> {
+    if (req.target !== "claude" && !endpointSvc.modelOf(req.target)) throw new ModelUseRefused(`This PC has no endpoint named ${req.target}.`);
+    const roles = rolesToMove(p, req.roles);
+    evaluateRoles(p, req.target, roles);
+    return { roles };
+  }
+
+  async function useModel(p: Project, req: { target: string; roles?: string[] }): Promise<{ pr: number; evaluations: string[]; calibrations: string[] }> {
+    const rung = parseRungModel(req.target);
+    if (rung.endpoint === null) throw new ModelUseRefused(`${req.target} doesn't name an endpoint; use <endpoint>/<model>.`);
+    const served = endpointSvc.modelOf(rung.endpoint);
+    // AC-7: refused before anything is filed.
+    if (!served) throw new ModelUseRefused(`This PC has no endpoint named ${rung.endpoint} (engine/config/endpoints.yaml in the master clone).`);
+    if (served.model !== rung.model) throw new ModelUseRefused(`Endpoint ${rung.endpoint} serves ${served.model}, not ${rung.model}.`);
+    const roles = rolesToMove(p, req.roles);
+    const models = p.models as Record<string, string>;
+    const fallbacks = new Map(roles.map((role) => [role, manifestAssignments(p.manifest!.raw).get(role)?.fallback ?? models[role]!]));
+    if (!p.token || !p.state_repo) throw new ModelUseRefused("The project has no factory token, so the engine can't open the config repo pull request.");
+    const key = `use-model-${rung.endpoint}-${rung.model.replace(/[^A-Za-z0-9._-]/g, "-")}-${crypto.randomBytes(3).toString("hex")}`;
+    const pr = await openConfigPr(p, key, MANIFEST_FILE, (before) => {
+      if (before === null) throw new RungChangeError(`${MANIFEST_FILE} isn't on the config repo's main`);
+      return setEndpointModel(before, { endpoint: rung.endpoint!, model: rung.model }, fallbacks);
+    }, `${roles.length === 1 ? roles[0] : `${roles.length} roles`} on ${req.target}`,
+    `Sets ${roles.map((r) => `\`settings.agents.${r}.model: ${req.target}\` (fallback \`${fallbacks.get(r)}\`)`).join(", ")}, asked for by the owner with \`factory-engine use-model\` (F-029 FR-5). Each role uses the endpoint only once its evaluation is approved, and the security reviewer and validation judge only once they pass calibration there; until then they run on their fallback. Merge it, then run \`git pull --ff-only\` in the config repo and restart the engine (F-023 FR-17).`,
+    "Asked for with factory-engine use-model (F-029).");
+    evaluateRoles(p, rung.endpoint, roles);
+    log.info(`${p.name}: ${roles.join(", ")} to ${req.target} in config pull request #${pr}; evaluations started (F-029).`);
+    return { pr, evaluations: roles, calibrations: roles.filter((r) => CALIBRATED_ROLES.includes(r)) };
   }
 
   function channelFor(p: Project): ProjectChannel {
@@ -1574,6 +1693,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       delegation: () => delegationControl(p),
       evaluate: (req) => evaluateModel(p, req),
       calibrate: (role) => requestCalibration(p, role),
+      useModel: (req) => useModel(p, req),
+      evaluateInBackground: (req) => evaluateInBackground(p, req),
       rateProject: () => rateProject(p),
       startFeature: (request, doc, issue) => {
         // One at a time across projects, so two requests can't take the same id.
@@ -3237,6 +3358,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     // F-017 SR-3, SR-9: the owner's answer on a model's evaluation report. The approval names the configuration hash the item was filed with, so a record replaced since stays unapproved.
     if (r.kind === "model-evaluation") {
       const answer = applyEvaluationAnswer(evalStore, r.effect, { action: e.action, by: e.by, at: e.at, item: r.id });
+      if (answer === "approved") await calibrateOnApproval(p, String(r.effect?.role ?? ""), String(r.effect?.model ?? ""));
       return done({ approved: "eval_approved", rejected: "eval_rejected", stale: "eval_stale", refused: "record_only" }[answer]);
     }
     // F-027 FR-8, FR-9: the owner's answer on a Review. Agreeing changes nothing; an overrule redoes what code says.
@@ -3817,7 +3939,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * repo, as a pull request on `hygiene/<item>` that the owner merges.
    * Opened once; the engine never merges it.
    */
-  async function openConfigPr(p: Project, itemId: string, file: string, edit: (before: string | null) => string, title: string, body: string): Promise<number> {
+  async function openConfigPr(p: Project, itemId: string, file: string, edit: (before: string | null) => string, title: string, body: string, why = `Approved in ${itemId} (F-002).`): Promise<number> {
     const slug = await configSlug(p);
     const api = leased(p, o.ciChange ? o.ciChange(p.token!) : new HttpCiChange(p.token!, log, GITHUB_API_BASE), CI_WRITES);
     const branch = rungBranch(itemId);
@@ -3827,7 +3949,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!fetched) throw new RungChangeError("the config repo on GitHub has no main branch");
     const before = (await git.readBlob(p.real!, fetched.remote, file))?.toString("utf8") ?? null;
     const content = edit(before);
-    await api.pushFiles(slug, fetched.remote, branch, [{ path: file, content, before }], `${title}\n\nApproved in ${itemId} (F-002).`);
+    await api.pushFiles(slug, fetched.remote, branch, [{ path: file, content, before }], `${title}\n\n${why}`);
     const pr = await api.createPull(slug, { title, head: branch, base: "main", body });
     return pr.number;
   }

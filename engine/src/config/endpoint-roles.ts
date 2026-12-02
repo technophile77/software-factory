@@ -12,6 +12,11 @@ import { ConfigError } from "./paths-file";
 /** Roles whose Claude model F-002 A-3 fixes; an endpoint may only advise them (F-013 FR-10). */
 export const GATE_ROLES: readonly string[] = ["security-reviewer", "validation-judge"];
 
+/** F-029 FR-5: a `model.use` request the engine refuses before filing anything (AC-7); the message is for the owner. */
+export class ModelUseRefused extends Error {
+  override name = "ModelUseRefused";
+}
+
 /** An endpoint rung, `<endpoint>/<model>`. */
 export interface RungRef {
   endpoint: string;

@@ -102,6 +102,8 @@ export interface RouteRequest {
   promptTokens: number;
   /** The model profile's sampling and token cap, set on the route's model (F-017 H-0212). */
   settings?: RouteSettings;
+  /** F-029 FR-4: the route is for the role's own evaluation (Part 2 in its sandbox), so no passing record is needed. */
+  forEvaluation?: true;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 150_000;
@@ -338,7 +340,7 @@ export class EndpointService {
       return { fallback: f };
     };
     if (!req.allowed.includes(req.rung.endpoint)) return fallback("the project's manifest doesn't list this endpoint (settings.endpoints)");
-    const why = this.unavailable(req.rung, req.role);
+    const why = this.unavailable(req.rung, req.forEvaluation ? undefined : req.role);
     if (why) return fallback(why);
     const e = this.endpoints.find((x) => x.name === req.rung.endpoint)!;
     if (!this.o.image) return fallback("the engine has no Docker to run the model router");
