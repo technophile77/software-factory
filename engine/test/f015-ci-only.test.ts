@@ -112,3 +112,21 @@ describe("F-015 FR-24: a criteria map may name a whole test file (mesbot T-0008)
     expect(r.criteria["AC-X"]).toEqual([{ test: "tests.test_gone", status: "missing" }]);
   });
 });
+
+describe("F-026 FR-24, AC-27: the test engineer reviews approved CI files", () => {
+  const facts = { feature: "F-005", title: "t", repo: "r", branch: "b", worktree: "/w", spec: "s", folder: "f", version: 1, commit: SHA, stage: "build" };
+  const approvedCi = { items: ["H-0006"], files: [{ path: ".github/workflows/factory-fuzz.yml", content: "name: factory-fuzz\non:\n  schedule:\n    - cron: '0 6 * * 1'\n" }] };
+
+  it("gets each approved file's path, content and item, and asks only for jobs that must change", () => {
+    const turn = buildTurn("test-engineer", { ...facts, approvedCi });
+    expect(turn).toContain("H-0006");
+    expect(turn).toContain(".github/workflows/factory-fuzz.yml");
+    expect(turn).toContain("cron: '0 6 * * 1'");
+    expect(turn).toMatch(/ask in ci_jobs only for a job whose approved file must change/);
+  });
+
+  it("says nothing about approved files when there are none, and never tells the developer", () => {
+    expect(buildTurn("test-engineer", { ...facts, approvedCi: { items: [], files: [] } })).not.toMatch(/already approved these CI files/);
+    expect(buildTurn("software-developer", { ...facts, approvedCi })).not.toMatch(/already approved these CI files/);
+  });
+});

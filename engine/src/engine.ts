@@ -932,6 +932,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     await checkRemote(p);
     await checkConfigBehind(p);
     await carryOverTranscripts(p);
+    await withdrawCiNotices(p);
   }
 
   /** OQ-3: a project held for a pins confirm keeps its inbox; the token is looked up under the pinned name, never the changed manifest's. */
@@ -4834,7 +4835,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       if (!base) throw new SessionRefused(`the branch ${branch} is gone`);
       const first = resumeId
         ? "The engine restarted. Continue where you left off."
-        : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, github: `${ctx.target.owner}/${ctx.target.repo}`, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "") + (role === "software-developer" ? lateNote(lateChoices(f)).map((x) => `\n\n${x}`).join("") : "");
+        : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, github: `${ctx.target.owner}/${ctx.target.repo}`, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, ...(role === "test-engineer" ? { approvedCi: await approvedCiFiles(p, f, ctx) } : {}), background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "") + (role === "software-developer" ? lateNote(lateChoices(f)).map((x) => `\n\n${x}`).join("") : "");
       const group = await agents.group(runId);
       // FR-25: the role's only way to run tests, run as stage 6 runs them, joined to the test engineer's map.
       const cmds = repoCommands(m, ctx.target.name);
@@ -4846,6 +4847,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           criteria: () => latestCriteria(f).criteria, ciOnly: () => latestCriteria(f).ciOnly, scrub: scrubOutput,
         })
         : null;
+      let ciSentBack = false;
       const r = await runWorkerSessions({
         sdk, group, policy, worktree: wt.path, monitor: monitorFor(p, runId, policy.role, () => policy), instructions: def.instructions, caps: role === "software-developer" ? caps.developer : caps.tester,
         ...(policy.tools.includes("Skill") ? { skillsPluginDir: agents.skillsDir(role) } : {}),
@@ -4861,7 +4863,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           const r = report as { feature?: unknown; stage?: unknown } | null;
           if (!errors.length && r?.feature !== f.id) errors.push(`feature must be ${f.id}`);
           if (!errors.length && r?.stage !== stage) errors.push(`stage must be ${stage}`);
-          return errors.length ? `The engine refused your report: ${errors.join("; ")}. Return the whole report again, corrected.` : null;
+          if (errors.length) return `The engine refused your report: ${errors.join("; ")}. Return the whole report again, corrected.`;
+          // F-026 FR-24: a CI job request the engine can't use goes back to the test engineer once, never to the owner.
+          if (role !== "test-engineer" || ciSentBack) return null;
+          const raw = (report as { body?: { ci_jobs?: unknown } }).body?.ci_jobs;
+          const refused = Array.isArray(raw) && raw.length ? await planCiJobs(p, f, ctx, raw).then((x) => x.refused, () => []) : [];
+          if (!refused.length) return null;
+          ciSentBack = true;
+          return `The engine can't use these CI job requests, so nothing was filed for them:\n${JSON.stringify(refused, null, 2)}\nFix each one or leave it out, then return the whole report again.`;
         },
         commit: async (pol) => {
           if (dead) return { status: "unchanged" };
@@ -5374,13 +5383,18 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * the feature's repo. A refused request is shown to the owner; FR-29 and
    * the stage 9 hold keep the PR from going ready without the jobs it needs.
    */
+  /** The test engineer's CI job requests checked against main and the approved items (FR-2, FR-18). */
+  async function planCiJobs(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>, raw: readonly unknown[]) {
+    const { view: onMain, main } = await ciMainView(p, ctx);
+    const plan = planJobs(raw, ctx.target.name, withPending(onMain, await ciItems(p, f), `${ctx.target.owner}/${ctx.target.repo}`));
+    return { plan, main, refused: plan.refused };
+  }
+
   async function fileCiJobs(p: Project, f: FeatureInterview, raw: readonly unknown[]): Promise<void> {
     if (!raw.length || !p.inbox) return;
     const ctx = await buildContext(p, f);
     const repo = `${ctx.target.owner}/${ctx.target.repo}`;
-    const { view: onMain, main } = await ciMainView(p, ctx);
-    const view = withPending(onMain, await ciItems(p, f), repo);
-    const plan = planJobs(raw, ctx.target.name, view);
+    const { plan, main } = await planCiJobs(p, f, ctx, raw);
     if (plan.jobs.length) {
       const rec = changeRecord(f.id, repo, main, plan.jobs);
       const ref = `ci/${f.id}/${rec.diff.slice(0, 16)}.json`;
@@ -5395,19 +5409,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       }
     }
     for (const u of plan.unchanged) log.info(`${f.id}: CI job ${u.job} needs no change: ${u.why}.`);
-    if (plan.refused.length) {
-      const key = `cirefused:${f.id}:${sha256Hex(JSON.stringify(plan.refused)).slice(0, 16)}`;
-      if (!(await p.inbox.openByKey(key))) {
-        await p.inbox.file({
-          kind: "notice", key, title: `${f.id}: CI job requests the engine couldn't use`, priority: "medium", blocking: false, created_by: "engine", feature: f.id, repo,
-          sections: { Details: [
-            { engine: `The test engineer asked for CI jobs in ${repo} that the templates can't express or the rules refuse (F-026 FR-2). Nothing was filed for them. If ${f.id}'s CI-only tests need them, its pull request waits and you'll be asked what to do.` },
-            { outside: plan.refused.map((x) => `${x.job}: ${x.why}`).join("\n"), author: "the engine's checks of the test engineer's request" },
-          ] },
-        });
-        await pushState(p);
-      }
-    }
+    // F-026 FR-24: the test engineer was told already; the owner can't act on these, so they are logged only.
+    for (const x of plan.refused) log.warn(`${f.id}: CI job ${x.job} wasn't filed: ${x.why}.`);
   }
 
   /** SR-3, SR-5, SR-9: the CI token for the item's repo, checked once per token; null after asking the owner to fix it. */
@@ -6008,10 +6011,15 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return true;
   }
 
+  /** F-026 FR-24: the approved CI files the overlay would write, given to the test engineer as data, never written to its worktree. */
+  async function approvedCiFiles(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>): Promise<{ items: string[]; files: Array<{ path: string; content: string | null }> }> {
+    const overlay = p.inbox ? approvedOverlay(await ciItems(p, f), `${ctx.target.owner}/${ctx.target.repo}`) : { items: [], files: [] };
+    return { items: overlay.items, files: overlay.files.filter((x) => /^\.github\/workflows\/factory-[a-z0-9-]+\.yml$/.test(x.path)) };
+  }
+
   /** F-026 FR-18, FR-20: writes approved CI files not yet on the feature branch into a checkout the engine made; nothing is committed. */
   async function overlayApproved(p: Project, f: FeatureInterview, ctx: Awaited<ReturnType<typeof buildContext>>, dir: string): Promise<{ items: string[]; files: Array<{ path: string; content: string | null }> }> {
-    const overlay = p.inbox ? approvedOverlay(await ciItems(p, f), `${ctx.target.owner}/${ctx.target.repo}`) : { items: [], files: [] };
-    const files = overlay.files.filter((x) => /^\.github\/workflows\/factory-[a-z0-9-]+\.yml$/.test(x.path));
+    const { items, files } = await approvedCiFiles(p, f, ctx);
     for (const x of files) {
       const to = path.join(dir, ...x.path.split("/"));
       if (x.content === null) fs.rmSync(to, { force: true });
@@ -6020,7 +6028,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         fs.writeFileSync(to, x.content);
       }
     }
-    return { items: overlay.items, files };
+    return { items, files };
   }
 
   /** A detached, read-only checkout of the feature branch for a reviewer (SR-10). */
@@ -6195,6 +6203,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     for (const r of items.filter((x) => x.status === "open")) {
       await p.inbox.withdraw(r.id, "the engine now keeps calibration transcripts itself (F-002 A-35).").catch((e) => log.warn(`${r.id}: not withdrawn (${engineWords(e)}).`));
+    }
+  }
+
+  /** F-026 FR-24: CI request notices from before v12 had nothing for the owner to do, so they leave the inbox. */
+  async function withdrawCiNotices(p: Project): Promise<void> {
+    if (!p.inbox) return;
+    for (const r of (await p.inbox.records()).filter((x) => x.status === "open" && x.kind === "notice" && x.key?.startsWith("cirefused:"))) {
+      await p.inbox.withdraw(r.id, "CI job requests the engine can't use now go back to the test engineer (F-026 FR-24).").catch((e) => log.warn(`${r.id}: not withdrawn (${engineWords(e)}).`));
     }
   }
 
