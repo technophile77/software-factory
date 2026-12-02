@@ -208,7 +208,7 @@ const ROUTER_ERROR_READ = 8192;
  * rejected request leaves only its status, and the cause can't be found.
  *
  * @example
- * routerErrorReason(Buffer.from('{"error":{"type":"x","message":"at http://llm.local:8080 key sk-abc"}}'), ["llm.local"]);
+ * routerErrorReason(Buffer.from('{"error":{"type":"x","message":"at http://llm.example:8080 key sk-abc"}}'), ["llm.example"]);
  * // "x: at (url) key (redacted)"
  */
 export function routerErrorReason(body: Buffer, hide: readonly string[]): string {
