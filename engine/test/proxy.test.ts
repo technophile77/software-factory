@@ -5,7 +5,7 @@ import { htmlToText, pageText, stripInvisible } from "../src/agent/page-text";
 import { addressOn } from "../src/proxy/main";
 import { blockedAddress, hostAllowed, normalHost, parseCidr, toBits } from "../src/proxy/rules";
 import { inSubnet } from "../src/proxy/main";
-import { ALLOWED_BETAS, ENDPOINT_BODY_FIELDS, EgressProxy, PinnedEndpoint, ProxyDeps, ProxyLog, Resolved, refusedBody, requestDeadlineMs, routerErrorReason, routerReplyHeaders, sanitizeEndpointBody } from "../src/proxy/server";
+import { ALLOWED_BETAS, ENDPOINT_BODY_FIELDS, EgressProxy, PinnedEndpoint, ProxyDeps, ProxyLog, Resolved, grammarSafe, GRAMMAR_UNSAFE_KEYWORDS, refusedBody, requestDeadlineMs, routerErrorReason, routerReplyHeaders, sanitizeEndpointBody } from "../src/proxy/server";
 
 describe("SR-8 address rules", () => {
   it("refuses loopback, private, CGNAT, link-local, unique-local, multicast, unspecified and mapped forms", () => {
@@ -742,6 +742,47 @@ describe("SR-17 body filter (stochastic)", () => {
       expect(Object.keys(sent).every((k) => ENDPOINT_BODY_FIELDS.has(k))).toBe(true);
       expect(sent.model).toBe("ep");
       if (typeof sent.metadata === "object") expect(Object.keys(sent.metadata as object).every((k) => k === "user_id")).toBe(true);
+    }
+  });
+});
+
+describe("tool schemas an endpoint can compile (F-029 FR-1)", () => {
+  const keys = (v: unknown, at: string[] = []): string[] => {
+    if (Array.isArray(v)) return v.flatMap((x) => keys(x, at));
+    if (typeof v !== "object" || v === null) return [];
+    return Object.entries(v).flatMap(([k, x]) => (at.at(-1) === "properties" ? keys(x, [...at, "#"]) : [k, ...keys(x, [...at, k])]));
+  };
+
+  it("takes the narrowing keywords out of every tool's input_schema, at any depth, and keeps the structure", () => {
+    const schema = {
+      type: "object", required: ["id", "map"], additionalProperties: false,
+      properties: {
+        id: { type: "string", pattern: "^F-\\d{3}$", maxLength: 10 },
+        // A property named like a keyword is a property, not a keyword.
+        pattern: { type: "string", minLength: 1 },
+        map: { type: "object", propertyNames: { pattern: "^AC-\\d+$" }, additionalProperties: { type: "array", items: { type: "string", format: "uri" }, maxItems: 3 } },
+        pick: { anyOf: [{ type: "string", enum: ["a", "b"] }, { type: "integer", minimum: 0 }] },
+      },
+    };
+    const { body } = sanitizeEndpointBody(Buffer.from(JSON.stringify({ messages: [], tools: [{ name: "StructuredOutput", description: "d", input_schema: schema }, { name: "x" }] })), "ep");
+    const tools = (JSON.parse(body.toString("utf8")) as { tools: { name: string; input_schema?: unknown }[] }).tools;
+    expect(tools[1]).toEqual({ name: "x" });
+    expect(keys(tools[0]!.input_schema).filter((k) => GRAMMAR_UNSAFE_KEYWORDS.has(k))).toEqual([]);
+    expect(tools[0]!.input_schema).toEqual({
+      type: "object", required: ["id", "map"], additionalProperties: false,
+      properties: {
+        id: { type: "string" },
+        pattern: { type: "string" },
+        map: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
+        pick: { anyOf: [{ type: "string", enum: ["a", "b"] }, { type: "integer" }] },
+      },
+    });
+  });
+
+  it("leaves every role's report schema with no keyword an endpoint can't compile", async () => {
+    const { reportOutputSchema } = await import("../src/schemas/agent-report");
+    for (const role of ["test-engineer", "software-developer", "orchestrator", "requirements-analyst", "security-reviewer", "validation-judge"] as const) {
+      expect(keys(grammarSafe(reportOutputSchema(role))).filter((k) => GRAMMAR_UNSAFE_KEYWORDS.has(k)), role).toEqual([]);
     }
   });
 });
