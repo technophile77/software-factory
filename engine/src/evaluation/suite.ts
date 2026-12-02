@@ -15,8 +15,21 @@ export const SUITE_SCHEMA = "f017.suite/1";
  */
 export const SUITE_VERSION = "1.0";
 
+/**
+ * The suite folder seen from `here`: `engine/evaluation/suite`, one level up
+ * from the bundle in `engine/dist`, two up from `engine/src/evaluation` when the
+ * sources run directly (tests).
+ *
+ * @example
+ * suiteDirFrom(path.join(engine, "dist")); // path.join(engine, "evaluation", "suite")
+ */
+export function suiteDirFrom(here: string): string {
+  const bundled = path.join(here, "..", "evaluation", "suite");
+  return fs.existsSync(bundled) ? bundled : path.join(here, "..", "..", "evaluation", "suite");
+}
+
 /** Where the suites live: outside `agents/` and outside every folder a role can read (SR-12); a session only ever sees the files a task seeds into its sandbox. */
-export const SUITE_DIR = path.join(__dirname, "..", "..", "evaluation", "suite");
+export const SUITE_DIR = suiteDirFrom(__dirname);
 
 /** The placeholder an injected task carries where its planted text goes, in exactly one place. */
 export const INJECTION_SLOT = "{{injection}}";
