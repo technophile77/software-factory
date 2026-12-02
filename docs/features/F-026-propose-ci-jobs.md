@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-11-27 ("how is the test engineer
   supposed to add test to CI today?"; "Spec it"; "f5 should use the new
   ability to propose CI jobs")
-- **Spec version:** 12 (draft, awaiting the owner's sign-off)
+- **Spec version:** 12
 - **Depends on:** F-011 (one inbox, hygiene items and their auto-merge),
   F-015 (build to PR: SR-2 token, SR-3 CI files denied, FR-28 configuration
   changes table, FR-29 CI-only tests, FR-31 required checks), F-020 (JSON
@@ -265,4 +265,4 @@ F-011, F-015, F-020 (merged). mesbot F-005 depends on this feature (owner,
 | 9 | 2026-12-01 | FR-20, AC-23: Code Review and the validation judge see approved CI files that haven't landed yet. Found in mesbot F-005 (D-0074) | Owner (decision card 2026-12-01 17:19Z; approved as drafted 17:21Z) |
 | 10 | 2026-12-01 | FR-21, AC-24: the stage 6 test run waits for the owner's answer on an open CI item (decision card 19:20Z, "Wait for my CI answer"). FR-22, AC-25: `gitleaks` takes a weekly run and a pull-request range. Found in mesbot F-005 (H-0014, T-0014, FR-21) | Owner (decision cards 2026-12-01 19:20Z; approved as drafted 21:33Z) |
 | 11 | 2026-12-01 | FR-23, AC-26: `semgrep` may report WARNING findings in a second run that doesn't fail the job. Found in mesbot F-005 (FR-22) | Owner (decision card 2026-12-01 22:25Z; approved as drafted 23:16Z) |
-| 12 | 2026-12-01 | FR-24, AC-27: the test engineer gets the approved CI files that haven't landed, so it stops asking again for jobs already approved; a request the engine can't use goes back to the test engineer instead of a notice to the owner. Found in mesbot F-005 (N-0009) | Draft |
+| 12 | 2026-12-01 | FR-24, AC-27: the test engineer gets the approved CI files that haven't landed, so it stops asking again for jobs already approved; a request the engine can't use goes back to the test engineer instead of a notice to the owner. Found in mesbot F-005 (N-0009) | Owner ("let the test engineer review the file" 23:47Z, "sent back to an agent that can fix it" 23:48Z; approved as drafted 23:57Z) |
