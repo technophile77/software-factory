@@ -415,7 +415,7 @@ token (from v19).
 | 29 | 2026-11-13 | Spec v29 signed off; status Approved | Owner, 2026-11-13 (decision card) |
 | 30 | 2026-11-14 | Edge case: a second hand-close by the owner withdraws the item; other accounts' closes are reopened (F-019 FR-10, SR-2; H-0231) | Owner, 2026-11-14 08:07Z (in thread) |
 | 31 | 2026-12-02 | Edge case: an item with no issue is sent to the workflow once more before it is reported; the workflow queues runs per item and skips an item it already posted | Owner, 2026-12-02 17:16Z (decision card) |
-| 32 | 2026-12-02 | Edge case: the resend waits 10 minutes, not two polls (GitHub's issue list lagged and items were posted twice); a revision waits for its item's issue | Pending owner approval |
+| 32 | 2026-12-02 | Edge case: the resend waits 10 minutes, not two polls (GitHub's issue list lagged and items were posted twice); a revision waits for its item's issue | Owner, 2026-12-02 20:59Z (decision card) |
 
 ## 13. Open questions
 OQ-1 to OQ-10 are decided or withdrawn as recorded in v19 (git history);
