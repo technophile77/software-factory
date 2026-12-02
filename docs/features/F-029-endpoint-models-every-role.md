@@ -3,7 +3,7 @@
 - **Id:** F-029
 - **Status:** Approved v1 (owner, 2026-12-02 00:23Z, decision card, as drafted)
 - **Requested by / date:** Alex, 2026-12-02 ("I want to use qwen for all the agents, start the tests needed for it.")
-- **Spec version:** 1
+- **Spec version:** 2
 
 ## 1. Objective and business purpose
 Let every agent role run on a model served by one of the owner's endpoints
@@ -24,8 +24,9 @@ calibration at its pass bar.
    role on that model. Each finished evaluation is one inbox item, as today;
    approving it opens the rung for that role. Until then the role runs on its
    Claude fallback with the reason "model not evaluated" (F-017 AC-1).
-3. For the security reviewer and validation judge, the command also files the
-   F-002 calibration request on the endpoint rung (estimate and cap first, as
+3. For the security reviewer and validation judge, the engine also files the
+   F-002 calibration request on the endpoint rung once the role's evaluation
+   is approved (estimate and cap first, as
    A-24). The rung is used for the gate only once calibration passes at the
    90% bar on it. Until then the gate runs on Claude, with the endpoint still
    giving its advisory pass (F-013 FR-10).
@@ -40,7 +41,7 @@ calibration at its pass bar.
 | FR-2 | **Gate roles on an endpoint after calibration** (owner, 2026-12-02 00:21Z, decision card "Allow Qwen, calibrated first"). F-002 A-3's floor becomes: the security reviewer and validation judge run on Sonnet 5.5 at medium or above, or on an endpoint rung whose latest F-002 calibration for that role passed at the A-2 bar (90%, repeat 5) on the project's tier, with an approved F-017 record. A recalibration that fails, or a model change (F-013 SR-11), puts the role back on its Claude rung. The F-013 FR-10 advisory pass applies only while the gate role runs on Claude. |
 | FR-3 | **Endpoint sessions on the PC** (owner, 2026-12-02 00:22Z, decision card "On the PC, router on loopback"; ADR 0041 replaces H-0204 decision b). The router container publishes its port on `127.0.0.1` only. A session on an endpoint rung starts on the PC like a Claude session (ADR 0026), and its model traffic goes through the engine proxy to the router, which alone holds the endpoint key. The session gets the same dummy key and per-session credential as a Claude session. The router container is on its own Docker bridge network and reaches the endpoint directly, not through the engine proxy (owner, 2026-12-02 00:58Z, decision card "Yes, direct from its container"); its config names only the project's endpoints. |
 | FR-4 | **Part 2 for endpoint models.** F-017's real-model harness reaches an endpoint model through the FR-3 route, so a role whose scope is Part 1 and Part 2 (the analyst and the orchestrator) can pass on an endpoint. Scopes are unchanged: shell roles Part 1 until Beta (D1), report-only roles on an endpoint Part 1 (SR-15). |
-| FR-5 | **`factory-engine use-model <endpoint>/<model> [--role <role>]... [--project <path>]`** asks the engine over the control channel (`model.use`, channel v1.16, capability `model_use`). For the named roles (default: every role in the project's Role policy) it (a) opens one config repo pull request with the FR-1 manifest change (like F-002 A-19), (b) starts one F-017 evaluation per role in the background, and (c) files the F-002 calibration request for each gate role on the endpoint rung. It refuses an endpoint the PC doesn't have, or one with no model of that name, with the reason. |
+| FR-5 | **`factory-engine use-model <endpoint>/<model> [--role <role>]... [--project <path>]`** asks the engine over the control channel (`model.use`, channel v1.16, capability `model_use`). For the named roles (default: every role in the project's Role policy) it (a) opens one config repo pull request with the FR-1 manifest change (like F-002 A-19), (b) starts one F-017 evaluation per role in the background, and (c) files the F-002 calibration request for each gate role on the endpoint rung once that role's evaluation is approved, since its trials can't run there before then (owner, 2026-12-02 02:27Z, decision card "After each evaluation is approved"). It refuses an endpoint the PC doesn't have, or one with no model of that name, with the reason. |
 | FR-6 | **`factory-engine evaluate-model <endpoint|claude> [--role <role>]... [--project <path>]`** runs only step (b) of FR-5, for a re-test after a model or LiteLLM change. It uses the existing `model.evaluate` method. |
 | FR-7 | Calibration ladders (F-002 FR-26) include the project's endpoint rungs for every role, the gate roles included, each only while it has an approved F-017 record. |
 
@@ -115,3 +116,4 @@ calibration at its pass bar.
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 1 | 2026-12-02 | From the owner's three decision cards (00:21Z to 00:22Z) | Owner, 2026-12-02 00:23Z (decision card, as drafted) |
+| 2 | 2026-12-02 | FR-5 (c): a gate role's calibration request is filed once its evaluation is approved | Owner, 2026-12-02 02:27Z (decision card) |
