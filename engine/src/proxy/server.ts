@@ -197,6 +197,41 @@ const ROUTER_REPLY_PREFIXES = ["anthropic-ratelimit-"];
 /** What the agent is told in place of any error body from the router: it can quote the endpoint's address. */
 export const ROUTER_ERROR_TEXT = "the model endpoint returned an error";
 
+/** How much of a router error body the gateway reads to log its reason. */
+const ROUTER_ERROR_READ = 8192;
+
+/**
+ * The reason in a router error body, for the engine log only: LiteLLM's or
+ * the endpoint's `error.type` and `error.message`, with every URL, IP
+ * address, `hide` value (the endpoint's host and addresses) and long
+ * key-like token replaced, cut to 300 characters (SR-2). Without it a
+ * rejected request leaves only its status, and the cause can't be found.
+ *
+ * @example
+ * routerErrorReason(Buffer.from('{"error":{"type":"x","message":"at http://llm.local:8080 key sk-abc"}}'), ["llm.local"]);
+ * // "x: at (url) key (redacted)"
+ */
+export function routerErrorReason(body: Buffer, hide: readonly string[]): string {
+  let text = body.toString("utf8");
+  try {
+    const o = JSON.parse(text) as { error?: unknown; message?: unknown };
+    const e = (typeof o.error === "object" && o.error !== null ? o.error : o) as { type?: unknown; message?: unknown };
+    const parts = [e.type, e.message].filter((x) => typeof x === "string" && x !== "") as string[];
+    if (parts.length) text = parts.join(": ");
+  } catch {
+    // Not JSON: the text itself, scrubbed the same way.
+  }
+  for (const h of hide) if (h !== "") text = text.split(h).join("(endpoint)");
+  return text
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, "(url)")
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, "(address)")
+    .replace(/\[?[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\]?/gi, (m) => (m.replace(/[^0-9a-f]/gi, "").length >= 4 ? "(address)" : m))
+    .replace(/\bsk-[A-Za-z0-9_-]+|\b[A-Za-z0-9_+/=-]{24,}/g, "(redacted)")
+    .replace(/[^\x20-\x7e]+/g, " ")
+    .trim()
+    .slice(0, 300);
+}
+
 /** Logged in place of a host or address the router asked for that is no pinned endpoint's (SR-2). */
 const NOT_AN_ENDPOINT = "(not a pinned endpoint)";
 
@@ -664,10 +699,26 @@ export class EgressProxy {
     if (scrub && (status < 200 || status >= 300)) {
       const kept = routerReplyHeaders(ur.headers, scrub.hide);
       delete kept["content-length"];
-      ur.destroy();
-      res.writeHead(status, { ...kept, "content-type": "text/plain", connection: "close" });
-      res.end(`${ROUTER_ERROR_TEXT}
-`);
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        ur.destroy();
+        // The agent gets the generic text; the engine log gets the scrubbed reason.
+        const reason = routerErrorReason(Buffer.concat(chunks).subarray(0, ROUTER_ERROR_READ), scrub.hide);
+        if (reason) this.o.log({ t: "log", kind: "gateway", session: g.session, role: g.role, host, path, status, reason });
+        if (!res.headersSent) res.writeHead(status, { ...kept, "content-type": "text/plain", connection: "close" });
+        res.end(`${ROUTER_ERROR_TEXT}\n`);
+      };
+      ur.on("data", (d: Buffer) => {
+        chunks.push(d);
+        size += d.length;
+        if (size >= ROUTER_ERROR_READ) finish();
+      });
+      ur.on("end", finish);
+      ur.on("error", finish);
       return;
     }
     const out: http.OutgoingHttpHeaders = {};

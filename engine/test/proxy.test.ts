@@ -5,7 +5,7 @@ import { htmlToText, pageText, stripInvisible } from "../src/agent/page-text";
 import { addressOn } from "../src/proxy/main";
 import { blockedAddress, hostAllowed, normalHost, parseCidr, toBits } from "../src/proxy/rules";
 import { inSubnet } from "../src/proxy/main";
-import { ALLOWED_BETAS, ENDPOINT_BODY_FIELDS, EgressProxy, PinnedEndpoint, ProxyDeps, ProxyLog, Resolved, refusedBody, requestDeadlineMs, routerReplyHeaders, sanitizeEndpointBody } from "../src/proxy/server";
+import { ALLOWED_BETAS, ENDPOINT_BODY_FIELDS, EgressProxy, PinnedEndpoint, ProxyDeps, ProxyLog, Resolved, refusedBody, requestDeadlineMs, routerErrorReason, routerReplyHeaders, sanitizeEndpointBody } from "../src/proxy/server";
 
 describe("SR-8 address rules", () => {
   it("refuses loopback, private, CGNAT, link-local, unique-local, multicast, unspecified and mapped forms", () => {
@@ -615,6 +615,16 @@ describe("Code Review M2: what the agent sees of the router's replies", () => {
     expect(r.headers["x-litellm-model-api-base"]).toBeUndefined();
     expect(JSON.stringify(r)).not.toContain("llm.local");
     expect(h.logs).toContainEqual(expect.objectContaining({ kind: "gateway", status: 429 }));
+    // The engine log gets the router's reason, scrubbed of the endpoint's address.
+    expect(h.logs).toContainEqual(expect.objectContaining({ kind: "gateway", status: 429, reason: "Connection error calling (url)" }));
+  });
+
+  it("logs a router error's type and message with addresses, hosts and keys taken out (SR-2)", () => {
+    expect(routerErrorReason(Buffer.from('{"error":{"message":"No connected db.","type":"no_db_connection","code":"400"}}'), [])).toBe("no_db_connection: No connected db.");
+    expect(routerErrorReason(Buffer.from('{"type":"error","error":{"type":"invalid_request_error","message":"llm.local at 192.168.1.50:8080 and fe80::1:2:3 said no; key sk-abc123 or AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}'), ["llm.local"]))
+      .toBe("invalid_request_error: (endpoint) at (address) and (address) said no; key (redacted) or (redacted)");
+    expect(routerErrorReason(Buffer.from("plain text\n\u0000from http://x.test/y"), [])).toBe("plain text from (url)");
+    expect(routerErrorReason(Buffer.from("ab ".repeat(200)), []).length).toBe(300);
   });
 
   it("hides a header value that holds the endpoint's host or address even under an allowed name", () => {
