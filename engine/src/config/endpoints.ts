@@ -40,6 +40,12 @@ export type Endpoint = EndpointBilling & {
   api_key_ref?: string;
   max_sessions: number;
   deadline: { margin_s: number };
+  /**
+   * F-029: how many times the role's usual wall time a session on this endpoint
+   * gets, and the evaluation's real-model tasks and the wait for a free slot
+   * with it, since a local model is slow. Default 6 for `billing: local`, else 1.
+   */
+  wall_time_factor?: number;
   allow_loopback: boolean;
   /** F-013 FR-2a: only addresses of this IP version are used for the host; absent means both. */
   ip?: 4 | 6;
@@ -54,6 +60,9 @@ export interface EndpointsConfig {
 export class EndpointsError extends ConfigError {
   override name = "EndpointsError";
 }
+
+/** F-029: a local model is slow (owner, 2026-12-02 02:28Z), so its sessions get six times the role's wall time unless the endpoint says otherwise. */
+export const LOCAL_WALL_TIME_FACTOR = 6;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
@@ -112,7 +121,7 @@ function checkEndpoint(name: string, e: unknown): Endpoint {
   const where = `endpoint '${name}'`;
   const fail = (m: string) => new EndpointsError(`${ENDPOINTS_FILE}: ${where} ${m}`);
   if (!isObj(e)) throw fail("must be a mapping.");
-  onlyKeys(e, ["base_url", "model", "api", "api_key_ref", "max_sessions", "billing", "prices", "plan", "deadline", "allow_loopback", "ip"], where);
+  onlyKeys(e, ["base_url", "model", "api", "api_key_ref", "max_sessions", "billing", "prices", "plan", "deadline", "allow_loopback", "ip", "wall_time_factor"], where);
   const base_url = checkBaseUrl(e.base_url, where);
   if (typeof e.model !== "string" || !MODEL_RE.test(e.model)) throw fail("needs a model id.");
   if (e.api !== "anthropic" && e.api !== "openai") throw fail("needs api: anthropic or openai.");
@@ -133,6 +142,8 @@ function checkEndpoint(name: string, e: unknown): Endpoint {
   if (e.allow_loopback !== undefined && typeof e.allow_loopback !== "boolean") throw fail("allow_loopback must be true or false.");
   if (e.ip !== undefined && e.ip !== 4 && e.ip !== 6) throw fail("ip must be 4 or 6.");
   const billing = checkBilling(e, where);
+  const wall_time_factor = e.wall_time_factor ?? (billing.billing === "local" ? LOCAL_WALL_TIME_FACTOR : 1);
+  if (!isInt(wall_time_factor, 1, 48)) throw fail("wall_time_factor must be an integer from 1 to 48.");
   return {
     name,
     base_url,
@@ -141,6 +152,7 @@ function checkEndpoint(name: string, e: unknown): Endpoint {
     ...(e.api_key_ref !== undefined ? { api_key_ref: e.api_key_ref as string } : {}),
     max_sessions,
     deadline: { margin_s },
+    wall_time_factor,
     allow_loopback: e.allow_loopback === true,
     ...(e.ip !== undefined ? { ip: e.ip as 4 | 6 } : {}),
     ...billing,

@@ -1349,6 +1349,7 @@ endpoints:
     max_sessions: 1                  # 1..16, default 1
     billing: local                   # local | per_token | subscription
     deadline: { margin_s: 60 }       # optional, 10..3600, default 60
+    wall_time_factor: 6              # optional, 1..48: sessions on it get this many times the role's wall time; default 6 for billing: local, else 1 (F-029, owner 2026-12-02 02:28Z)
     allow_loopback: false            # default false
     ip: 4                            # optional, 4 | 6: use only that IP version's addresses (v1.1)
   hosted:

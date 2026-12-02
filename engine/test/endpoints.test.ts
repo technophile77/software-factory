@@ -42,8 +42,14 @@ describe("readEndpointsFile (F-013 FR-2, H-0135)", () => {
 
   it("fills in the defaults", () => {
     expect(load({ endpoints: { lan: LAN } }).endpoints).toEqual([
-      { name: "lan", ...LAN, max_sessions: 1, deadline: { margin_s: 60 }, allow_loopback: false },
+      { name: "lan", ...LAN, max_sessions: 1, deadline: { margin_s: 60 }, wall_time_factor: 6, allow_loopback: false },
     ]);
+  });
+
+  it("F-029: a local endpoint's sessions get six times the wall time unless it says otherwise; a billed one once", () => {
+    expect(load({ endpoints: { lan: { ...LAN, wall_time_factor: 12 } } }).endpoints[0]!.wall_time_factor).toBe(12);
+    expect(load({ endpoints: { paid: { ...LAN, billing: "per_token", prices: { input_per_mtok: 1, output_per_mtok: 2 } } } }).endpoints[0]!.wall_time_factor).toBe(1);
+    for (const bad of [0, 49, 1.5, "6"]) expect(() => load({ endpoints: { lan: { ...LAN, wall_time_factor: bad } } })).toThrow(/wall_time_factor/);
   });
 
   it("reads a per_token and a subscription endpoint with their billing", () => {
@@ -259,6 +265,9 @@ describe("readEndpointsFile round trip (stochastic)", () => {
         e.allow_loopback = lb ?? false;
         const mode = pick(["local", "per_token", "subscription"] as const);
         w.billing = e.billing = mode;
+        const wf = r() < 0.5 ? int(1, 48) : undefined;
+        if (wf !== undefined) w.wall_time_factor = wf;
+        e.wall_time_factor = wf ?? (mode === "local" ? 6 : 1);
         if (mode === "per_token") {
           const prices = { input_per_mtok: int(0, 100000) / 100, output_per_mtok: int(0, 100000) / 100 };
           w.prices = prices;

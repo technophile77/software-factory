@@ -279,6 +279,11 @@ export class EndpointService {
     return e ? { model: e.model, identity: this.identities[e.name]?.identity } : null;
   }
 
+  /** F-029: the endpoint's wall-time multiple, 1 for an unknown endpoint. */
+  wallFactor(endpoint: string): number {
+    return this.endpoints.find((x) => x.name === endpoint)?.wall_time_factor ?? 1;
+  }
+
   /** How the endpoint bills (FR-13), or null for an unknown endpoint. */
   billing(endpoint: string): Billing | null {
     const e = this.endpoints.find((x) => x.name === endpoint);
@@ -352,8 +357,10 @@ export class EndpointService {
     } catch (err) {
       return fallback(err instanceof EndpointAddressError ? withoutHost(err.message, e) : err instanceof SecretError ? "its API key couldn't be read from the credential store" : "its address couldn't be checked");
     }
-    const lease = await this.slots.acquire(e.name, this.o.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS);
-    if (lease === "timeout") return fallback(`no session slot was free within ${Math.round((this.o.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS) / 60_000)} minutes`);
+    // A slow model holds its slots longer, so its sessions wait longer for one (F-029).
+    const waitMs = (this.o.slotWaitMs ?? DEFAULT_SLOT_WAIT_MS) * (e.wall_time_factor ?? 1);
+    const lease = await this.slots.acquire(e.name, waitMs);
+    if (lease === "timeout") return fallback(`no session slot was free within ${Math.round(waitMs / 60_000)} minutes`);
     if (e.billing === "subscription" && this.plans.wouldExceed(e.name, e.plan)) {
       lease.release();
       return fallback("the plan limit was reached");
