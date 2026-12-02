@@ -120,10 +120,12 @@ function parseBaseUrl(name: string, baseUrl: string): URL {
 /**
  * Waits between lookup attempts, in milliseconds. A `.local` name is answered
  * by multicast DNS, whose first query on Windows can fail while the next one,
- * a moment later, succeeds; the engine checks each endpoint once at start, so
- * one miss there kept the endpoint off until a restart.
+ * a moment later, succeeds. Right after the engine starts the first answers
+ * can take several seconds (seen on the owner's PC on two restarts in a row,
+ * 2026-12-02), and a miss keeps the endpoint off until the next five-minute
+ * re-check, so the retries span about 15 seconds.
  */
-export const LOOKUP_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
+export const LOOKUP_RETRY_DELAYS_MS: readonly number[] = [250, 1000, 2000, 4000, 8000];
 
 async function lookupWithRetry(host: string, lookup: EndpointLookup, delays: readonly number[]): Promise<{ address: string }[]> {
   for (let attempt = 0; ; attempt++) {

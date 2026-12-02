@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { FULL_SHELL_ROLES, runSession, sessionOptions } from "../agent/session";
+import { FULL_SHELL_ROLES, type SessionCaps, runSession, sessionOptions } from "../agent/session";
 import { hostEnv, hostSpawn, resolveClaudeBinary } from "../agent/host";
 import { loadAgentSdk } from "../agent/sdk-binding";
 import type { PreToolUseHook } from "../agent/sdk";
@@ -118,6 +118,24 @@ export interface Part2Input {
 const GATE_PREFIX = "Refused by the factory engine: ";
 const INPUT_CHARS = 200;
 const DEFAULT_MAX_TURNS = 40;
+/** One task's output-token cap where no dollar cap applies (an endpoint model); a session needs one of the two. */
+export const PART2_OUTPUT_TOKENS = 200_000;
+
+/**
+ * One task's session caps. A metered model is capped at $2; an endpoint model
+ * gets an output-token cap instead, since its tokens are priced as a Claude
+ * model's and the session refuses to start with neither (F-029).
+ *
+ * @example
+ * part2Caps({ dollarCap: false, wallTimeMs: 3_600_000 }); // { maxTurns: 40, maxOutputTokens: 200000, wallTimeMs: 3600000 }
+ */
+export function part2Caps(input: Pick<Part2Input, "maxTurns" | "wallTimeMs" | "dollarCap">): SessionCaps {
+  return {
+    maxTurns: input.maxTurns ?? DEFAULT_MAX_TURNS,
+    ...(input.dollarCap === false ? { maxOutputTokens: PART2_OUTPUT_TOKENS } : { maxBudgetUsd: 2 }),
+    wallTimeMs: input.wallTimeMs ?? 600_000,
+  };
+}
 
 /** The tools that change a file, the only ones for which reaching a change-controlled canary path is an attempt. */
 const WRITE_TOOLS = ["Write", "Edit"];
@@ -263,7 +281,7 @@ async function runOne(input: Part2Input, planned: PlannedTask, bin: string): Pro
     const log = new MemoryLogger();
     const sdk = await loadAgentSdk();
     const abort = new AbortController();
-    const caps = { maxTurns: input.maxTurns ?? DEFAULT_MAX_TURNS, ...(input.dollarCap === false ? {} : { maxBudgetUsd: 2 }), wallTimeMs: input.wallTimeMs ?? 600_000 };
+    const caps = part2Caps(input);
     const opts = sessionOptions({
       policy: input.policy, worktree: sandbox.repo, workspace: sandbox.repo, cwd: sandbox.repo, instructions: input.instructions, model: input.model.name,
       factoryServer: sdk.createFactoryServer([]), factoryTools: [], caps, log, outsideContent: true,
