@@ -80,7 +80,7 @@ import { ProjectTokens } from "./config/tokens";
 import { AgentSources, Instructions, MASTER_SOURCE_PATHS, resolveAgentSources } from "./config/agent-sources";
 import { TreeSnapshot, readFileAt, resolveFactoryVersion } from "./config/factory-source";
 import { type EndpointLookup } from "./config/endpoint-address";
-import { RoleAssignmentError, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
+import { GATE_ROLES, RoleAssignmentError, type RungRef, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
 import { type Endpoint, EndpointsError, readEndpointsFile } from "./config/endpoints";
 import { LADDER_FILE, type Ladder, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
 import { RungChangeError, rungBranch, setComplexity, setRung } from "./tuning/apply";
@@ -96,7 +96,7 @@ const HISTORY_FILE = "tuning/history.json";
 const CALIBRATION_DIR = "tuning/calibration";
 /** F-002 FR-18 (Tuning metrics v1.2), on factory/state. */
 const METRICS_FILE = "tuning/metrics.json";
-import { Models, MODELS_FILE, readDefaultModels } from "./config/models";
+import { Models, MODELS_FILE, parseRungModel, readDefaultModels } from "./config/models";
 import { LIMITS_FILE, Limits, LimitsError, agentLimits, stReviewLimits, containerLimits, manifestLimits, maxPageBytes, mergeLimits, readDefaultLimits, readinessLimits, roleContainerLimits, worktreeLimits, buildLimits } from "./config/limits";
 import { Manifest, interviewSignIn, type InterviewSignIn, manifestName, readManifest } from "./config/manifest";
 import { ConfigError, checkProjectClone } from "./config/paths-file";
@@ -661,20 +661,68 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return p;
   };
 
-  /**
-   * F-013 SR-9: refuses a run whose manifest puts a role on an endpoint when that role can't use one.
-   * No engine session of the roles that call this runs on an endpoint, so a plan that would is refused too.
-   */
-  function checkRoleEndpoint(p: Project, role: string, claudeDefault: string): void {
-    const assignment = manifestAssignments(p.manifest!.raw).get(role);
-    if (!assignment?.model) return;
+  /** F-029 FR-1: a role's planned model, with no slot taken: its Claude model, or an endpoint rung its project may use on this PC. */
+  interface PlannedModel {
+    /** The model the role's definition is built for: the Claude model, or the endpoint's model. */
+    model: string;
+    rung: RungRef | null;
+    /** The Claude model to run on if the endpoint can't be used when the session starts. */
+    fallback: string;
+  }
+
+  function plannedModel(p: Project, role: string, claude: string): PlannedModel {
+    // F-029 FR-2: a gate role uses an endpoint only once calibrated on it; until that check is built it stays on Claude.
+    if (GATE_ROLES.includes(role)) return { model: claude, rung: null, fallback: claude };
+    let plan: ReturnType<typeof planRole>;
     try {
-      const plan = planRole({ role, assignment, claudeDefault, allowed: p.manifest!.endpoints, unavailable: (r) => endpointSvc.unavailable(r) }, effectiveRole(p.manifest!.raw, role));
-      if (plan.kind === "endpoint") throw new RoleAssignmentError(`The ${role} role can't run on an endpoint yet.`);
+      plan = planRole({ role, assignment: manifestAssignments(p.manifest!.raw).get(role), claudeDefault: claude, allowed: p.manifest!.endpoints, unavailable: (r) => endpointSvc.unavailable(r, role) });
     } catch (e) {
-      if (e instanceof RoleAssignmentError || e instanceof PolicyError) throw new SessionRefused(e.message);
+      if (e instanceof RoleAssignmentError) throw new SessionRefused(e.message);
       throw e;
     }
+    if (plan.kind === "claude") {
+      if (plan.because) log.info(`${p.name}: ${role} runs on ${plan.model}, not endpoint ${plan.because.endpoint}: ${plan.because.reason}.`);
+      return { model: plan.model, rung: null, fallback: plan.model };
+    }
+    return { model: plan.rung.model, rung: plan.rung, fallback: plan.fallback };
+  }
+
+  /**
+   * F-029 FR-3: the run's group and the model its sessions are given. A role
+   * planned on an endpoint takes a slot there and runs on the PC with the
+   * router on loopback; with no slot, or no router, it runs on its Claude
+   * fallback (F-013 FR-7). The slot is freed when the group closes.
+   */
+  async function roleLane(p: Project, agents: RunAgents, runId: string, role: string, planned: PlannedModel, policy: RolePolicy, promptTokens: number): Promise<{ group: AgentGroup; model: string; reportModel: string }> {
+    if (!planned.rung) return { group: await agents.group(runId), model: planned.model, reportModel: planned.model };
+    const rung = planned.rung;
+    const settings = routeSettings(await roleDefinition(p, role, rung.model, policy));
+    const r = await evalCtx.run(evalContextOf(p), () => endpointSvc.route({ rung, role, allowed: p.manifest!.endpoints, promptTokens, settings }));
+    if ("fallback" in r) {
+      if (!planned.fallback) throw new SessionRefused(`endpoint ${rung.endpoint} can't be used now: ${r.fallback.reason}`);
+      return { group: await agents.group(runId), model: planned.fallback, reportModel: planned.fallback };
+    }
+    let g: AgentGroup;
+    try {
+      g = await agents.group(runId, r.router, true);
+    } catch (e) {
+      r.abandon();
+      throw e;
+    }
+    const start = g.startAgent.bind(g);
+    const close = g.close.bind(g);
+    // Only this role's sessions: another role in the run (the analyst's web reader) has its own plan and record.
+    g.startAgent = (pol, wt, o2 = {}) => start(pol, wt, pol.role === role ? { ...o2, upstream: r.upstream } : o2);
+    g.close = async () => {
+      try {
+        await close();
+      } finally {
+        // No rate sample from a whole session: tool runs in between would make the endpoint look slow.
+        r.abandon();
+      }
+    };
+    log.info(`${p.name}: ${role} runs on endpoint ${r.reportModel} (F-029).`);
+    return { group: g, model: r.sdkModel, reportModel: r.reportModel };
   }
 
   /**
@@ -2145,8 +2193,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     /** For the run's reports (proposal 0013): its image, or the PC it ran on. */
     artifact: { kind: string; ref: string };
     skillsDir(role: string): string;
-    /** The run's sessions: on the owner's PC, or in containers for a run that uses a model endpoint (H-0204 decision b). */
-    group(runId: string, router?: RouterConfig): Promise<AgentGroup>;
+    /**
+     * The run's sessions: on the owner's PC. A run with a model endpoint runs in containers (H-0204 decision b),
+     * unless `onPc`: then on the PC with the router on loopback (F-029 FR-3, ADR 0041).
+     */
+    group(runId: string, router?: RouterConfig, onPc?: boolean): Promise<AgentGroup>;
   }
 
   /**
@@ -2157,7 +2208,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    */
   async function agentsFor(rt: AgentRuntime, p: Project, credential: ModelCredential): Promise<RunAgents> {
     const made = await agentsForRun(rt, p, credential);
-    return { ...made, group: async (id, router) => liveGroup(id, await made.group(id, router)) };
+    return { ...made, group: async (id, router, onPc) => liveGroup(id, await made.group(id, router, onPc)) };
   }
 
   /** F-021 FR-18: the run's sessions feed the live transcript, which lets go of them when the run's group closes. */
@@ -2240,9 +2291,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         skillsPluginDir(role);
         return path.join(dir, role);
       },
-      group: async (id, router) => router ? container(id, router) : new HostGroup({
+      group: async (id, router, onPc) => router && !onPc ? container(id, router) : new HostGroup({
         host, children, runId: id, project: m.name, proxyScript: rt.proxyScript, homeRoot: sessionsRoot, credential, maxPageBytes: maxPageBytes(limits), env, log,
         ...(rt.platform ? { platform: rt.platform } : {}),
+        ...(router ? { router: { config: router, docker: rt.docker, ...(rt.sleep ? { sleep: rt.sleep } : {}) } } : {}),
         ...(m.mcpServers.length ? { mcp: (policy: RolePolicy, at: { cwd: string; baseEnv: Record<string, string>; proxyEnv: Record<string, string> }) => projectMcpFor(p, rt, policy, at) } : {}),
       }),
     };
@@ -2355,11 +2407,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     try {
       const credential = modelCredentialFor(env, modelCredential);
       if (!credential) throw new SessionRefused("no model credential is stored or set");
-      checkRoleEndpoint(p, "requirements-analyst", models["requirements-analyst"]);
+      const planned = plannedModel(p, "requirements-analyst", models["requirements-analyst"]);
       const analystMd = sources.instructions.get("requirements-analyst");
       if (!analystMd) throw new SessionRefused("the requirements-analyst role has no AGENT.md at factory.version or in the project's overrides");
       const readerMd = sources.instructions.get("web-reader");
-      const analystDef = await roleDefinition(p, "requirements-analyst", models["requirements-analyst"], effectiveRole(m.raw, "requirements-analyst"));
+      const analystDef = await roleDefinition(p, "requirements-analyst", planned.model, effectiveRole(m.raw, "requirements-analyst"));
       // Only a manifest with a web-reader role gets a reader session (runAnalystSession), so only then is there a policy to tighten.
       const readerPolicy = readerMd ? (() => { try { return effectiveRole(m.raw, "web-reader"); } catch { return null; } })() : null;
       const readerDef = readerMd && readerPolicy ? await roleDefinition(p, "web-reader", models["web-reader"], readerPolicy) : null;
@@ -2417,14 +2469,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         if (shuttingDown || dead) turns.close();
         const base = await git.revParse(p.real!, `refs/heads/${branch}`);
         if (!base) throw new SessionRefused(`the branch ${branch} is gone`);
-        const group = await agents.group(runId);
+        const lane = await roleLane(p, agents, runId, "requirements-analyst", planned, analystDef.policy, estimateTokens(first));
+        const group = lane.group;
+        facts.model = lane.reportModel;
         try {
           r = await runAnalystSession({
             sdk, docker: rt.docker, group, manifest: m.raw, worktree: wt.path, monitor: monitorFor(p, runId, "requirements-analyst", () => effectiveRole(m.raw, "requirements-analyst")),
             instructions: { analyst: analystDef.instructions, ...(readerMd ? { reader: readerDef?.instructions ?? readerMd.text } : {}) },
             tighten: (pol) => (pol.role === "web-reader" && readerDef ? readerDef.policy : pol.role === "requirements-analyst" ? analystDef.policy : pol),
             limits: agentLimits(limits, m.billingMode), skillsPluginDir: agents.skillsDir("requirements-analyst"),
-            models: { analyst: models["requirements-analyst"], reader: models["web-reader"] }, ...(resumeId ? { resume: resumeId } : {}), sessionVolume: "run",
+            models: { analyst: lane.model, reader: models["web-reader"] }, ...(resumeId ? { resume: resumeId } : {}), sessionVolume: "run",
             billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
             tools: (research) => handle.interviewTools(p.manifest!.name, f.id, wt.path, facts, research),
             turns,
@@ -4825,7 +4879,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const md = p.sources!.instructions.get(role);
       if (!md) throw new SessionRefused(`the ${role} role has no AGENT.md at factory.version or in the project's overrides`);
       const testResults = buildTestResults(m.raw, ctx.target.name);
-      const def = await roleDefinition(p, role, model, buildPolicy(m.raw, role, ctx.target.name, testResults));
+      const planned = plannedModel(p, role, model);
+      const def = await roleDefinition(p, role, planned.model, buildPolicy(m.raw, role, ctx.target.name, testResults));
       const policy = def.policy;
       const folder = await specFolder(p, f, ctx);
       const sdk = await rt.sdk();
@@ -4836,7 +4891,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const first = resumeId
         ? "The engine restarted. Continue where you left off."
         : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, github: `${ctx.target.owner}/${ctx.target.repo}`, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, ...(role === "test-engineer" ? { approvedCi: await approvedCiFiles(p, f, ctx) } : {}), background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "") + (role === "software-developer" ? lateNote(lateChoices(f)).map((x) => `\n\n${x}`).join("") : "");
-      const group = await agents.group(runId);
+      const lane = await roleLane(p, agents, runId, role, planned, policy, estimateTokens(first));
+      const group = lane.group;
+      facts.model = lane.reportModel;
       // FR-25: the role's only way to run tests, run as stage 6 runs them, joined to the test engineer's map.
       const cmds = repoCommands(m, ctx.target.name);
       const platform = o.agents?.platform ?? process.platform;
@@ -4851,7 +4908,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const r = await runWorkerSessions({
         sdk, group, policy, worktree: wt.path, monitor: monitorFor(p, runId, policy.role, () => policy), instructions: def.instructions, caps: role === "software-developer" ? caps.developer : caps.tester,
         ...(policy.tools.includes("Skill") ? { skillsPluginDir: agents.skillsDir(role) } : {}),
-        model, host: { ask: askOwner(p, f, runId, role, wt.path), askExtra: def.askExtra, readOnlyRoot: folder.root, ...(cmds.test ? { testCommand: cmds.test } : {}) },
+        model: lane.model, host: { ask: askOwner(p, f, runId, role, wt.path), askExtra: def.askExtra, readOnlyRoot: folder.root, ...(cmds.test ? { testCommand: cmds.test } : {}) },
         ...(testTool ? { tools: [testTool] } : {}),
         ...(cancels.get(f) ? { signal: cancels.get(f)!.signal } : {}),
         outputSchema: reportOutputSchema(role), first, ...(resumeId ? { resume: resumeId } : {}),
@@ -5248,7 +5305,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!md) throw new SessionRefused("the orchestrator role has no AGENT.md at factory.version or in the project's overrides");
     const credential = modelCredentialFor(env, modelCredential);
     if (!credential) throw new SessionRefused("no model credential is stored or set");
-    const def = await roleDefinition(p, "orchestrator", model, orchestratorPolicy(m.raw));
+    const planned = plannedModel(p, "orchestrator", model);
+    const def = await roleDefinition(p, "orchestrator", planned.model, orchestratorPolicy(m.raw));
     const policy = def.policy;
     const sdk = await rt.sdk();
     const agents = await agentsFor(rt, p, credential);
@@ -5264,12 +5322,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const ms = { total: 0 };
     for (let investigation = 0; ; investigation++) {
       const run = runs.start({ project: p.name!, feature: f.id, role: "orchestrator", stage: "orchestrator_review", worktree: last.worktree });
-      const group = await agents.group(run.id);
+      const first = classifierTurn(f.id, last.report.commit, folder.spec, data, note, roles);
+      const lane = await roleLane(p, agents, run.id, "orchestrator", planned, policy, estimateTokens(first));
+      const group = lane.group;
       result = null;
       const r = await runReviewerSessions({
         sdk, docker: rt.docker, group, policy, worktree: last.worktree, outputSchema: reportOutputSchema("orchestrator"), instructions: def.instructions,
-        caps: caps.classifier, model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: folder.root }, monitor: monitorFor(p, run.id, policy.role, () => policy),
-        first: classifierTurn(f.id, last.report.commit, folder.spec, data, note, roles),
+        caps: caps.classifier, model: lane.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: folder.root }, monitor: monitorFor(p, run.id, policy.role, () => policy),
+        first,
         onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {
           const errors = schemaErrors(structured, modelReport("orchestrator"));
@@ -6063,17 +6123,23 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!md) throw new SessionRefused(`the ${o2.role} role has no AGENT.md at factory.version or in the project's overrides`);
     const credential = modelCredentialFor(env, modelCredential);
     if (!credential) throw new SessionRefused("no model credential is stored or set");
-    const def = await roleDefinition(p, o2.role, o2.model, o2.policy);
+    // F-029: a calibration trial names its endpoint rung outright and never falls back; other runs follow the role's plan.
+    const named = parseRungModel(o2.model);
+    const planned: PlannedModel = named.endpoint !== null
+      ? { model: named.model, rung: { endpoint: named.endpoint, model: named.model }, fallback: "" }
+      : plannedModel(p, o2.role, o2.model);
+    const def = await roleDefinition(p, o2.role, planned.model, o2.policy);
     const sdk = await rt.sdk();
     const agents = await agentsFor(rt, p, credential);
     const run = runs.start({ project: p.name!, feature: f.id, role: o2.role, stage: o2.stage, worktree: o2.checkout.path });
-    const group = await agents.group(run.id);
+    const lane = await roleLane(p, agents, run.id, o2.role, planned, def.policy, estimateTokens(o2.first));
+    const group = lane.group;
     let kept: unknown = null;
     // Taken last, after Semgrep and anything else the engine runs in the checkout, so only the session's own changes count against it.
     const before = o2.unchanged ? null : await worktreeSnapshot(o2.checkout.path, o2.checkout.gitDir);
     const r = await runReviewerSessions({
       sdk, docker: rt.docker, group, policy: def.policy, worktree: o2.checkout.path, outputSchema: o2.report ? outputSchemaOf(o2.report) : reportOutputSchema(o2.role as never), instructions: def.instructions,
-      caps: o2.caps, model: o2.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(p, run.id, o2.policy.role, () => def.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
+      caps: o2.caps, model: lane.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(p, run.id, o2.policy.role, () => def.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
       onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
       check: async (structured) => {
         const errors = schemaErrors(structured, o2.report ?? modelReport(o2.role as never));
@@ -7075,16 +7141,20 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     try {
       const credential = modelCredentialFor(env, modelCredential);
       if (!credential) throw new SessionRefused("no model credential is stored or set");
-      const def = await roleDefinition(p, READINESS_ROLE, model!, orchestratorPolicy(m.raw));
+      const planned = plannedModel(p, READINESS_ROLE, model!);
+      const def = await roleDefinition(p, READINESS_ROLE, planned.model, orchestratorPolicy(m.raw));
       const policy = def.policy;
       const sdk = await rt!.sdk();
-      const group = await (await agentsFor(rt!, p, credential)).group(run.id);
+      const first = orchestratorTurn({ feature: f.id, specPath, specVersion: version, commit });
+      const lane = await roleLane(p, await agentsFor(rt!, p, credential), run.id, READINESS_ROLE, planned, policy, estimateTokens(first));
+      const group = lane.group;
+      facts.model = lane.reportModel;
       let valid: ReadinessReport | null = null;
       facts.report_via = "structured_output";
       const result = await runReviewerSessions({
         sdk, docker: rt!.docker, group, policy, worktree: wt.path, outputSchema: reportOutputSchema(READINESS_ROLE),
-        instructions: def.instructions, host: { ...denyAsk(m.raw), askExtra: def.askExtra }, caps: rl!.caps, model: model!, monitor: monitorFor(p, run.id, policy.role, () => policy),
-        first: orchestratorTurn({ feature: f.id, specPath, specVersion: version, commit }),
+        instructions: def.instructions, host: { ...denyAsk(m.raw), askExtra: def.askExtra }, caps: rl!.caps, model: lane.model, monitor: monitorFor(p, run.id, policy.role, () => policy),
+        first,
         onUsed: (u) => void (dead || runs.update(run.id, { used: u })),
         billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {

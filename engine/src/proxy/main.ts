@@ -95,11 +95,12 @@ function main(): void {
     if (m.t === "start") {
       if (proxy) return send({ t: "error", reason: "already started" });
       if (m.listen === "loopback") {
-        if (m.router) {
-          send({ t: "error", reason: "a router needs the container proxy" });
+        // F-029 FR-3 (ADR 0041): on the PC the router publishes its port on loopback only, and has its own way out.
+        if (m.router && !(m.router.address === "127.0.0.1" && Number.isInteger(m.router.port) && m.router.port > 0 && m.router.port < 65536 && typeof m.router.masterKey === "string" && m.router.masterKey !== "")) {
+          send({ t: "error", reason: "the router isn't on loopback" });
           process.exit(2);
         }
-        proxy = new EgressProxy({ credential: m.credential, dummyKey: m.dummyKey, blockedSubnets: m.blockedSubnets, maxPageBytes: m.maxPageBytes, log: send });
+        proxy = new EgressProxy({ credential: m.credential, dummyKey: m.dummyKey, blockedSubnets: m.blockedSubnets, maxPageBytes: m.maxPageBytes, log: send, ...(m.router ? { router: m.router } : {}) });
         const started = proxy;
         started.server.listen(0, "127.0.0.1", () => {
           const a = started.server.address();

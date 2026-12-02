@@ -133,23 +133,19 @@ function whyNot(i: PlanInput, r: RungRef): string | null {
 }
 
 /**
- * Decides which model a role runs on at its start (F-013 FR-1, FR-7, SR-8,
- * SR-9; AC-13). A role with an endpoint rung that its project may not use, or
- * that this PC lacks, runs on its fallback Claude model with the reason, not
- * an error.
+ * Decides which model a role runs on at its start (F-013 FR-1, FR-7, SR-8;
+ * AC-13). A role with an endpoint rung that its project may not use, or
+ * that this PC lacks, or that has no passing evaluation for the role, runs on
+ * its fallback Claude model with the reason, not an error. Any role may have
+ * an endpoint rung (F-029 FR-1, which replaced F-013 SR-9).
  *
- * @param policy the role's effective policy, checked against SR-9.
  * @example
- * planRole({ role: "log-reader", assignment, claudeDefault: "claude-sonnet-5-5", allowed: [], unavailable: () => null }, policy);
+ * planRole({ role: "log-reader", assignment, claudeDefault: "claude-sonnet-5-5", allowed: [], unavailable: () => null });
  * // { kind: "claude", model: "claude-haiku-4-5", because: { endpoint: "lan", reason: "the project's manifest doesn't list this endpoint (settings.endpoints)" } }
- * @throws RoleAssignmentError when the role has an endpoint rung but its policy isn't read-only (SR-9).
  */
-export function planRole(i: PlanInput, policy: Pick<RolePolicy, "write" | "network">): RolePlan {
+export function planRole(i: PlanInput): RolePlan {
   const a = i.assignment;
   if (!a?.model) return { kind: "claude", model: i.claudeDefault };
-  if (!isReadOnlyRole(policy)) {
-    throw new RoleAssignmentError(`The ${i.role} role can't use an endpoint: it writes outside .factory/ or reaches the network, and only read-only roles may (F-013 SR-9).`);
-  }
   const reason = whyNot(i, a.model);
   if (reason) return { kind: "claude", model: a.fallback!, because: { endpoint: a.model.endpoint, reason } };
   return { kind: "endpoint", rung: a.model, fallback: a.fallback! };

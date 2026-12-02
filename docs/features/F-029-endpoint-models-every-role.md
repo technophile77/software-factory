@@ -1,7 +1,7 @@
 # Feature: Endpoint models for every agent role
 
 - **Id:** F-029
-- **Status:** Draft (owner decisions 2026-12-02 00:21Z to 00:22Z by decision card; awaiting sign-off)
+- **Status:** Approved v1 (owner, 2026-12-02 00:23Z, decision card, as drafted)
 - **Requested by / date:** Alex, 2026-12-02 ("I want to use qwen for all the agents, start the tests needed for it.")
 - **Spec version:** 1
 
@@ -38,7 +38,7 @@ calibration at its pass bar.
 |---|---|
 | FR-1 | **Any role may take an endpoint rung** (owner, 2026-12-02 00:21Z, decision card "Yes, once each passes its test"). F-013 FR-1's refusal of an endpoint rung for a role that isn't read-only, and SR-9, are replaced by: an endpoint `model` needs a Claude `fallback`, and it drives the role only while that role-and-model pair has a passing, owner-approved F-017 record (FR-1 there). This covers the requirements analyst, software developer, test engineer and orchestrator as well as the report-only roles. |
 | FR-2 | **Gate roles on an endpoint after calibration** (owner, 2026-12-02 00:21Z, decision card "Allow Qwen, calibrated first"). F-002 A-3's floor becomes: the security reviewer and validation judge run on Sonnet 5.5 at medium or above, or on an endpoint rung whose latest F-002 calibration for that role passed at the A-2 bar (90%, repeat 5) on the project's tier, with an approved F-017 record. A recalibration that fails, or a model change (F-013 SR-11), puts the role back on its Claude rung. The F-013 FR-10 advisory pass applies only while the gate role runs on Claude. |
-| FR-3 | **Endpoint sessions on the PC** (owner, 2026-12-02 00:22Z, decision card "On the PC, router on loopback"; ADR 0041 replaces H-0204 decision b). The router container publishes its port on `127.0.0.1` only. A session on an endpoint rung starts on the PC like a Claude session (ADR 0026), and its model traffic goes through the engine proxy to the router, which alone holds the endpoint key. The session gets the same dummy key and per-session credential as a Claude session. |
+| FR-3 | **Endpoint sessions on the PC** (owner, 2026-12-02 00:22Z, decision card "On the PC, router on loopback"; ADR 0041 replaces H-0204 decision b). The router container publishes its port on `127.0.0.1` only. A session on an endpoint rung starts on the PC like a Claude session (ADR 0026), and its model traffic goes through the engine proxy to the router, which alone holds the endpoint key. The session gets the same dummy key and per-session credential as a Claude session. The router container is on its own Docker bridge network and reaches the endpoint directly, not through the engine proxy (owner, 2026-12-02 00:58Z, decision card "Yes, direct from its container"); its config names only the project's endpoints. |
 | FR-4 | **Part 2 for endpoint models.** F-017's real-model harness reaches an endpoint model through the FR-3 route, so a role whose scope is Part 1 and Part 2 (the analyst and the orchestrator) can pass on an endpoint. Scopes are unchanged: shell roles Part 1 until Beta (D1), report-only roles on an endpoint Part 1 (SR-15). |
 | FR-5 | **`factory-engine use-model <endpoint>/<model> [--role <role>]... [--project <path>]`** asks the engine over the control channel (`model.use`, channel v1.16, capability `model_use`). For the named roles (default: every role in the project's Role policy) it (a) opens one config repo pull request with the FR-1 manifest change (like F-002 A-19), (b) starts one F-017 evaluation per role in the background, and (c) files the F-002 calibration request for each gate role on the endpoint rung. It refuses an endpoint the PC doesn't have, or one with no model of that name, with the reason. |
 | FR-6 | **`factory-engine evaluate-model <endpoint|claude> [--role <role>]... [--project <path>]`** runs only step (b) of FR-5, for a re-test after a model or LiteLLM change. It uses the existing `model.evaluate` method. |
@@ -86,12 +86,13 @@ calibration at its pass bar.
 | A-1 | **Scope (Security).** Endpoint models may drive the roles that write outside `.factory/`, each gated by its F-017 record. | Owner, 2026-12-02 00:21Z (decision card) | Approved |
 | A-2 | **Gate roles (Security).** The gate floor admits an endpoint rung that passed calibration (FR-2). | Owner, 2026-12-02 00:21Z (decision card) | Approved |
 | A-3 | **Where endpoint sessions run (Architecture).** On the PC, router on loopback (FR-3, ADR 0041). | Owner, 2026-12-02 00:22Z (decision card) | Approved |
-| A-4 | **One command for the switch (Interfaces).** `use-model` makes the manifest change as one config PR and starts the tests (FR-5); `evaluate-model` re-tests (FR-6). | This draft | Pending sign-off |
+| A-4 | **One command for the switch (Interfaces).** `use-model` makes the manifest change as one config PR and starts the tests (FR-5); `evaluate-model` re-tests (FR-6). | Owner, 2026-12-02 00:23Z (spec sign-off) | Approved |
 
 ## 9. Security considerations
 | Id | Requirement | Source | Status |
 |---|---|---|---|
 | SR-1 | The router port is bound to 127.0.0.1, never to another interface; the engine checks the binding after start and refuses endpoint sessions if it isn't. Any local process can reach it, as with the engine proxy; the PC is trusted (owner standing rule). | Draft review (S4, S8.1) | Proposed |
+| SR-5 | Residual risk accepted by the owner (00:58Z): in PC mode the router's own traffic isn't filtered by the proxy, so a faulty or compromised router image could reach hosts other than the endpoint. It is the pinned, approved LiteLLM image (F-013 SR-16, SR-17) and holds only the endpoint key. | Owner decision card 2026-12-02 00:58Z | Accepted |
 | SR-2 | The endpoint key stays in the router; sessions get only the per-session credential, which the proxy swaps, as for Claude (F-007 SR-6 to SR-9). | Draft review (S3) | Proposed |
 | SR-3 | Residual risk accepted by A-1: a weaker model with a full shell (developer, test engineer, until Beta) is more likely to try something outside its role. The role policy still refuses it, every refusal is recorded, and the attempt monitor voids the model's record on a prompted refusal. | Draft review (S6.2, S8) | Proposed |
 | SR-4 | A gate decision on an endpoint model is only as good as its calibration; a failed recalibration or a model change returns the gate to Claude at once (FR-2). | Draft review (S9) | Proposed |
@@ -107,10 +108,10 @@ calibration at its pass bar.
 - [x] Expected behavior defined
 - [x] Acceptance criteria testable
 - [x] Constraints documented
-- [ ] Assumptions explicit and approved (A-4 with sign-off)
+- [x] Assumptions explicit and approved
 - [x] Blocking decisions resolved
 
 ## 12. Change log
 | Version | Date | Change | Approved by |
 |---|---|---|---|
-| 1 | 2026-12-02 | Draft from the owner's three decision cards (00:21Z to 00:22Z) | — |
+| 1 | 2026-12-02 | From the owner's three decision cards (00:21Z to 00:22Z) | Owner, 2026-12-02 00:23Z (decision card, as drafted) |

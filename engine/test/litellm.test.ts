@@ -4,6 +4,7 @@ import * as path from "node:path";
 import YAML from "yaml";
 import { describe, expect, it } from "vitest";
 import { ROUTER_TIMEOUT_S, litellmConfig, litellmEnv } from "../src/agent/litellm";
+import { LoopbackRouter, loopbackPort } from "../src/agent/loopback-router";
 import { SessionGroup } from "../src/agent/sandbox";
 import type { Endpoint } from "../src/config/endpoints";
 import { DockerCli, DockerError } from "../src/docker/cli";
@@ -490,5 +491,84 @@ describe("router container spec (SR-14)", () => {
     expect(() => runArgs({ ...spec, extraTmpfs: ["/tmp"] })).toThrow(DockerError);
     expect(() => runArgs({ ...spec, extraTmpfs: ["/a/../b"] })).toThrow(DockerError);
     expect(() => runArgs({ ...spec, mounts: [{ type: "volume", name: "factory-v", target: "/app/.cache", readOnly: false }] })).toThrow(DockerError);
+  });
+});
+
+describe("router on the PC's loopback (F-029 FR-3, SR-1)", () => {
+  class PortDocker extends FakeDocker {
+    portOut = "127.0.0.1:49153\n";
+    override answer(args: string[]): string {
+      if (args[0] === "port") return this.portOut;
+      return super.answer(args);
+    }
+  }
+  const router = (d: FakeDocker, workDir: string, readyTimeoutMs?: number) => {
+    const { e, p } = endpointsFixture();
+    return new LoopbackRouter({
+      docker: d as unknown as DockerCli, runId: "R-0a1b2c", project: "demo", log: new MemoryLogger(), sleep: async () => undefined,
+      router: { image: { id: `sha256:${"c".repeat(64)}`, user: "65532:65532" }, limits: LIMITS, endpoints: [e], pins: [p], keys: new Map([["lan-key", "lan-secret-key"]]), workDir, ...(readyTimeoutMs !== undefined ? { readyTimeoutMs } : {}) },
+    });
+  };
+
+  it("loopbackPort takes one 127.0.0.1 port and refuses any other binding", () => {
+    expect(loopbackPort("127.0.0.1:49153\n")).toBe(49153);
+    expect(() => loopbackPort("0.0.0.0:49153\n")).toThrow(DockerError);
+    expect(() => loopbackPort("127.0.0.1:49153\n[::]:49153\n")).toThrow(/beyond loopback/);
+    expect(() => loopbackPort("")).toThrow(/isn't published/);
+    expect(() => loopbackPort("127.0.0.1:1\n127.0.0.1:2\n")).toThrow(DockerError);
+  });
+
+  it("runArgs publishes a loopback port on 127.0.0.1 only and refuses a bad one", () => {
+    const spec: ContainerSpec = { name: "factory-x", imageId: IMG, user: "1000:1000", networks: ["factory-n"], mounts: [], limits: LIMITS, envNames: [], interactive: false, command: [], labels: {}, loopbackPorts: [4000] };
+    const a = runArgs(spec);
+    expect(a[a.indexOf("--publish") + 1]).toBe("127.0.0.1::4000");
+    expect(() => runArgs({ ...spec, loopbackPorts: [0] })).toThrow(DockerError);
+  });
+
+  it("litellmEnv without a proxy credential sets no proxy variables", () => {
+    const env = litellmEnv([endpoint("lan", { api_key_ref: "k" })], new Map([["k", "v"]]), "m", null);
+    expect(env.HTTP_PROXY).toBeUndefined();
+    expect(env.HTTPS_PROXY).toBeUndefined();
+    expect(env.NO_PROXY).toBeUndefined();
+    expect(env.FACTORY_EP_KEY_0).toBe("v");
+  });
+
+  it("starts the router on its own outside network with a loopback port, keeps the endpoint key in its env, and removes it all on close", async () => {
+    const d = new PortDocker();
+    const dir = tmpdir();
+    const r = router(d, dir);
+    const got = await r.open();
+    expect(got.address).toBe("127.0.0.1");
+    expect(got.port).toBe(49153);
+    expect(got.masterKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const run = d.calls.find((c) => c.args[0] === "run" && c.args.includes("factory-r-0a1b2c-router"))!;
+    expect(run.args[run.args.indexOf("--publish") + 1]).toMatch(/^127\.0\.0\.1::\d+$/);
+    expect(run.env?.FACTORY_EP_KEY_0).toBe("lan-secret-key");
+    expect(run.env?.LITELLM_MASTER_KEY).toBe(got.masterKey);
+    expect(run.env?.HTTP_PROXY).toBeUndefined();
+    expect(fs.readdirSync(dir).length).toBe(1);
+    await r.close();
+    expect(d.started.has("factory-r-0a1b2c-router")).toBe(false);
+    expect(d.calls.some((c) => c.args[0] === "network" && c.args[1] === "rm")).toBe(true);
+    expect(fs.readdirSync(dir)).toEqual([]);
+    await r.close();
+  });
+
+  it("refuses and cleans up when the port is published beyond loopback", async () => {
+    const d = new PortDocker();
+    d.portOut = "0.0.0.0:49153\n";
+    const dir = tmpdir();
+    await expect(router(d, dir).open()).rejects.toThrow(/beyond loopback/);
+    expect(d.started.has("factory-r-0a1b2c-router")).toBe(false);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("waits for the health check and gives up after the timeout", async () => {
+    const d = new PortDocker();
+    d.execFailures = 2;
+    await expect(router(d, tmpdir()).open()).resolves.toMatchObject({ port: 49153 });
+    const slow = new PortDocker();
+    slow.execFailures = 100;
+    await expect(router(slow, tmpdir(), 10_000).open()).rejects.toThrow(/wasn't ready/);
   });
 });

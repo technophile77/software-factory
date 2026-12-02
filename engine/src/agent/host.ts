@@ -10,7 +10,9 @@ import type { RolePolicy } from "../policy/role-policy";
 import { type Children, killTree } from "../proc";
 import { type ProcessOps, killUnder, realProcessOps } from "./commands";
 import type { ModelCredential } from "../proxy/server";
-import { type AgentContainer, type AgentGroup, DUMMY_KEY, ProxyClient, type StartAgentOptions } from "./sandbox";
+import type { DockerCli } from "../docker/cli";
+import { LoopbackRouter } from "./loopback-router";
+import { type AgentContainer, type AgentGroup, DUMMY_KEY, ProxyClient, type RouterConfig, type StartAgentOptions } from "./sandbox";
 import type { SpawnOptions, SpawnedProcess } from "./sdk";
 import { CONTAINER_FLAGS, FULL_SHELL_ROLES } from "./session";
 
@@ -180,6 +182,8 @@ export interface HostGroupConfig {
   processes?: ProcessOps;
   /** F-025: the project MCP servers a role's session gets; absent when the project declares none. */
   mcp?(policy: RolePolicy, at: { cwd: string; baseEnv: Record<string, string>; proxyEnv: Record<string, string> }): Promise<ProjectMcpSession>;
+  /** F-029 FR-3: the run's model router, started on loopback by `open()`; sessions name it with `upstream`. */
+  router?: { config: RouterConfig; docker: DockerCli; sleep?(ms: number): Promise<void> };
 }
 
 const RUN_ID_RE = /^[A-Za-z0-9-]{1,100}$/;
@@ -205,6 +209,7 @@ export class HostGroup implements AgentGroup {
   private seq = 0;
   private readonly agents = new Map<string, AgentContainer & { home: string; temp: boolean; pids: number[] }>();
   private toldMcpJson = false;
+  private router: LoopbackRouter | null = null;
 
   constructor(private readonly c: HostGroupConfig) {
     if (!RUN_ID_RE.test(c.runId)) throw new HostError("bad run id");
@@ -229,13 +234,21 @@ export class HostGroup implements AgentGroup {
     this.proxyChild = child;
     this.proxy = new ProxyClient(child, this.c.log);
     try {
+      // The router first: the proxy is given its address and master key at start, as in a container run.
+      const r = this.c.router;
+      if (r) this.router = new LoopbackRouter({ docker: r.docker, runId: this.c.runId, project: this.c.project, router: r.config, log: this.c.log, ...(r.sleep ? { sleep: r.sleep } : {}) });
+      const target = this.router ? await this.router.open() : null;
       const ready = await this.proxy.start({
         t: "start", listen: "loopback", internalSubnet: "127.0.0.1/32", credential: this.c.credential, dummyKey: DUMMY_KEY, blockedSubnets: [], maxPageBytes: this.c.maxPageBytes,
+        ...(target ? { router: target } : {}),
       });
       if (ready.address !== "127.0.0.1" || !Number.isInteger(ready.port) || ready.port <= 0) throw new HostError("the proxy isn't listening on 127.0.0.1");
       this.port = ready.port;
+      if (r) this.proxy.send({ t: "endpoints", list: r.config.pins });
     } catch (e) {
       child.kill("SIGKILL");
+      await this.router?.close();
+      this.router = null;
       throw e instanceof HostError ? e : new HostError(`the proxy didn't start (${(e as Error).message.slice(0, 200)})`);
     }
   }
@@ -243,8 +256,8 @@ export class HostGroup implements AgentGroup {
   async startAgent(policy: RolePolicy, worktree: string | null, o: StartAgentOptions = {}): Promise<AgentContainer> {
     if (!this.proxy) throw new HostError("the group isn't open");
     const bin = await this.c.host.claude();
-    // Endpoint runs stay in containers beside the router (H-0204 decision b); report folders are a container mount.
-    if (o.upstream !== undefined) throw new HostError("a model endpoint session runs in a container, not on the PC");
+    // F-029 FR-3: an endpoint session runs here too, on the router this group started; report folders stay a container mount.
+    if (o.upstream !== undefined && !this.c.router?.config.endpoints.some((e) => e.name === o.upstream)) throw new HostError("the session names an endpoint this run doesn't route to");
     if (o.reportDir) throw new HostError("a report folder is a container mount; on the PC a role returns its report as structured output");
     const platform = this.c.platform ?? process.platform;
     const n = ++this.seq;
@@ -270,7 +283,8 @@ export class HostGroup implements AgentGroup {
     const projectMcp = policy.mcp?.length && this.c.mcp ? await this.c.mcp(policy, { cwd, baseEnv: mcpBaseEnv(this.c.env, platform), proxyEnv }) : undefined;
     // FR-9: an allowed remote server's host, for this session only; the grant goes with the session's credential.
     const allow = policy.network.includes("*") ? policy.network : [...new Set([...policy.network, ...(projectMcp?.hosts ?? [])])];
-    this.proxy.send({ t: "grant", cred, session: name, role: policy.role, allow, webSearch: policy.role === "web-reader" && policy.tools.includes("WebSearch") });
+    const dl = this.c.router?.config.deadline;
+    this.proxy.send({ t: "grant", cred, session: name, role: policy.role, allow, webSearch: policy.role === "web-reader" && policy.tools.includes("WebSearch"), ...(o.upstream !== undefined ? { upstream: o.upstream, ...(dl ? { deadline: dl } : {}) } : {}) });
     const pids: number[] = [];
     const ops = this.c.processes ?? realProcessOps(platform);
     const a = {
@@ -330,6 +344,8 @@ export class HostGroup implements AgentGroup {
     }
     this.proxyChild = null;
     this.proxy = null;
+    await this.router?.close();
+    this.router = null;
   }
 }
 

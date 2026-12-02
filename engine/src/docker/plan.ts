@@ -39,6 +39,8 @@ export interface ContainerSpec {
    * Each is listed here, checked by `inspectMismatches`, and holds nothing across a restart.
    */
   extraTmpfs?: string[];
+  /** F-029 SR-1: container ports published on the PC's loopback only, each to a port Docker picks. */
+  loopbackPorts?: number[];
 }
 
 const IMAGE_ID_RE = /^sha256:[0-9a-f]{64}$/;
@@ -81,6 +83,7 @@ function checkSpec(s: ContainerSpec): void {
     targets.add(t);
   }
   for (const n of s.envNames) if (!ENV_RE.test(n)) throw new DockerError("bad variable name");
+  for (const p of s.loopbackPorts ?? []) if (!Number.isInteger(p) || p <= 0 || p >= 65536) throw new DockerError("bad port");
   if (s.workdir !== undefined && !TARGET_RE.test(s.workdir)) throw new DockerError("bad workdir");
   for (const [k, v] of Object.entries(s.labels)) if (!/^factory\.[a-z.-]{1,40}$/.test(k) || !/^[A-Za-z0-9._:-]{0,200}$/.test(v)) throw new DockerError("bad label");
   checkLimits(s.limits);
@@ -110,6 +113,7 @@ export function runArgs(s: ContainerSpec): string[] {
     a.push("--mount", `${src},target=${m.target}${m.readOnly ? ",readonly" : ""}`);
   }
   for (const n of s.envNames) a.push("--env", n);
+  for (const p of s.loopbackPorts ?? []) a.push("--publish", `127.0.0.1::${p}`);
   if (s.workdir) a.push("--workdir", s.workdir);
   for (const [k, v] of Object.entries(s.labels)) a.push("--label", `${k}=${v}`);
   a.push(s.imageId, ...s.command);

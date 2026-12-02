@@ -63,26 +63,26 @@ const input = (over: Partial<PlanInput> = {}): PlanInput => ({
 
 describe("planRole (AC-13, FR-7)", () => {
   it("uses the master default for a role with no assignment", () => {
-    expect(planRole(input({ assignment: undefined }), WRITES)).toEqual({ kind: "claude", model: "claude-sonnet-5-5" });
+    expect(planRole(input({ assignment: undefined }))).toEqual({ kind: "claude", model: "claude-sonnet-5-5" });
   });
 
-  it("puts a read-only role on its endpoint rung when the project lists the endpoint and the PC has it", () => {
-    expect(planRole(input(), READ_ONLY)).toEqual({ kind: "endpoint", rung: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" });
+  it("puts a role on its endpoint rung when the project lists the endpoint and the PC has it", () => {
+    expect(planRole(input())).toEqual({ kind: "endpoint", rung: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" });
   });
 
   it("AC-13: runs on the fallback with the reason when the manifest doesn't list the endpoint", () => {
-    const p = planRole(input({ allowed: [] }), READ_ONLY);
+    const p = planRole(input({ allowed: [] }));
     expect(p).toEqual({ kind: "claude", model: "claude-haiku-4-5", because: { endpoint: "lan", reason: expect.stringContaining("manifest doesn't list") } });
   });
 
   it("runs on the fallback with the PC's reason when the endpoint is unavailable", () => {
-    const p = planRole(input({ unavailable: () => "it doesn't list the configured model" }), READ_ONLY);
+    const p = planRole(input({ unavailable: () => "it doesn't list the configured model" }));
     expect(p).toEqual({ kind: "claude", model: "claude-haiku-4-5", because: { endpoint: "lan", reason: "it doesn't list the configured model" } });
   });
 
-  it("SR-9: refuses a role that writes outside .factory/ or reaches the network", () => {
-    expect(() => planRole(input(), WRITES)).toThrow(/SR-9/);
-    expect(() => planRole(input(), ONLINE)).toThrow(RoleAssignmentError);
+  it("F-029 FR-1: a role that writes outside .factory/ may take an endpoint rung", () => {
+    const dev = { ...assignment, role: "software-developer" };
+    expect(planRole(input({ role: "software-developer", assignment: dev }))).toEqual({ kind: "endpoint", rung: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" });
   });
 });
 
