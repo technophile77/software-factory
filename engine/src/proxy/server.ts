@@ -385,8 +385,47 @@ export function sanitizeEndpointBody(body: Buffer, endpoint: string): { body: Bu
     } else out[k] = v;
   }
   foldSystemMessages(out, dropped);
+  if (Array.isArray(out.tools)) out.tools = out.tools.map((t) => (isRecord(t) && isRecord(t.input_schema) ? { ...t, input_schema: grammarSafe(t.input_schema) } : t));
   out.model = endpoint;
   return { body: Buffer.from(JSON.stringify(out)), dropped };
+}
+
+/**
+ * The JSON Schema keywords an endpoint never sees in a tool's `input_schema`.
+ * A llama.cpp server compiles every tool schema into one decoding grammar,
+ * and a keyword its converter can't render (seen on the test engineer's
+ * report schema: "failed to parse grammar") makes it refuse every request
+ * of the session. These only narrow values; the structure (types,
+ * properties, required, enums, unions) stays, and the engine and the tools
+ * still check the full schema on what comes back.
+ */
+export const GRAMMAR_UNSAFE_KEYWORDS: ReadonlySet<string> = new Set([
+  "pattern", "patternProperties", "propertyNames", "format", "minLength", "maxLength",
+  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minItems", "maxItems",
+  "uniqueItems", "contains", "minContains", "maxContains", "minProperties", "maxProperties", "dependentSchemas",
+  "dependentRequired", "if", "then", "else", "not",
+]);
+
+/**
+ * A copy of a JSON Schema without {@link GRAMMAR_UNSAFE_KEYWORDS}, at any
+ * depth. A property *named* like a keyword is kept: only keys of a schema
+ * object are dropped, never keys of a `properties` map.
+ *
+ * @example
+ * grammarSafe({ type: "string", pattern: "^a$" }); // { type: "string" }
+ */
+export function grammarSafe(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(grammarSafe);
+  if (!isRecord(schema)) return schema;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (GRAMMAR_UNSAFE_KEYWORDS.has(k)) continue;
+    if ((k === "properties" || k === "$defs" || k === "definitions") && isRecord(v)) {
+      out[k] = Object.fromEntries(Object.entries(v).map(([name, sub]) => [name, grammarSafe(sub)]));
+    } else if (k === "enum" || k === "const" || k === "default" || k === "examples" || k === "required") out[k] = v;
+    else out[k] = grammarSafe(v);
+  }
+  return out;
 }
 
 type TextBlock = { type: "text"; text: string };
