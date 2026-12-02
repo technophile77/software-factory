@@ -48,6 +48,8 @@ async function rig(config: EndpointServiceOptions["config"], o: { probe?: Endpoi
     planFile: o.planFile ?? path.join(dir, "plans.json"), workDir: path.join(dir, "router"),
     image: async () => IMAGE,
     slotWaitMs: 10 * 60_000,
+    // Two retries without waiting, so a test's failing lookup costs no real time.
+    lookupRetryDelaysMs: [0, 0],
     ...(o.probeTimeoutMs !== undefined ? { probeTimeoutMs: o.probeTimeoutMs } : {}),
     ...(o.identityFile ? { identityFile: o.identityFile } : {}),
     ...(o.onModelChanged ? { onModelChanged: o.onModelChanged } : {}),

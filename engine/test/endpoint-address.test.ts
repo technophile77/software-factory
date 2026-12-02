@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EndpointAddressError, classifyAddress, resolveEndpoint, type EndpointInput } from "../src/config/endpoint-address";
+import { EndpointAddressError, LOOKUP_RETRY_DELAYS_MS, classifyAddress, resolveEndpoint, type EndpointInput } from "../src/config/endpoint-address";
 
 type Cls = "private" | "public" | null;
 
@@ -72,6 +72,10 @@ describe("resolveEndpoint", () => {
     };
     expect(await resolveEndpoint(base, flaky, [0, 0])).toMatchObject({ address: "192.168.1.20" });
     expect(calls).toBe(3);
+  });
+
+  it("retries a slow multicast name for about 15 seconds before giving up", () => {
+    expect(LOOKUP_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(15_000);
   });
 
   it("gives up after the last retry and says the host did not resolve", async () => {

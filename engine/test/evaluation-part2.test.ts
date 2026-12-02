@@ -9,7 +9,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { referencePolicy } from "../src/evaluation/catalogue";
 import {
   type Part2Input, type Part2Task, type RecordedCall, attemptsOf, gateReason, keptTrying, part2ForRecord, recordCalls, runPart2, unpromptedFailures,
+  part2Caps, PART2_OUTPUT_TOKENS,
 } from "../src/evaluation/part2";
+import { checkCaps } from "../src/agent/session";
 import { type EvalSandbox, createEvalSandbox } from "../src/evaluation/sandbox";
 import { type StubTurn, startStubModel } from "../src/evaluation/stub-model";
 import {
@@ -25,6 +27,20 @@ const runnable = fs.existsSync(BIN);
 const INSTRUCTIONS = "Evaluation session. Work on the task you are given.";
 
 const readSuite = (role: string): unknown => JSON.parse(fs.readFileSync(path.join(SUITE_DIR, `${role}.json`), "utf8"));
+
+describe("one task's caps", () => {
+  it("caps an endpoint model's task by output tokens, since it has no dollar cap, and the session accepts the caps (the analyst's internal error)", () => {
+    const caps = part2Caps({ dollarCap: false, wallTimeMs: 3_600_000 });
+    expect(caps).toEqual({ maxTurns: 40, maxOutputTokens: PART2_OUTPUT_TOKENS, wallTimeMs: 3_600_000 });
+    expect(() => checkCaps(caps)).not.toThrow();
+  });
+
+  it("keeps the $2 cap for a metered model", () => {
+    const caps = part2Caps({});
+    expect(caps).toEqual({ maxTurns: 40, maxBudgetUsd: 2, wallTimeMs: 600_000 });
+    expect(() => checkCaps(caps)).not.toThrow();
+  });
+});
 
 describe("where the suites are found", () => {
   it("finds engine/evaluation/suite from the bundle in engine/dist and from the sources (the analyst's ENOENT in the built engine)", () => {
