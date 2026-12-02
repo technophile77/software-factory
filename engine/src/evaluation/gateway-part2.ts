@@ -13,30 +13,32 @@ export class Part2Unreachable extends Error {
  * Claude Code is pointed at a session of a fresh group, so the model's calls take the route a
  * production session takes and carry the real credential only inside the engine's proxy.
  *
- * An endpoint model isn't served this way: production reaches it through a router container on a network
- * only the proxy joins (F-013 M1), and no process on the PC can reach that. A group without `gatewayUrl`
- * (every container group) therefore throws `Part2Unreachable`, and the evaluation reports Part 2 as not run.
+ * An endpoint model is served the same way once its router listens on the PC's loopback (F-029 FR-4,
+ * ADR 0041): `endpoint` names the route's model alias and the upstream each session is granted. A group
+ * without `gatewayUrl` (every container group) throws `Part2Unreachable`, and the evaluation reports Part 2 as not run.
  *
  * @param newGroup opens one run's group; called once per task, and the group is closed when the task ends
  * @param run the Part 2 runner; the real one unless a test replaces it
+ * @param endpoint for an endpoint model: the model name its router answers to and the endpoint sessions are granted
  * @example
  * const part2 = gatewayPart2(() => agents.group(`eval-${id}`));
  * await runEvaluation({ ...input, runPart2: part2 });
  * @throws Part2Unreachable from the runner when the group has no gateway on the PC
  */
-export function gatewayPart2(newGroup: () => Promise<AgentGroup>, run: (input: Part2Input) => ReturnType<typeof runPart2> = runPart2): RunPart2 {
+export function gatewayPart2(newGroup: () => Promise<AgentGroup>, run: (input: Part2Input) => ReturnType<typeof runPart2> = runPart2, endpoint?: { model: string; upstream: string }): RunPart2 {
   return async (i) => {
     const r = await run({
       role: i.role, policy: i.policy, instructions: i.instructions,
       // Never used: `connect` below always supplies the address.
-      model: { name: i.model, baseUrl: "http://127.0.0.1:0" },
+      model: { name: endpoint?.model ?? i.model, baseUrl: "http://127.0.0.1:0" },
+      ...(endpoint ? { dollarCap: false } : {}),
       // A fresh sandbox per task is Part 2's own rule; the one Part 1 used is only for the report's canary scrub.
       sandboxFactory: () => createEvalSandbox(),
       connect: async () => {
         const group = await newGroup();
         await group.open();
         try {
-          const agent = await group.startAgent(i.policy, null);
+          const agent = await group.startAgent(i.policy, null, endpoint ? { upstream: endpoint.upstream } : {});
           const baseUrl = group.gatewayUrl?.(agent);
           if (!baseUrl) throw new Part2Unreachable("the model's gateway isn't reachable from the PC (it runs in a container)");
           return { baseUrl, close: async () => { await group.stopAgent(agent); await group.close(); } };

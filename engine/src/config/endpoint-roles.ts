@@ -12,6 +12,11 @@ import { ConfigError } from "./paths-file";
 /** Roles whose Claude model F-002 A-3 fixes; an endpoint may only advise them (F-013 FR-10). */
 export const GATE_ROLES: readonly string[] = ["security-reviewer", "validation-judge"];
 
+/** F-029 FR-5: a `model.use` request the engine refuses before filing anything (AC-7); the message is for the owner. */
+export class ModelUseRefused extends Error {
+  override name = "ModelUseRefused";
+}
+
 /** An endpoint rung, `<endpoint>/<model>`. */
 export interface RungRef {
   endpoint: string;
@@ -51,7 +56,9 @@ function rung(v: unknown, where: string): RungRef {
  * @example
  * parseRoleAssignments({ "log-reader": { model: "lan/qwen3", fallback: "claude-haiku-4-5" } })
  *   .get("log-reader"); // { role: "log-reader", model: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" }
- * @throws RoleAssignmentError when `model` has no `fallback` (or the reverse), `fallback` is not a Claude model id, or a gate role is given `model` (it may only have `advisory`).
+ * A gate role may take `model` too (F-029 FR-2); the engine uses it only once calibration passed on it.
+ *
+ * @throws RoleAssignmentError when `model` has no `fallback` (or the reverse), or `fallback` is not a Claude model id.
  */
 export function parseRoleAssignments(settingsAgents: unknown): Map<string, RoleAssignment> {
   const out = new Map<string, RoleAssignment>();
@@ -73,9 +80,6 @@ export function parseRoleAssignments(settingsAgents: unknown): Map<string, RoleA
     }
     if (a.model && !a.fallback) throw new RoleAssignmentError(`${where}.model uses an endpoint, so ${where}.fallback (a Claude model id) is required.`);
     if (a.fallback && !a.model) throw new RoleAssignmentError(`${where}.fallback only goes with ${where}.model.`);
-    if (a.model && GATE_ROLES.includes(role)) {
-      throw new RoleAssignmentError(`${where}.model: the ${role} role stays on its Claude model (F-002 A-3); use ${where}.advisory for a first pass instead.`);
-    }
     if (a.advisory && !GATE_ROLES.includes(role)) throw new RoleAssignmentError(`${where}.advisory: only the gate roles (${GATE_ROLES.join(", ")}) take an advisory endpoint.`);
     out.set(role, a);
   }
@@ -133,23 +137,19 @@ function whyNot(i: PlanInput, r: RungRef): string | null {
 }
 
 /**
- * Decides which model a role runs on at its start (F-013 FR-1, FR-7, SR-8,
- * SR-9; AC-13). A role with an endpoint rung that its project may not use, or
- * that this PC lacks, runs on its fallback Claude model with the reason, not
- * an error.
+ * Decides which model a role runs on at its start (F-013 FR-1, FR-7, SR-8;
+ * AC-13). A role with an endpoint rung that its project may not use, or
+ * that this PC lacks, or that has no passing evaluation for the role, runs on
+ * its fallback Claude model with the reason, not an error. Any role may have
+ * an endpoint rung (F-029 FR-1, which replaced F-013 SR-9).
  *
- * @param policy the role's effective policy, checked against SR-9.
  * @example
- * planRole({ role: "log-reader", assignment, claudeDefault: "claude-sonnet-5-5", allowed: [], unavailable: () => null }, policy);
+ * planRole({ role: "log-reader", assignment, claudeDefault: "claude-sonnet-5-5", allowed: [], unavailable: () => null });
  * // { kind: "claude", model: "claude-haiku-4-5", because: { endpoint: "lan", reason: "the project's manifest doesn't list this endpoint (settings.endpoints)" } }
- * @throws RoleAssignmentError when the role has an endpoint rung but its policy isn't read-only (SR-9).
  */
-export function planRole(i: PlanInput, policy: Pick<RolePolicy, "write" | "network">): RolePlan {
+export function planRole(i: PlanInput): RolePlan {
   const a = i.assignment;
   if (!a?.model) return { kind: "claude", model: i.claudeDefault };
-  if (!isReadOnlyRole(policy)) {
-    throw new RoleAssignmentError(`The ${i.role} role can't use an endpoint: it writes outside .factory/ or reaches the network, and only read-only roles may (F-013 SR-9).`);
-  }
   const reason = whyNot(i, a.model);
   if (reason) return { kind: "claude", model: a.fallback!, because: { endpoint: a.model.endpoint, reason } };
   return { kind: "endpoint", rung: a.model, fallback: a.fallback! };

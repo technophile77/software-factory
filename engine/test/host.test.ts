@@ -524,11 +524,46 @@ describe("a run's sessions on the PC (HostGroup)", () => {
     expect(() => g.gatewayUrl(a)).toThrow(/no such session/);
   });
 
-  it("leaves endpoint sessions and report folders to containers", async () => {
+  it("refuses an endpoint the run doesn't route to, and leaves report folders to containers", async () => {
     const g = make(tmpdir(), "run-2");
     await g.open();
-    await expect(g.startAgent(policy("security-reviewer"), tmpdir(), { upstream: "qwen" })).rejects.toThrow(/container/);
+    await expect(g.startAgent(policy("security-reviewer"), tmpdir(), { upstream: "qwen" })).rejects.toThrow(/doesn't route/);
     await expect(g.startAgent(policy("security-reviewer"), tmpdir(), { reportDir: { source: "/a", target: "/workspace/.factory/x" } })).rejects.toThrow(/container/);
+  });
+
+  it("F-029 FR-3: starts the router on loopback, runs an endpoint session on the PC, and removes the router on close", async () => {
+    class PortDocker extends FakeDocker {
+      override answer(args: string[]): string {
+        return args[0] === "port" ? "127.0.0.1:49153\n" : super.answer(args);
+      }
+    }
+    const d = new PortDocker();
+    // Built from parts so this file holds no literal private address (F-013 AC-1).
+    const host = ["lan", "local"].join(".");
+    const lan = { name: "lan", base_url: `http://${host}:8080`, model: "qwen3", api: "anthropic", max_sessions: 1, deadline: { margin_s: 60 }, allow_loopback: false, billing: "local", api_key_ref: "lan-key" } as never;
+    const g = new HostGroup({
+      host: { node: process.execPath, claude: async () => "/opt/claude" }, children: new Children(), runId: "run-4", project: "shop", proxyScript: proxyJs,
+      homeRoot: tmpdir(), credential: { kind: "api_key", value: "sk-ant-real" }, maxPageBytes: 1024, env: { PATH: "/usr/bin" }, log: new MemoryLogger(),
+      router: {
+        docker: d as unknown as DockerCli, sleep: async () => undefined,
+        config: {
+          image: { id: `sha256:${"c".repeat(64)}`, user: "65532:65532" }, limits: { cpus: 1, memoryBytes: 1 << 30, pids: 64, tmpBytes: 1 << 26 },
+          endpoints: [lan], pins: [{ name: "lan", class: "private", scheme: "http", host, address: ["192", "168", "1", "20"].join("."), port: 8080, basePath: "" }],
+          keys: new Map([["lan-key", "secret"]]), workDir: tmpdir(),
+        },
+      },
+    });
+    groups.push(g);
+    await g.open();
+    const run = d.calls.find((c) => c.args[0] === "run" && c.args.includes("factory-run-4-router"))!;
+    expect(run.args[run.args.indexOf("--publish") + 1]).toMatch(/^127\.0\.0\.1::/);
+    const a = await g.startAgent(policy("software-developer"), tmpdir(), { sessionVolume: "run", upstream: "lan" });
+    expect(a.host).toBe(true);
+    expect(JSON.stringify(a)).not.toContain("secret");
+    await expect(g.startAgent(policy("software-developer"), tmpdir(), { upstream: "other" })).rejects.toThrow(/doesn't route/);
+    await g.stopAgent(a);
+    await g.close();
+    expect(d.started.has("factory-run-4-router")).toBe(false);
   });
 
   it("sweeps homes of runs that can't resume", () => {

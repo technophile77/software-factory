@@ -1,4 +1,5 @@
 import YAML from "yaml";
+import { manifestAssignments } from "../config/endpoint-roles";
 import { manifestRungs } from "../config/ladder";
 
 /** Thrown when the manifest can't take the change; the message is plain words for the owner. */
@@ -42,6 +43,42 @@ export function setComplexity(manifest: string, tier: string): string {
   doc.set("complexity", tier);
   const out = doc.toString();
   if ((YAML.parse(out, { maxAliasCount: 0 }) as { complexity?: unknown }).complexity !== tier) throw new RungChangeError(`the manifest didn't take complexity: ${tier}`);
+  return out;
+}
+
+/**
+ * F-029 FR-5 (a): the project manifest with each role in `fallbacks` set to
+ * the endpoint model, its Claude rung kept as `fallback` (a role can't hold
+ * both `rung` and `model`), and the endpoint added to `settings.endpoints`
+ * when it isn't there. Every other line and comment stays.
+ *
+ * @param fallbacks each role's Claude rung or model now, which becomes its fallback.
+ * @example
+ * setEndpointModel("settings:\n  endpoints: [lan]\n", { endpoint: "lan", model: "qwen3" }, new Map([["orchestrator", "claude-sonnet-5-5"]]));
+ * // "settings:\n  endpoints: [lan]\n  agents:\n    orchestrator:\n      model: lan/qwen3\n      fallback: claude-sonnet-5-5\n"
+ */
+export function setEndpointModel(manifest: string, target: { endpoint: string; model: string }, fallbacks: ReadonlyMap<string, string>): string {
+  const doc = YAML.parseDocument(manifest, { uniqueKeys: true });
+  if (doc.errors.length) throw new RungChangeError("the project manifest on main isn't valid YAML");
+  const id = `${target.endpoint}/${target.model}`;
+  const listed = doc.getIn(["settings", "endpoints"]);
+  if (listed === undefined || listed === null) doc.setIn(["settings", "endpoints"], [target.endpoint]);
+  else if (YAML.isSeq(listed)) {
+    if (!listed.items.some((x) => (YAML.isScalar(x) ? x.value : x) === target.endpoint)) listed.add(target.endpoint);
+  } else throw new RungChangeError("settings.endpoints in the project manifest isn't a list");
+  for (const [role, fallback] of fallbacks) {
+    if (doc.hasIn(["settings", "agents", role, "rung"])) doc.deleteIn(["settings", "agents", role, "rung"]);
+    doc.setIn(["settings", "agents", role, "model"], id);
+    doc.setIn(["settings", "agents", role, "fallback"], fallback);
+  }
+  const out = doc.toString();
+  const parsed = YAML.parse(out, { maxAliasCount: 0 }) as { settings?: { endpoints?: unknown } };
+  const got = manifestAssignments(parsed);
+  for (const [role, fallback] of fallbacks) {
+    const a = got.get(role);
+    if (a?.model?.endpoint !== target.endpoint || a.model.model !== target.model || a.fallback !== fallback) throw new RungChangeError(`the manifest didn't take settings.agents.${role}.model: ${id}`);
+  }
+  if (!Array.isArray(parsed.settings?.endpoints) || !parsed.settings.endpoints.includes(target.endpoint)) throw new RungChangeError(`the manifest didn't take ${target.endpoint} in settings.endpoints`);
   return out;
 }
 

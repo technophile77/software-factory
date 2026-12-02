@@ -107,7 +107,7 @@ export function litellmConfig(endpoints: Endpoint[], pins: LitellmPin[], setting
  * litellmEnv([lan], new Map([["lan-key", "k"]]), mk, cred).FACTORY_EP_KEY_0; // "k"
  * @throws DockerError when an endpoint's `api_key_ref` has no value in `keys`.
  */
-export function litellmEnv(endpoints: Endpoint[], keys: Map<string, string>, masterKey: string, proxyCred: string): Record<string, string> {
+export function litellmEnv(endpoints: Endpoint[], keys: Map<string, string>, masterKey: string, proxyCred: string | null): Record<string, string> {
   const env: Record<string, string> = {};
   endpoints.forEach((e, i) => {
     if (e.api_key_ref === undefined) return;
@@ -115,13 +115,12 @@ export function litellmEnv(endpoints: Endpoint[], keys: Map<string, string>, mas
     if (key === undefined) throw new DockerError("an endpoint's API key isn't in the credential store");
     env[endpointKeyVar(i)] = key;
   });
-  const proxy = `http://factory:${proxyCred}@factory-proxy:${PROXY_PORT}`;
+  // F-029 FR-3: null on the PC, where the router reaches its endpoints directly (owner, 2026-12-02).
+  const proxy = proxyCred === null ? null : `http://factory:${proxyCred}@factory-proxy:${PROXY_PORT}`;
   return {
     ...env,
     LITELLM_MASTER_KEY: masterKey,
-    HTTP_PROXY: proxy,
-    HTTPS_PROXY: proxy,
-    NO_PROXY: "",
+    ...(proxy ? { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: "" } : {}),
     LITELLM_TELEMETRY: "False",
     LITELLM_LOCAL_MODEL_COST_MAP: "True",
     LITELLM_MODE: "PRODUCTION",

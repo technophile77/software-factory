@@ -15,6 +15,7 @@ import { CONSOLE_PREFIX, SessionManager } from "./sessions";
 import { CalibrationRefused } from "../calibration/calibrate";
 import { EvaluationNotNeeded, type EvalParts, type EvaluationSummary } from "../evaluation/evaluate";
 import { ENDPOINT_NAME_RE } from "../config/models";
+import { ModelUseRefused } from "../config/endpoint-roles";
 import { ModelDefinitionError } from "../config/model-definition";
 import { ROLE_RE } from "../policy/role-policy";
 import type { LiveAgent, LiveEntry } from "../agent/live-transcript";
@@ -58,6 +59,11 @@ export interface ProjectChannel {
    */
   evaluate?(req: { target: string; role: string; parts: EvalParts }): Promise<{ itemId: string; result: EvaluationSummary }>;
   /**
+   * F-029 FR-6 (channel v1.16, `background`): starts the evaluation of each of `roles` (default: every role
+   * in the Role policy) on `target` one after another, and returns the roles at once; each report is an item.
+   */
+  evaluateInBackground?(req: { target: string; roles?: string[] }): Promise<{ roles: string[] }>;
+  /**
    * F-002 A-22, A-24 (channel v1.14): files the inbox item asking to calibrate `role`, with what it would try and
    * cost; nothing runs until the owner approves it. Absent on an engine that doesn't calibrate.
    */
@@ -67,6 +73,12 @@ export interface ProjectChannel {
    * Product decision. Throws CalibrationRefused with the reason a project can't be rated. Absent on an engine that doesn't rate.
    */
   rateProject?(): { started: true };
+  /**
+   * F-029 FR-5 (channel v1.16): sets `roles` (default: every role in the Role policy) to the endpoint model
+   * `target` (`<endpoint>/<model>`) in one config repo pull request and starts each role's evaluation in the
+   * background. Throws ModelUseRefused, with nothing filed, for an endpoint or model this PC doesn't have.
+   */
+  useModel?(req: { target: string; roles?: string[] }): Promise<{ pr: number; evaluations: string[]; calibrations: string[] }>;
   /** Files the Security item behind a -32008 for a secret the scan found (H-0084). */
   secretRefused(where: string, found: SecretFound, feature?: string): Promise<void>;
 }
@@ -430,12 +442,28 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       }
       // Channel v1.13 (F-017 H-0211): the owner starts a model's isolation evaluation from the console; the report is an inbox item the owner approves or rejects.
       case "model.evaluate": {
-        only(p, ["session", "endpoint", "role", "parts"]);
+        only(p, ["session", "endpoint", "role", "parts", "background", "roles"]);
         const s = project.sessions.approved(p.session);
         // Interview sessions are feature-bound; only the console may start an evaluation.
         if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "model.evaluate needs a console session (inbox.open).");
         const target = p.endpoint;
         if (typeof target !== "string" || (target !== "claude" && !ENDPOINT_NAME_RE.test(target))) throw new RpcError(RPC.invalidParams, "endpoint must be an endpoint name or \"claude\".");
+        // v1.16 (F-029 FR-6): `background` starts both parts for several roles and answers at once.
+        if (p.background !== undefined) {
+          if (p.background !== true || p.role !== undefined || p.parts !== undefined) throw new RpcError(RPC.invalidParams, "background must be true, with roles instead of role and parts.");
+          const roles = p.roles;
+          if (roles !== undefined && (!Array.isArray(roles) || roles.length < 1 || roles.length > 40 || roles.some((r) => typeof r !== "string" || !ROLE_RE.test(r)))) {
+            throw new RpcError(RPC.invalidParams, "roles must be a list of role names.");
+          }
+          if (!project.evaluateInBackground) throw new RpcError(RPC.unknown, "This engine doesn't evaluate models in the background.");
+          try {
+            return await project.evaluateInBackground({ target, ...(roles ? { roles: [...new Set(roles as string[])] } : {}) });
+          } catch (e) {
+            if (e instanceof ModelUseRefused) throw new RpcError(RPC.invalidParams, e.message);
+            throw e;
+          }
+        }
+        if (p.roles !== undefined) throw new RpcError(RPC.invalidParams, "roles goes with background; give one role.");
         if (typeof p.role !== "string" || !ROLE_RE.test(p.role)) throw new RpcError(RPC.invalidParams, "role must be a role name.");
         const parts = p.parts === undefined ? [1, 2] : p.parts;
         if (!Array.isArray(parts) || !(parts.length === 1 ? parts[0] === 1 : parts.length === 2 && parts[0] === 1 && parts[1] === 2)) throw new RpcError(RPC.invalidParams, "parts must be [1] or [1, 2].");
@@ -474,6 +502,28 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
           return project.rateProject();
         } catch (e) {
           if (e instanceof CalibrationRefused) throw new RpcError(RPC.invalidParams, e.message);
+          throw e;
+        }
+      }
+      // Channel v1.16 (F-029 FR-5): the owner moves roles to an endpoint model; the manifest change is a config PR the owner merges.
+      case "model.use": {
+        only(p, ["session", "target", "roles"]);
+        const s = project.sessions.approved(p.session);
+        if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "model.use needs a console session (inbox.open).");
+        const target = p.target;
+        const slash = typeof target === "string" ? target.indexOf("/") : -1;
+        if (typeof target !== "string" || slash <= 0 || !ENDPOINT_NAME_RE.test(target.slice(0, slash)) || !/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,149}$/.test(target.slice(slash + 1))) {
+          throw new RpcError(RPC.invalidParams, "target must be <endpoint>/<model>, such as lan/qwen3.");
+        }
+        const roles = p.roles;
+        if (roles !== undefined && (!Array.isArray(roles) || roles.length < 1 || roles.length > 40 || roles.some((r) => typeof r !== "string" || !ROLE_RE.test(r)))) {
+          throw new RpcError(RPC.invalidParams, "roles must be a list of role names.");
+        }
+        if (!project.useModel) throw new RpcError(RPC.unknown, "This engine can't move roles to an endpoint model.");
+        try {
+          return await project.useModel({ target, ...(roles ? { roles: [...new Set(roles as string[])] } : {}) });
+        } catch (e) {
+          if (e instanceof ModelUseRefused) throw new RpcError(RPC.invalidParams, e.message);
           throw e;
         }
       }

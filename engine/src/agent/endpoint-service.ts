@@ -102,6 +102,8 @@ export interface RouteRequest {
   promptTokens: number;
   /** The model profile's sampling and token cap, set on the route's model (F-017 H-0212). */
   settings?: RouteSettings;
+  /** F-029 FR-4: the route is for the role's own evaluation (Part 2 in its sandbox), so no passing record is needed. */
+  forEvaluation?: true;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 150_000;
@@ -277,6 +279,12 @@ export class EndpointService {
     return e ? { model: e.model, identity: this.identities[e.name]?.identity } : null;
   }
 
+  /** How the endpoint bills (FR-13), or null for an unknown endpoint. */
+  billing(endpoint: string): Billing | null {
+    const e = this.endpoints.find((x) => x.name === endpoint);
+    return e ? billingOf(e) : null;
+  }
+
   /** Why the endpoints file as a whole was refused, or null. */
   fileProblem(): string | null {
     return this.problem;
@@ -295,6 +303,20 @@ export class EndpointService {
     const st = this.status.get(e.name)!;
     if (!st.available) return `unavailable: ${st.reason}`;
     return role !== undefined && !this.evaluated(e, role) ? "model not evaluated" : null;
+  }
+
+  /**
+   * F-029 FR-2: when the owner approved the role's passing record for the
+   * rung's model: a calibration older than that was of another setup. Empty
+   * when the role needs no record here; null when it can't use the rung now.
+   */
+  approvedAt(r: RungRef, role: string): string | null {
+    if (this.unavailable(r, role)) return null;
+    const ev = this.o.evaluation;
+    if (!ev || ev.scopeOf(role) === "none") return "";
+    const e = this.endpoints.find((x) => x.name === r.endpoint)!;
+    const { hash } = liveEvalKey(ev.live, role, e.model, this.identities[e.name]?.identity);
+    return ev.store.findPassing(role, e.model, hash, ev.scopeOf(role))?.approved?.at ?? null;
   }
 
   /** True when the role needs no evaluation here, or a record passes for the key computed now from live values (SR-9). */
@@ -318,7 +340,7 @@ export class EndpointService {
       return { fallback: f };
     };
     if (!req.allowed.includes(req.rung.endpoint)) return fallback("the project's manifest doesn't list this endpoint (settings.endpoints)");
-    const why = this.unavailable(req.rung, req.role);
+    const why = this.unavailable(req.rung, req.forEvaluation ? undefined : req.role);
     if (why) return fallback(why);
     const e = this.endpoints.find((x) => x.name === req.rung.endpoint)!;
     if (!this.o.image) return fallback("the engine has no Docker to run the model router");

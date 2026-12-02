@@ -250,6 +250,8 @@ describe("FR-15: inputs", () => {
       // F-002 A-24: the console's calibration request.
       calibrate: ["feature", "role"],
       evaluate: ["feature"],
+      use_model: ["feature", "roles", "target"],
+      evaluate_model: ["feature", "roles", "target"],
     });
   });
 });

@@ -23,7 +23,7 @@ import { clean, fence, isWellFormed, quotesReply } from "./text";
 type Obj = Record<string, unknown>;
 export type Operation =
   | "status" | "start" | "list" | "open" | "approval" | "next" | "reply" | "state" | "close"
-  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation" | "calibrate" | "evaluate";
+  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation" | "calibrate" | "evaluate" | "use_model" | "evaluate_model";
 
 /**
  * F-021: the session key a console session is kept under. Feature ids are
@@ -55,6 +55,8 @@ export const FIELDS: Record<Operation, readonly string[]> = {
   delegation: ["feature", "do", "target"],
   calibrate: ["feature", "role"],
   evaluate: ["feature"],
+  use_model: ["feature", "target", "roles"],
+  evaluate_model: ["feature", "target", "roles"],
 };
 
 /** F-027 (channel v1.12): what the console's delegation command may do. */
@@ -147,7 +149,12 @@ export function validate(op: Operation, req: Obj): void {
     }
     if (req.issue !== undefined && !parseSourceIssue(req.issue)) throw new Refused("bad_request", "`issue` must be owner/repo#number.");
   }
-  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation", "calibrate", "evaluate"].includes(op)) needId(req, "feature");
+  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation", "calibrate", "evaluate", "use_model", "evaluate_model"].includes(op)) needId(req, "feature");
+  if (op === "use_model" && (typeof req.target !== "string" || !/^[a-z0-9][a-z0-9-]{0,40}\/[A-Za-z0-9][A-Za-z0-9._:@/-]{0,149}$/.test(req.target))) throw new Refused("bad_request", "`target` must be <endpoint>/<model>, such as lan/qwen3.");
+  if (op === "evaluate_model" && (typeof req.target !== "string" || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(req.target))) throw new Refused("bad_request", "`target` must be an endpoint name or claude.");
+  if ((op === "use_model" || op === "evaluate_model") && req.roles !== undefined && (!Array.isArray(req.roles) || !req.roles.length || req.roles.some((r) => typeof r !== "string" || !ROLE_RE.test(r)))) {
+    throw new Refused("bad_request", "`roles` must be a list of role names such as orchestrator.");
+  }
   if (op === "calibrate" && (typeof req.role !== "string" || !ROLE_RE.test(req.role))) throw new Refused("bad_request", "`role` must be a role name such as security-reviewer.");
   if (op === "delegation") {
     if (!DELEGATION_DO.includes(req.do as string)) throw new Refused("bad_request", `\`do\` must be one of ${DELEGATION_DO.join(", ")}.`);
@@ -275,6 +282,10 @@ export class Interview {
         throw new Refused("evaluate_unsupported", "This engine can't rate projects; it needs an engine whose engine.json lists the "
           + "\"project_evaluation\" capability (F-002, channel v1.15). Nothing was sent.");
       }
+      if ((op === "use_model" || op === "evaluate_model") && !where.capabilities.has("model_use")) {
+        throw new Refused("model_use_unsupported", "This engine can't move roles to an endpoint model; it needs an engine whose engine.json lists the "
+          + "\"model_use\" capability (F-029, channel v1.16). Nothing was sent.");
+      }
       if (op === "calibrate" && !where.capabilities.has("calibration")) {
         throw new Refused("calibrate_unsupported", "This engine can't calibrate roles; it needs an engine whose engine.json lists the "
           + "\"calibration\" capability (F-002, channel v1.14). Nothing was sent.");
@@ -320,6 +331,8 @@ export class Interview {
       case "delegation": return this.delegation(req, run);
       case "calibrate": return this.calibrate(req, run);
       case "evaluate": return this.evaluate(req, run);
+      case "use_model": return this.useModel(req, run);
+      case "evaluate_model": return this.evaluateModel(req, run);
     }
   }
 
@@ -663,6 +676,23 @@ export class Interview {
     }
     const rungs = r.rungs.filter((x): x is string => typeof x === "string").map((x) => clean(x, true).slice(0, 200));
     return { item, tier: clean(r.tier, true).slice(0, 20), rungs, tasks: r.tasks, estimate_usd: est, cap_usd: cap };
+  }
+
+  /** F-029 FR-5: moves roles to an endpoint model; only checked values get through. */
+  private async useModel(req: Obj, run: Run): Promise<Obj> {
+    const r = result(await this.sessionCall(req, run, "model.use", { target: req.target, ...(req.roles ? { roles: req.roles } : {}) }));
+    const roles = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && ROLE_RE.test(x)) : null);
+    const evaluations = roles(r.evaluations), calibrations = roles(r.calibrations);
+    if (!isInt(r.pr) || !evaluations || !calibrations) throw new ChannelFailure("bad_response", "The engine sent an invalid answer to the model change.", { sent: true });
+    return { pr: r.pr, evaluations, calibrations };
+  }
+
+  /** F-029 FR-6: starts the evaluations of roles on a model in the background. */
+  private async evaluateModel(req: Obj, run: Run): Promise<Obj> {
+    const r = result(await this.sessionCall(req, run, "model.evaluate", { endpoint: req.target, background: true, ...(req.roles ? { roles: req.roles } : {}) }));
+    const roles = Array.isArray(r.roles) ? r.roles.filter((x): x is string => typeof x === "string" && ROLE_RE.test(x)) : null;
+    if (!roles) throw new ChannelFailure("bad_response", "The engine sent an invalid answer to the evaluation request.", { sent: true });
+    return { roles };
   }
 
   /** F-002 A-32: asks for the project's rating; the engine only says it started. */

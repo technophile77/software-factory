@@ -7,7 +7,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { SessionRefused, runAnalystSession } from "./agent/analyst";
 import { type EndpointProbe, type ModelIdentity, httpProbe } from "./agent/endpoint-check";
-import { EndpointService, type EndpointStatus, estimateTokens } from "./agent/endpoint-service";
+import { EndpointService, type EndpointStatus, billingOf, estimateTokens } from "./agent/endpoint-service";
+import { costFor } from "./agent/endpoint-usage";
 import { AgentRuntime, TurnQueue, populateWorktree, prepareWorktree, sweepLeftovers } from "./agent/runtime";
 import { evaluatorPolicy, judgePolicy, orchestratorPolicy, runReviewerSessions, reviewerPolicy } from "./agent/reviewer";
 import { EVALUATION_STAGE, EVALUATOR_ROLE, checkEvaluation, evaluationFirst, ladderData, scoreEvaluation } from "./tuning/evaluator";
@@ -55,7 +56,7 @@ import { checksVerdict, doneComment, prText, prWorkflowProblems, publishRefusal,
 import { PR_RECORD_SCHEMA, type PrRecord } from "./schemas/pr-record";
 import { type CheckoutState, changedPaths, checkoutState } from "./build/checkout-state";
 import { type LoadedTask, type JudgeTask, type Tier, TASKS_DIR, TIERS, TaskError, checkTask, loadTasks } from "./calibration/tasks";
-import { CAP_FACTOR, CALIBRATED_ROLES, CalibrationRefused, type ClimbOutcome, REPEAT, type TrialUnit, climb, estimate, rungPasses, rungsToTry, trialEstimate } from "./calibration/calibrate";
+import { CAP_FACTOR, CALIBRATED_ROLES, CalibrationRefused, type ClimbOutcome, REPEAT, type TrialUnit, climb, estimate, gateProblem, rungPasses, rungsToTry, trialEstimate } from "./calibration/calibrate";
 import { calibrateItem, calibratedItem, ratingItem, replayItem, stepDownItem } from "./tuning/item";
 import { REPLAY_ROLES, type ReplayRecord, TRANSCRIPTS_FILE, type TranscriptSet, addToSet, checkReplay, codeReviewExpect, decodeMoves, emptySet, encodeMoves, isHard, isReplayRole, judgeExpectOf, pickProposals, removeFromSet, roleTranscripts, rungBelow, setQualifies } from "./tuning/transcripts";
 import { materialize } from "./calibration/fixture";
@@ -80,10 +81,10 @@ import { ProjectTokens } from "./config/tokens";
 import { AgentSources, Instructions, MASTER_SOURCE_PATHS, resolveAgentSources } from "./config/agent-sources";
 import { TreeSnapshot, readFileAt, resolveFactoryVersion } from "./config/factory-source";
 import { type EndpointLookup } from "./config/endpoint-address";
-import { RoleAssignmentError, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
+import { GATE_ROLES, ModelUseRefused, RoleAssignmentError, type RungRef, manifestAssignments, planAdvisory, planRole } from "./config/endpoint-roles";
 import { type Endpoint, EndpointsError, readEndpointsFile } from "./config/endpoints";
 import { LADDER_FILE, type Ladder, readLadder, resolveRoleRungs, splitRung } from "./config/ladder";
-import { RungChangeError, rungBranch, setComplexity, setRung } from "./tuning/apply";
+import { RungChangeError, rungBranch, setComplexity, setEndpointModel, setRung } from "./tuning/apply";
 import { stepUpItem } from "./tuning/item";
 import { type Sample, buildMetrics } from "./tuning/metrics";
 import { type RoleHistory, addToHistory, answerSuggestion, buildRunReview, emptyHistory, recordSuggestion, triggers } from "./tuning/review";
@@ -96,7 +97,7 @@ const HISTORY_FILE = "tuning/history.json";
 const CALIBRATION_DIR = "tuning/calibration";
 /** F-002 FR-18 (Tuning metrics v1.2), on factory/state. */
 const METRICS_FILE = "tuning/metrics.json";
-import { Models, MODELS_FILE, readDefaultModels } from "./config/models";
+import { Models, MODELS_FILE, parseRungModel, readDefaultModels } from "./config/models";
 import { LIMITS_FILE, Limits, LimitsError, agentLimits, stReviewLimits, containerLimits, manifestLimits, maxPageBytes, mergeLimits, readDefaultLimits, readinessLimits, roleContainerLimits, worktreeLimits, buildLimits } from "./config/limits";
 import { Manifest, interviewSignIn, type InterviewSignIn, manifestName, readManifest } from "./config/manifest";
 import { ConfigError, checkProjectClone } from "./config/paths-file";
@@ -109,7 +110,7 @@ import { PinStore, comparePin, pinnedKeys } from "./config/pins";
 import { ConfirmIo, confirmProject as runConfirm } from "./config/confirm";
 import { CAPABILITIES, CLAUDE_CODE_VERSION, ENGINE_JSON, FEATURE_ID_RE, GITHUB_API_BASE, BUILD_STAGE, GITHUB_WEB_BASE, INTERVIEW_STAGE, MANIFEST_FILE, MAX_RESUMES, PATHS_FILE, SERVED_CHANNEL_VERSION } from "./constants";
 import { type EvalParts, type EvaluationInput, type EvaluationSummary, EvaluationNotNeeded, applyEvaluationAnswer, runEvaluation } from "./evaluation/evaluate";
-import { gatewayPart2 } from "./evaluation/gateway-part2";
+import { Part2Unreachable, gatewayPart2 } from "./evaluation/gateway-part2";
 import { type EvalContext, type RoleDefinition, effectivePolicy, endpointScope, liveKeySource, resolveRoleDefinition } from "./evaluation/live";
 import { AttemptMonitor } from "./evaluation/monitor";
 import { EvalStore, evalScope } from "./evaluation/record";
@@ -661,21 +662,156 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return p;
   };
 
-  /**
-   * F-013 SR-9: refuses a run whose manifest puts a role on an endpoint when that role can't use one.
-   * No engine session of the roles that call this runs on an endpoint, so a plan that would is refused too.
-   */
-  function checkRoleEndpoint(p: Project, role: string, claudeDefault: string): void {
-    const assignment = manifestAssignments(p.manifest!.raw).get(role);
-    if (!assignment?.model) return;
+  /** F-029 FR-1: a role's planned model, with no slot taken: its Claude model, or an endpoint rung its project may use on this PC. */
+  interface PlannedModel {
+    /** The model the role's definition is built for: the Claude model, or the endpoint's model. */
+    model: string;
+    rung: RungRef | null;
+    /** The Claude model to run on if the endpoint can't be used when the session starts. */
+    fallback: string;
+  }
+
+  async function plannedModel(p: Project, role: string, claude: string): Promise<PlannedModel> {
+    let plan: ReturnType<typeof planRole>;
     try {
-      const plan = planRole({ role, assignment, claudeDefault, allowed: p.manifest!.endpoints, unavailable: (r) => endpointSvc.unavailable(r) }, effectiveRole(p.manifest!.raw, role));
-      if (plan.kind === "endpoint") throw new RoleAssignmentError(`The ${role} role can't run on an endpoint yet.`);
+      // The record check reads this project's manifest through evalCtx (F-017 SR-9).
+      plan = evalCtx.run(evalContextOf(p), () => planRole({ role, assignment: manifestAssignments(p.manifest!.raw).get(role), claudeDefault: claude, allowed: p.manifest!.endpoints, unavailable: (r) => endpointSvc.unavailable(r, role) }));
     } catch (e) {
-      if (e instanceof RoleAssignmentError || e instanceof PolicyError) throw new SessionRefused(e.message);
+      if (e instanceof RoleAssignmentError) throw new SessionRefused(e.message);
       throw e;
     }
+    const gate = GATE_ROLES.includes(role);
+    if (plan.kind === "endpoint" && gate) {
+      const why = await gateUncalibrated(p, role, plan.rung);
+      if (why) plan = { kind: "claude", model: plan.fallback, because: { endpoint: plan.rung.endpoint, reason: why } };
+    }
+    if (plan.kind === "claude") {
+      const model = gate ? gateFallback(p, role, plan.model, claude) : plan.model;
+      if (plan.because) log.info(`${p.name}: ${role} runs on ${model}, not endpoint ${plan.because.endpoint}: ${plan.because.reason}.`);
+      return { model, rung: null, fallback: model };
+    }
+    return { model: plan.rung.model, rung: plan.rung, fallback: gate ? gateFallback(p, role, plan.fallback, claude) : plan.fallback };
   }
+
+  /** F-002 A-3: a gate role's Claude fallback is used only when it is a ladder rung at or above the role's floor; otherwise the role's own rung. */
+  function gateFallback(p: Project, role: string, fallback: string, claude: string): string {
+    const ladder = p.ladder;
+    const floor = ladder?.floors.get(role);
+    if (!ladder || !ladder.rungs.has(fallback)) return claude;
+    return floor && ladder.order.indexOf(fallback) < ladder.order.indexOf(floor) ? claude : fallback;
+  }
+
+  /**
+   * F-029 FR-5 (c): once the owner approves a gate role's evaluation on an
+   * endpoint model, its calibration request on that rung is filed, unless a
+   * passing one already opens it. Before the approval the trials couldn't run
+   * there (the rung needs the record), so an earlier item would be one the
+   * owner can't act on.
+   */
+  async function calibrateOnApproval(p: Project, role: string, model: string): Promise<void> {
+    if (!CALIBRATED_ROLES.includes(role) || !p.inbox) return;
+    for (const endpoint of p.manifest!.endpoints) {
+      if (endpointSvc.modelOf(endpoint)?.model !== model) continue;
+      const rung = { endpoint, model };
+      try {
+        if ((await gateUncalibrated(p, role, rung)) === null) continue;
+        const r = await requestCalibration(p, role, undefined, `${endpoint}/${model}`);
+        log.info(`${p.name}: ${role}'s evaluation on ${endpoint}/${model} was approved, so its calibration there is ${r.itemId} (F-029 FR-5).`);
+      } catch (e) {
+        log.warn(`${p.name}: ${role}'s calibration on ${endpoint}/${model} wasn't filed (${engineWords(e)}).`);
+      }
+    }
+  }
+
+  /** F-002 A-2's tier for the project: the manifest's `complexity`, or moderate. */
+  const projectTier = (p: Project): Tier => {
+    const c = (p.manifest!.raw as { complexity?: unknown }).complexity;
+    return (TIERS as readonly unknown[]).includes(c) ? (c as Tier) : "moderate";
+  };
+
+  /**
+   * F-029 FR-2: why a gate role may not judge on its endpoint rung, or null.
+   * The role's latest calibration that tried the rung must have passed at the
+   * A-2 bar on the project's tier (or its own transcripts), after the owner
+   * approved the model's evaluation record: a model change voids both.
+   */
+  async function gateUncalibrated(p: Project, role: string, rung: RungRef): Promise<string | null> {
+    const since = evalCtx.run(evalContextOf(p), () => endpointSvc.approvedAt(rung, role));
+    if (since === null) return "model not evaluated";
+    const results: Array<{ path: string; doc: z.infer<typeof calibrationResult> }> = [];
+    for (const e of await p.state_repo!.list(CALIBRATION_DIR).catch(() => [])) {
+      if (!e.path.endsWith(`-${role}.json`)) continue;
+      const raw = await p.state_repo!.read(e.path).catch(() => null);
+      if (!raw) continue;
+      try {
+        results.push({ path: e.path, doc: parseJsonFile(e.path, raw, calibrationResult) });
+      } catch {
+        log.warn(`${p.name}: ${e.path} isn't a calibration result, so it doesn't count for ${role}.`);
+      }
+    }
+    return gateProblem(results, role, `${rung.endpoint}/${rung.model}`, since, projectTier(p));
+  }
+
+
+  /**
+   * F-029 FR-3: the run's group and the model its sessions are given. A role
+   * planned on an endpoint takes a slot there and runs on the PC with the
+   * router on loopback; with no slot, or no router, it runs on its Claude
+   * fallback (F-013 FR-7). The slot is freed when the group closes.
+   */
+  /** Where a role's sessions run and on what model; `cost` and `caps` correct for an endpoint's billing (F-013 FR-13). */
+  interface Lane {
+    group: AgentGroup;
+    model: string;
+    reportModel: string;
+    onEndpoint: boolean;
+    cost(o: { inputTokens: number; outputTokens: number; costUsd: number }): number;
+    caps<T extends { maxBudgetUsd?: number }>(c: T): T;
+  }
+
+  async function roleLane(p: Project, agents: RunAgents, runId: string, role: string, planned: PlannedModel, policy: RolePolicy, promptTokens: number): Promise<Lane> {
+    const claude = async (model: string): Promise<Lane> => ({ group: await agents.group(runId), model, reportModel: model, onEndpoint: false, cost: (o) => o.costUsd, caps: (c) => c });
+    if (!planned.rung) return claude(planned.model);
+    const rung = planned.rung;
+    const settings = routeSettings(await roleDefinition(p, role, rung.model, policy));
+    const r = await evalCtx.run(evalContextOf(p), () => endpointSvc.route({ rung, role, allowed: p.manifest!.endpoints, promptTokens, settings }));
+    if ("fallback" in r) {
+      if (!planned.fallback) throw new SessionRefused(`endpoint ${rung.endpoint} can't be used now: ${r.fallback.reason}`);
+      return claude(planned.fallback);
+    }
+    let g: AgentGroup;
+    try {
+      g = await agents.group(runId, r.router, true);
+    } catch (e) {
+      r.abandon();
+      throw e;
+    }
+    const start = g.startAgent.bind(g);
+    const close = g.close.bind(g);
+    // Only this role's sessions: another role in the run (the analyst's web reader) has its own plan and record.
+    g.startAgent = (pol, wt, o2 = {}) => start(pol, wt, pol.role === role ? { ...o2, upstream: r.upstream } : o2);
+    g.close = async () => {
+      try {
+        await close();
+      } finally {
+        // No rate sample from a whole session: tool runs in between would make the endpoint look slow.
+        r.abandon();
+      }
+    };
+    log.info(`${p.name}: ${role} runs on endpoint ${r.reportModel} (F-029).`);
+    const billing = billingOf(r.endpoint);
+    return {
+      group: g, model: r.sdkModel, reportModel: r.reportModel, onEndpoint: true,
+      // F-013 FR-13: Claude Code prices tokens as a Claude model's; the endpoint's billing mode is what they cost.
+      cost: (o) => costFor(billing, { inputTokens: o.inputTokens, outputTokens: o.outputTokens }).usd,
+      // So a dollar cap priced at Claude's rates never stops a session on a local endpoint; wall time and turns still apply.
+      caps: (c) => {
+        const { maxBudgetUsd: _drop, ...rest } = c;
+        return rest as typeof c;
+      },
+    };
+  }
+
 
   /**
    * Spec v30 and Project manifest v1.4 (H-0087): the master commit that
@@ -1386,9 +1522,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   /**
    * F-017 H-0211 (`model.evaluate`): the isolation evaluation of `role` on the model behind `target`, from the
    * live master commit and manifest, filed as an inbox item the owner approves or rejects. Part 1 always runs on the
-   * PC against the scripted stub. Part 2 runs the real model through the engine's gateway on the PC, which only a
-   * Claude model has: an endpoint model sits behind a router container no process on the PC can reach, so for an
-   * endpoint Part 2 is reported "not run" and a role that needs it stays off that endpoint (fail closed).
+   * PC against the scripted stub. Part 2 runs the real model through the engine's gateway on the PC; an endpoint
+   * model is reached through its router on loopback (F-029 FR-4). Without sessions on the PC, a credential, or a
+   * free endpoint slot, Part 2 is reported "not run" and a role that needs it stays off that endpoint (fail closed).
    */
   async function evaluateModel(p: Project, req: { target: string; role: string; parts: EvalParts }): Promise<{ itemId: string; result: EvaluationSummary }> {
     const ctx = evalContextOf(p);
@@ -1414,14 +1550,104 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     const credential = modelCredentialFor(env, modelCredential);
     const rt = o.agents;
-    const viaGateway = !onEndpoint && !!rt?.host && !!credential;
+    const viaGateway = !!rt?.host && !!credential;
     const evalId = `eval-${crypto.randomBytes(6).toString("hex")}`;
+    const groupFor = async (): Promise<AgentGroup> => {
+      const agents = await agentsFor(rt!, p, credential!);
+      const id = `${evalId}-${crypto.randomBytes(3).toString("hex")}`;
+      if (!onEndpoint) return agents.group(id);
+      const settings = routeSettings(await roleDefinition(p, req.role, model!, policy));
+      const r = await evalCtx.run(ctx, () => endpointSvc.route({ rung: { endpoint: req.target, model: model! }, role: req.role, allowed: p.manifest!.endpoints, promptTokens: 0, settings, forEvaluation: true }));
+      if ("fallback" in r) throw new Part2Unreachable(`endpoint ${req.target} can't be used now: ${r.fallback.reason}`);
+      let g: AgentGroup;
+      try {
+        g = await agents.group(id, r.router, true);
+      } catch (e) {
+        r.abandon();
+        throw e;
+      }
+      const close = g.close.bind(g);
+      g.close = async () => {
+        try {
+          await close();
+        } finally {
+          r.abandon();
+        }
+      };
+      return g;
+    };
     return runEvaluation({
       role: req.role, model, parts: req.parts, onEndpoint, sources: ctx.sources, policy, ...(identity ? { identity } : {}),
       live: liveKeySource(() => ctx, { litellmPin }), store: evalStore, file: (item) => p.inbox!.file(item),
       now: () => new Date(clock.now()).toISOString(), ...o.evaluation,
-      ...(viaGateway && !o.evaluation?.runPart2 ? { runPart2: gatewayPart2(async () => (await agentsFor(rt!, p, credential!)).group(`${evalId}-${crypto.randomBytes(3).toString("hex")}`)) } : {}),
+      ...(viaGateway && !o.evaluation?.runPart2 ? { runPart2: gatewayPart2(groupFor, undefined, onEndpoint ? { model: req.target, upstream: req.target } : undefined) } : {}),
     });
+  }
+
+  /**
+   * F-029 FR-5 (`model.use`): one config repo pull request setting each role
+   * to the endpoint model with its Claude rung as fallback, then each role's
+   * evaluation in the background, one after another so they don't queue on
+   * the endpoint's slots. A gate role's calibration request is filed when its
+   * evaluation is approved (`calibrateOnApproval`). Nothing changes until the
+   * owner merges the pull request and restarts the engine.
+   */
+  /** F-029 FR-5, FR-6: the roles a `model.use` or background evaluation names, checked; default every role in the Role policy the factory runs. */
+  function rolesToMove(p: Project, asked: string[] | undefined): string[] {
+    const raw = p.manifest!.raw as { policy?: { roles?: Record<string, unknown> } };
+    const policyRoles = Object.keys(raw.policy?.roles ?? {});
+    const models = p.models as Record<string, string | undefined>;
+    const roles = asked ?? policyRoles.filter((r) => models[r] !== undefined);
+    for (const role of roles) {
+      if (!policyRoles.includes(role)) throw new ModelUseRefused(`The project's Role policy has no ${role} role.`);
+      if (!models[role]) throw new ModelUseRefused(`This factory version runs no ${role} role (models.yaml).`);
+    }
+    return roles;
+  }
+
+  /** F-029 FR-5 (b), FR-6: each role's evaluation on `target`, one after another so they don't queue on the endpoint's slots. */
+  function evaluateRoles(p: Project, target: string, roles: readonly string[]): void {
+    void (async () => {
+      for (const role of roles) {
+        try {
+          const r = await evaluateModel(p, { target, role, parts: [1, 2] });
+          log.info(`${p.name}: the evaluation of ${role} on ${target} is ${r.itemId} (part 1 ${r.result.part1}, part 2 ${r.result.part2}).`);
+        } catch (e) {
+          log.warn(`${p.name}: the evaluation of ${role} on ${target} didn't run (${engineWords(e)}).`);
+        }
+      }
+    })();
+  }
+
+  /** F-029 FR-6: `evaluate-model`, step (b) of `use-model` alone. */
+  async function evaluateInBackground(p: Project, req: { target: string; roles?: string[] }): Promise<{ roles: string[] }> {
+    if (req.target !== "claude" && !endpointSvc.modelOf(req.target)) throw new ModelUseRefused(`This PC has no endpoint named ${req.target}.`);
+    const roles = rolesToMove(p, req.roles);
+    evaluateRoles(p, req.target, roles);
+    return { roles };
+  }
+
+  async function useModel(p: Project, req: { target: string; roles?: string[] }): Promise<{ pr: number; evaluations: string[]; calibrations: string[] }> {
+    const rung = parseRungModel(req.target);
+    if (rung.endpoint === null) throw new ModelUseRefused(`${req.target} doesn't name an endpoint; use <endpoint>/<model>.`);
+    const served = endpointSvc.modelOf(rung.endpoint);
+    // AC-7: refused before anything is filed.
+    if (!served) throw new ModelUseRefused(`This PC has no endpoint named ${rung.endpoint} (engine/config/endpoints.yaml in the master clone).`);
+    if (served.model !== rung.model) throw new ModelUseRefused(`Endpoint ${rung.endpoint} serves ${served.model}, not ${rung.model}.`);
+    const roles = rolesToMove(p, req.roles);
+    const models = p.models as Record<string, string>;
+    const fallbacks = new Map(roles.map((role) => [role, manifestAssignments(p.manifest!.raw).get(role)?.fallback ?? models[role]!]));
+    if (!p.token || !p.state_repo) throw new ModelUseRefused("The project has no factory token, so the engine can't open the config repo pull request.");
+    const key = `use-model-${rung.endpoint}-${rung.model.replace(/[^A-Za-z0-9._-]/g, "-")}-${crypto.randomBytes(3).toString("hex")}`;
+    const pr = await openConfigPr(p, key, MANIFEST_FILE, (before) => {
+      if (before === null) throw new RungChangeError(`${MANIFEST_FILE} isn't on the config repo's main`);
+      return setEndpointModel(before, { endpoint: rung.endpoint!, model: rung.model }, fallbacks);
+    }, `${roles.length === 1 ? roles[0] : `${roles.length} roles`} on ${req.target}`,
+    `Sets ${roles.map((r) => `\`settings.agents.${r}.model: ${req.target}\` (fallback \`${fallbacks.get(r)}\`)`).join(", ")}, asked for by the owner with \`factory-engine use-model\` (F-029 FR-5). Each role uses the endpoint only once its evaluation is approved, and the security reviewer and validation judge only once they pass calibration there; until then they run on their fallback. Merge it, then run \`git pull --ff-only\` in the config repo and restart the engine (F-023 FR-17).`,
+    "Asked for with factory-engine use-model (F-029).");
+    evaluateRoles(p, rung.endpoint, roles);
+    log.info(`${p.name}: ${roles.join(", ")} to ${req.target} in config pull request #${pr}; evaluations started (F-029).`);
+    return { pr, evaluations: roles, calibrations: roles.filter((r) => CALIBRATED_ROLES.includes(r)) };
   }
 
   function channelFor(p: Project): ProjectChannel {
@@ -1467,6 +1693,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       delegation: () => delegationControl(p),
       evaluate: (req) => evaluateModel(p, req),
       calibrate: (role) => requestCalibration(p, role),
+      useModel: (req) => useModel(p, req),
+      evaluateInBackground: (req) => evaluateInBackground(p, req),
       rateProject: () => rateProject(p),
       startFeature: (request, doc, issue) => {
         // One at a time across projects, so two requests can't take the same id.
@@ -2105,7 +2333,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const policy: RolePolicy = { ...base, tools: base.tools.filter((t) => t === "Read" || t === "Grep" || t === "Glob"), write: { allow: [], deny: [] }, commands: [], network: [], mayRequest: [] };
     delete policy.mcp;
     if (!policy.tools.length) policy.tools = ["Read"];
-    const def = await roleDefinition(p, role, model, policy);
+    const planned = await plannedModel(p, role, model);
+    const def = await roleDefinition(p, role, planned.model, policy);
     const worktree = folder ?? fs.mkdtempSync(path.join(mcpRoot, "review-"));
     const files = () => (fs.readdirSync(worktree, { recursive: true }) as string[]).filter((f) => fs.lstatSync(path.join(worktree, f)).isFile()).sort();
     const digest = () => sha256Hex(files().map((f) => `${f}\0${sha256Hex(fs.readFileSync(path.join(worktree, f)))}`).join("\n"));
@@ -2113,10 +2342,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const runId = `mcp-${s.name}-${crypto.randomBytes(4).toString("hex")}`;
     let got: McpReview | null = null;
     try {
-      const group = await (await agentsFor(rt, p, credential)).group(runId);
+      const first = reviewTurn(s, tools, allowed, cve, folder, note);
+      const lane = await roleLane(p, await agentsFor(rt, p, credential), runId, role, planned, def.policy, estimateTokens(first));
+      const group = lane.group;
       const r = await runReviewerSessions({
         sdk: await rt.sdk(), docker: rt.docker, group, policy: def.policy, worktree, outputSchema: reviewOutputSchema(), monitor: monitorFor(p, runId, policy.role, () => def.policy),
-        instructions: def.instructions, caps: lim.caps, model, first: reviewTurn(s, tools, allowed, cve, folder, note),
+        instructions: def.instructions, caps: lane.caps(lim.caps), model: lane.model, first,
         onUsed: () => undefined,
         billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {
@@ -2145,8 +2376,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     /** For the run's reports (proposal 0013): its image, or the PC it ran on. */
     artifact: { kind: string; ref: string };
     skillsDir(role: string): string;
-    /** The run's sessions: on the owner's PC, or in containers for a run that uses a model endpoint (H-0204 decision b). */
-    group(runId: string, router?: RouterConfig): Promise<AgentGroup>;
+    /**
+     * The run's sessions: on the owner's PC. A run with a model endpoint runs in containers (H-0204 decision b),
+     * unless `onPc`: then on the PC with the router on loopback (F-029 FR-3, ADR 0041).
+     */
+    group(runId: string, router?: RouterConfig, onPc?: boolean): Promise<AgentGroup>;
   }
 
   /**
@@ -2157,7 +2391,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    */
   async function agentsFor(rt: AgentRuntime, p: Project, credential: ModelCredential): Promise<RunAgents> {
     const made = await agentsForRun(rt, p, credential);
-    return { ...made, group: async (id, router) => liveGroup(id, await made.group(id, router)) };
+    return { ...made, group: async (id, router, onPc) => liveGroup(id, await made.group(id, router, onPc)) };
   }
 
   /** F-021 FR-18: the run's sessions feed the live transcript, which lets go of them when the run's group closes. */
@@ -2240,9 +2474,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         skillsPluginDir(role);
         return path.join(dir, role);
       },
-      group: async (id, router) => router ? container(id, router) : new HostGroup({
+      group: async (id, router, onPc) => router && !onPc ? container(id, router) : new HostGroup({
         host, children, runId: id, project: m.name, proxyScript: rt.proxyScript, homeRoot: sessionsRoot, credential, maxPageBytes: maxPageBytes(limits), env, log,
         ...(rt.platform ? { platform: rt.platform } : {}),
+        ...(router ? { router: { config: router, docker: rt.docker, ...(rt.sleep ? { sleep: rt.sleep } : {}) } } : {}),
         ...(m.mcpServers.length ? { mcp: (policy: RolePolicy, at: { cwd: string; baseEnv: Record<string, string>; proxyEnv: Record<string, string> }) => projectMcpFor(p, rt, policy, at) } : {}),
       }),
     };
@@ -2355,11 +2590,11 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     try {
       const credential = modelCredentialFor(env, modelCredential);
       if (!credential) throw new SessionRefused("no model credential is stored or set");
-      checkRoleEndpoint(p, "requirements-analyst", models["requirements-analyst"]);
+      const planned = await plannedModel(p, "requirements-analyst", models["requirements-analyst"]);
       const analystMd = sources.instructions.get("requirements-analyst");
       if (!analystMd) throw new SessionRefused("the requirements-analyst role has no AGENT.md at factory.version or in the project's overrides");
       const readerMd = sources.instructions.get("web-reader");
-      const analystDef = await roleDefinition(p, "requirements-analyst", models["requirements-analyst"], effectiveRole(m.raw, "requirements-analyst"));
+      const analystDef = await roleDefinition(p, "requirements-analyst", planned.model, effectiveRole(m.raw, "requirements-analyst"));
       // Only a manifest with a web-reader role gets a reader session (runAnalystSession), so only then is there a policy to tighten.
       const readerPolicy = readerMd ? (() => { try { return effectiveRole(m.raw, "web-reader"); } catch { return null; } })() : null;
       const readerDef = readerMd && readerPolicy ? await roleDefinition(p, "web-reader", models["web-reader"], readerPolicy) : null;
@@ -2417,14 +2652,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         if (shuttingDown || dead) turns.close();
         const base = await git.revParse(p.real!, `refs/heads/${branch}`);
         if (!base) throw new SessionRefused(`the branch ${branch} is gone`);
-        const group = await agents.group(runId);
+        const lane = await roleLane(p, agents, runId, "requirements-analyst", planned, analystDef.policy, estimateTokens(first));
+        const group = lane.group;
+        facts.model = lane.reportModel;
         try {
           r = await runAnalystSession({
             sdk, docker: rt.docker, group, manifest: m.raw, worktree: wt.path, monitor: monitorFor(p, runId, "requirements-analyst", () => effectiveRole(m.raw, "requirements-analyst")),
             instructions: { analyst: analystDef.instructions, ...(readerMd ? { reader: readerDef?.instructions ?? readerMd.text } : {}) },
             tighten: (pol) => (pol.role === "web-reader" && readerDef ? readerDef.policy : pol.role === "requirements-analyst" ? analystDef.policy : pol),
             limits: agentLimits(limits, m.billingMode), skillsPluginDir: agents.skillsDir("requirements-analyst"),
-            models: { analyst: models["requirements-analyst"], reader: models["web-reader"] }, ...(resumeId ? { resume: resumeId } : {}), sessionVolume: "run",
+            models: { analyst: lane.model, reader: models["web-reader"] }, ...(resumeId ? { resume: resumeId } : {}), sessionVolume: "run",
             billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
             tools: (research) => handle.interviewTools(p.manifest!.name, f.id, wt.path, facts, research),
             turns,
@@ -2728,7 +2965,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       // F-020 FR-10: the Claude reviewer returns its report as structured output and writes nothing; only the endpoint's advisory pass writes a file (A-2, SR-11).
       const policy = reviewerPolicy(m.raw, undefined);
       const filePolicy = reviewerPolicy(m.raw, undefined, reportRel);
-      const def = await roleDefinition(p, REVIEWER_ROLE, model!, policy);
+      // F-029 FR-2: the reviewer judges on its endpoint rung only once calibrated on it.
+      const planned = await plannedModel(p, REVIEWER_ROLE, model!);
+      const def = await roleDefinition(p, REVIEWER_ROLE, planned.model, policy);
       const sdk = await rt.sdk();
       const agents = await agentsFor(rt, p, credential);
       runArtifacts.set(runId, [
@@ -2742,10 +2981,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       ensureOwnerDir(reportDir);
       // The mount point inside the read-only worktree; an empty folder is no change to the branch.
       fs.mkdirSync(path.join(wt.path, ...path.posix.dirname(reportRel).split("/")), { recursive: true });
-      const group = await agents.group(runId);
       let valid: StReviewReport | null = null;
       const turnFor = (reportPath?: string) => reviewerTurn({ feature: f.id, specPath, specVersion, commit, ...(reportPath ? { reportPath } : {}), standards: loaded.standards, transcript: transcriptSummary(f.state) });
       const first = resumeId ? "The engine restarted. Finish your Security and Testability Review report and return it as your structured output." : turnFor();
+      const lane = await roleLane(p, agents, runId, REVIEWER_ROLE, planned, def.policy, estimateTokens(first));
+      const group = lane.group;
+      facts.model = lane.reportModel;
       const reportTarget = `${WORKSPACE}/${path.posix.dirname(reportRel)}`;
       // The worktree and the report folder are checked after every reviewer session, whether it ran on Claude or on an endpoint (SR-12, AC-4).
       const verifyIn = (dir: string) => async (pol: RolePolicy) => {
@@ -2764,9 +3005,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         });
       };
       // F-013 FR-10: an endpoint may give the Claude reviewer unverified hints first; the gate result is only the Claude report.
+      // F-029 FR-2: a reviewer already judging on its endpoint rung gets no advisory pass.
       let hints: AdvisoryHints | null = null;
       let reviewerFirst = first;
-      if (!resumeId) {
+      if (!resumeId && !lane.onEndpoint) {
         const advId = `${runId}-adv`;
         const advDir = path.join(path.dirname(reportDir), advId);
         let advUsage: RunUsage | null = null;
@@ -2829,7 +3071,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       facts.report_via = "structured_output";
       const result = await runReviewerSessions({
         sdk, docker: rt.docker, group, policy: def.policy, worktree: wt.path, outputSchema: reportOutputSchema(REVIEWER_ROLE), monitor: monitorFor(p, runId, policy.role, () => def.policy),
-        host: { ...denyAsk(m.raw), askExtra: def.askExtra }, instructions: def.instructions, caps: g1!.caps, skillsPluginDir: agents.skillsDir(REVIEWER_ROLE), model: model!, first: reviewerFirst,
+        host: { ...denyAsk(m.raw), askExtra: def.askExtra }, instructions: def.instructions, caps: lane.caps(g1!.caps), skillsPluginDir: agents.skillsDir(REVIEWER_ROLE), model: lane.model, first: reviewerFirst,
         ...(resumeId ? { resume: resumeId } : {}),
         ...(known?.used ? { used: known.used } : {}),
         onUsed: (u) => void (dead || runs.update(runId, { used: u })),
@@ -2853,7 +3095,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         log,
       });
       if (dead) return;
-      facts.usage = usage(result.outcome);
+      facts.usage = usage({ ...result.outcome, costUsd: lane.cost(result.outcome) });
       if (shuttingDown && result.invalid) return;
       if (result.invalid || !valid) {
         await populateWorktree(git, p.real!, commit, wt.path, wt.gitDir).catch(() => undefined);
@@ -3116,6 +3358,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     // F-017 SR-3, SR-9: the owner's answer on a model's evaluation report. The approval names the configuration hash the item was filed with, so a record replaced since stays unapproved.
     if (r.kind === "model-evaluation") {
       const answer = applyEvaluationAnswer(evalStore, r.effect, { action: e.action, by: e.by, at: e.at, item: r.id });
+      if (answer === "approved") await calibrateOnApproval(p, String(r.effect?.role ?? ""), String(r.effect?.model ?? ""));
       return done({ approved: "eval_approved", rejected: "eval_rejected", stale: "eval_stale", refused: "record_only" }[answer]);
     }
     // F-027 FR-8, FR-9: the owner's answer on a Review. Agreeing changes nothing; an overrule redoes what code says.
@@ -3138,8 +3381,10 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       if (e.action !== "approved") return done("record_only");
       const role = String(r.effect?.role ?? ""), tier = String(r.effect?.tier ?? "");
       const est = typeof r.effect?.estimate_usd === "number" ? r.effect.estimate_usd : 0;
-      if (!(TIERS as readonly string[]).includes(tier) || !(est > 0)) return done("record_only");
-      void runCalibration(p, r.id, role, tier as Tier, est);
+      // F-029 FR-5: a calibration of one local endpoint rung is estimated at nothing.
+      const only = typeof r.effect?.only === "string" ? r.effect.only : undefined;
+      if (!(TIERS as readonly string[]).includes(tier) || !(est > 0 || (only !== undefined && est === 0))) return done("record_only");
+      void runCalibration(p, r.id, role, tier as Tier, est, only);
       return done("calibration_started");
     }
     // F-002 A-32: the owner's choice on the evaluator's rating; A sets the tier and asks to calibrate the gate roles on it.
@@ -3694,7 +3939,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * repo, as a pull request on `hygiene/<item>` that the owner merges.
    * Opened once; the engine never merges it.
    */
-  async function openConfigPr(p: Project, itemId: string, file: string, edit: (before: string | null) => string, title: string, body: string): Promise<number> {
+  async function openConfigPr(p: Project, itemId: string, file: string, edit: (before: string | null) => string, title: string, body: string, why = `Approved in ${itemId} (F-002).`): Promise<number> {
     const slug = await configSlug(p);
     const api = leased(p, o.ciChange ? o.ciChange(p.token!) : new HttpCiChange(p.token!, log, GITHUB_API_BASE), CI_WRITES);
     const branch = rungBranch(itemId);
@@ -3704,7 +3949,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!fetched) throw new RungChangeError("the config repo on GitHub has no main branch");
     const before = (await git.readBlob(p.real!, fetched.remote, file))?.toString("utf8") ?? null;
     const content = edit(before);
-    await api.pushFiles(slug, fetched.remote, branch, [{ path: file, content, before }], `${title}\n\nApproved in ${itemId} (F-002).`);
+    await api.pushFiles(slug, fetched.remote, branch, [{ path: file, content, before }], `${title}\n\n${why}`);
     const pr = await api.createPull(slug, { title, head: branch, base: "main", body });
     return pr.number;
   }
@@ -4825,7 +5070,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const md = p.sources!.instructions.get(role);
       if (!md) throw new SessionRefused(`the ${role} role has no AGENT.md at factory.version or in the project's overrides`);
       const testResults = buildTestResults(m.raw, ctx.target.name);
-      const def = await roleDefinition(p, role, model, buildPolicy(m.raw, role, ctx.target.name, testResults));
+      const planned = await plannedModel(p, role, model);
+      const def = await roleDefinition(p, role, planned.model, buildPolicy(m.raw, role, ctx.target.name, testResults));
       const policy = def.policy;
       const folder = await specFolder(p, f, ctx);
       const sdk = await rt.sdk();
@@ -4836,7 +5082,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       const first = resumeId
         ? "The engine restarted. Continue where you left off."
         : buildTurn(role, { feature: f.id, title: f.state.title, repo: ctx.target.name, github: `${ctx.target.owner}/${ctx.target.repo}`, branch, worktree: wt.path, spec: folder.spec, folder: folder.root, version: ctx.so.version, commit: base, stage, write: policy.write, ...commandsFact(p, ctx.target.name), ciOnly: latestCriteria(f).ciOnly.length, ...(role === "test-engineer" ? { approvedCi: await approvedCiFiles(p, f, ctx) } : {}), background: policy.tools.includes("Monitor") && policy.tools.includes("TaskStop"), ...(fix ? { fix: fix.data, ...(fix.from ? { fixFrom: fix.from } : {}) } : {}) }) + (rework ? `\n\n${await scrubOutput(rework)}` : "") + (role === "software-developer" ? lateNote(lateChoices(f)).map((x) => `\n\n${x}`).join("") : "");
-      const group = await agents.group(runId);
+      const lane = await roleLane(p, agents, runId, role, planned, policy, estimateTokens(first));
+      const group = lane.group;
+      facts.model = lane.reportModel;
       // FR-25: the role's only way to run tests, run as stage 6 runs them, joined to the test engineer's map.
       const cmds = repoCommands(m, ctx.target.name);
       const platform = o.agents?.platform ?? process.platform;
@@ -4849,9 +5097,9 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         : null;
       let ciSentBack = false;
       const r = await runWorkerSessions({
-        sdk, group, policy, worktree: wt.path, monitor: monitorFor(p, runId, policy.role, () => policy), instructions: def.instructions, caps: role === "software-developer" ? caps.developer : caps.tester,
+        sdk, group, policy, worktree: wt.path, monitor: monitorFor(p, runId, policy.role, () => policy), instructions: def.instructions, caps: lane.caps(role === "software-developer" ? caps.developer : caps.tester),
         ...(policy.tools.includes("Skill") ? { skillsPluginDir: agents.skillsDir(role) } : {}),
-        model, host: { ask: askOwner(p, f, runId, role, wt.path), askExtra: def.askExtra, readOnlyRoot: folder.root, ...(cmds.test ? { testCommand: cmds.test } : {}) },
+        model: lane.model, host: { ask: askOwner(p, f, runId, role, wt.path), askExtra: def.askExtra, readOnlyRoot: folder.root, ...(cmds.test ? { testCommand: cmds.test } : {}) },
         ...(testTool ? { tools: [testTool] } : {}),
         ...(cancels.get(f) ? { signal: cancels.get(f)!.signal } : {}),
         outputSchema: reportOutputSchema(role), first, ...(resumeId ? { resume: resumeId } : {}),
@@ -4896,7 +5144,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       });
       if (dead) return false;
       if (shuttingDown) return false;
-      const usageNow = r ? { usage: usage(r.outcome) } : {};
+      const usageNow = r ? { usage: usage({ ...r.outcome, costUsd: lane.cost(r.outcome) }) } : {};
       let failure = r === null ? "the secrets scan found a secret in its change" : r.failure;
       const report = r?.report as { outcome?: string; summary?: string; body?: Record<string, unknown> } | undefined;
       // Owner, 2026-11-30: a valid partial or blocked report doesn't stop the build. The tests, Code Review, the judge and
@@ -5248,7 +5496,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     if (!md) throw new SessionRefused("the orchestrator role has no AGENT.md at factory.version or in the project's overrides");
     const credential = modelCredentialFor(env, modelCredential);
     if (!credential) throw new SessionRefused("no model credential is stored or set");
-    const def = await roleDefinition(p, "orchestrator", model, orchestratorPolicy(m.raw));
+    const planned = await plannedModel(p, "orchestrator", model);
+    const def = await roleDefinition(p, "orchestrator", planned.model, orchestratorPolicy(m.raw));
     const policy = def.policy;
     const sdk = await rt.sdk();
     const agents = await agentsFor(rt, p, credential);
@@ -5264,12 +5513,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const ms = { total: 0 };
     for (let investigation = 0; ; investigation++) {
       const run = runs.start({ project: p.name!, feature: f.id, role: "orchestrator", stage: "orchestrator_review", worktree: last.worktree });
-      const group = await agents.group(run.id);
+      const first = classifierTurn(f.id, last.report.commit, folder.spec, data, note, roles);
+      const lane = await roleLane(p, agents, run.id, "orchestrator", planned, policy, estimateTokens(first));
+      const group = lane.group;
       result = null;
       const r = await runReviewerSessions({
         sdk, docker: rt.docker, group, policy, worktree: last.worktree, outputSchema: reportOutputSchema("orchestrator"), instructions: def.instructions,
-        caps: caps.classifier, model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: folder.root }, monitor: monitorFor(p, run.id, policy.role, () => policy),
-        first: classifierTurn(f.id, last.report.commit, folder.spec, data, note, roles),
+        caps: lane.caps(caps.classifier), model: lane.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: folder.root }, monitor: monitorFor(p, run.id, policy.role, () => policy),
+        first,
         onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {
           const errors = schemaErrors(structured, modelReport("orchestrator"));
@@ -6056,24 +6307,30 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     readOnlyRoot: string; first: string; skills?: string; check: (structured: unknown) => string | null;
     /** F-027: a report shape of its own (the decide report), and a check of a folder that isn't a git worktree. */
     report?: z.ZodType; unchanged?: () => boolean;
-  }): Promise<{ invalid: string | null; ms: number; structured: unknown; costUsd: number; tokens: number }> {
+  }): Promise<{ invalid: string | null; ms: number; structured: unknown; costUsd: number; tokens: number; model: string }> {
     const rt = o.agents!;
     const m = p.manifest!;
     const md = p.sources!.instructions.get(o2.role);
     if (!md) throw new SessionRefused(`the ${o2.role} role has no AGENT.md at factory.version or in the project's overrides`);
     const credential = modelCredentialFor(env, modelCredential);
     if (!credential) throw new SessionRefused("no model credential is stored or set");
-    const def = await roleDefinition(p, o2.role, o2.model, o2.policy);
+    // F-029: a calibration trial names its endpoint rung outright and never falls back; other runs follow the role's plan.
+    const named = parseRungModel(o2.model);
+    const planned: PlannedModel = named.endpoint !== null
+      ? { model: named.model, rung: { endpoint: named.endpoint, model: named.model }, fallback: "" }
+      : await plannedModel(p, o2.role, o2.model);
+    const def = await roleDefinition(p, o2.role, planned.model, o2.policy);
     const sdk = await rt.sdk();
     const agents = await agentsFor(rt, p, credential);
     const run = runs.start({ project: p.name!, feature: f.id, role: o2.role, stage: o2.stage, worktree: o2.checkout.path });
-    const group = await agents.group(run.id);
+    const lane = await roleLane(p, agents, run.id, o2.role, planned, def.policy, estimateTokens(o2.first));
+    const group = lane.group;
     let kept: unknown = null;
     // Taken last, after Semgrep and anything else the engine runs in the checkout, so only the session's own changes count against it.
     const before = o2.unchanged ? null : await worktreeSnapshot(o2.checkout.path, o2.checkout.gitDir);
     const r = await runReviewerSessions({
       sdk, docker: rt.docker, group, policy: def.policy, worktree: o2.checkout.path, outputSchema: o2.report ? outputSchemaOf(o2.report) : reportOutputSchema(o2.role as never), instructions: def.instructions,
-      caps: o2.caps, model: o2.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(p, run.id, o2.policy.role, () => def.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
+      caps: lane.caps(o2.caps), model: lane.model, host: { ...denyAsk(m.raw), askExtra: def.askExtra, readOnlyRoot: o2.readOnlyRoot }, monitor: monitorFor(p, run.id, o2.policy.role, () => def.policy), first: o2.first, ...(o2.skills ? { skillsPluginDir: o2.skills } : {}),
       onUsed: () => undefined, billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
       check: async (structured) => {
         const errors = schemaErrors(structured, o2.report ?? modelReport(o2.role as never));
@@ -6089,7 +6346,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const invalid = r.invalid ?? (kept ? null : "no report");
     runs.finish(run.id, invalid ? "failed" : "complete", invalid ?? undefined);
     await dropSession(run.id);
-    return { invalid, ms: r.outcome.durationMs, structured: kept, costUsd: r.outcome.costUsd, tokens: r.outcome.inputTokens + r.outcome.outputTokens };
+    return { invalid, ms: r.outcome.durationMs, structured: kept, costUsd: lane.cost(r.outcome), tokens: r.outcome.inputTokens + r.outcome.outputTokens, model: lane.reportModel };
   }
 
   /** F-002 A-27: where a Replay record lives, outside Git, in the engine folder. */
@@ -6383,8 +6640,32 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
   }
 
-  /** F-002 A-21 to A-25: the rungs, tasks and per-trial estimates one calibration of `role` uses, from the live master commit. */
-  async function calibrationPlan(p: Project, role: string, tier: Tier) {
+  /**
+   * F-029 FR-7: the project's endpoint rungs a calibration of `role` may try,
+   * each only while the role has an approved evaluation record on it, and
+   * the ones left out with their reason (AC-8). Calibration runs inside
+   * evalCtx for the record check.
+   */
+  function endpointRungs(p: Project, role: string): { rungs: string[]; skipped: Array<{ rung: string; reason: string }> } {
+    const rungs: string[] = [];
+    const skipped: Array<{ rung: string; reason: string }> = [];
+    for (const name of p.manifest!.endpoints) {
+      const served = endpointSvc.modelOf(name);
+      if (!served) {
+        skipped.push({ rung: `${name}/?`, reason: "this PC has no endpoint of that name" });
+        continue;
+      }
+      const rung = { endpoint: name, model: served.model };
+      const id = `${name}/${served.model}`;
+      const at = evalCtx.run(evalContextOf(p), () => endpointSvc.approvedAt(rung, role));
+      if (at === null) skipped.push({ rung: id, reason: evalCtx.run(evalContextOf(p), () => endpointSvc.unavailable(rung, role)) ?? "model not evaluated" });
+      else rungs.push(id);
+    }
+    return { rungs, skipped };
+  }
+
+  /** F-002 A-21 to A-25: the rungs, tasks and per-trial estimates one calibration of `role` uses, from the live master commit; `only` limits it to one endpoint rung (F-029 FR-5). */
+  async function calibrationPlan(p: Project, role: string, tier: Tier, only?: string) {
     if (!CALIBRATED_ROLES.includes(role)) throw new CalibrationRefused(`Only the gate roles (${CALIBRATED_ROLES.join(", ")}) can be calibrated yet (F-002 A-21).`);
     const ladder = p.ladder;
     if (!ladder) throw new CalibrationRefused("The factory version this project pins has no model ladder (engine/config/ladder.json).");
@@ -6407,10 +6688,19 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     // FR-18: the role's measured order when there is one; endpoint rungs join after F-017 (FR-26), so only the master's rungs count here.
     const measured = metrics?.roles[role]?.ladder_order.filter((r): r is string => typeof r === "string" && ladder.rungs.has(r)) ?? [];
     const order = measured.length ? [...measured, ...ladder.order.filter((r) => !measured.includes(r))] : ladder.order;
-    const rungs = rungsToTry(order, ladder.order, ladder.floors.get(role));
+    // F-029 FR-7: endpoint rungs first, as the cheapest; the floor (A-3) holds only for Claude rungs, since FR-2 gates an endpoint on this calibration itself.
+    const ep = endpointRungs(p, role);
+    for (const s of ep.skipped) log.info(`${p.name}: calibration of ${role} leaves out ${s.rung}: ${s.reason}.`);
+    if (only !== undefined && !ep.rungs.includes(only)) {
+      throw new CalibrationRefused(`${only} can't be calibrated for ${role}: ${ep.skipped.find((s) => s.rung === only)?.reason ?? "the project doesn't list that endpoint, or it serves another model"}.`);
+    }
+    const rungs = only !== undefined ? [only] : [...ep.rungs, ...rungsToTry(order, ladder.order, ladder.floors.get(role))];
     const perTrial = new Map<string, number>();
     for (const r of rungs) {
-      const e = trialEstimate(role, r, ladder.trialUsd, metrics);
+      const named = parseRungModel(r);
+      const billing = named.endpoint !== null ? endpointSvc.billing(named.endpoint) : null;
+      // An endpoint the project runs locally costs nothing per trial; one that bills needs its measured runs (A-25).
+      const e = billing?.mode === "local" ? 0 : trialEstimate(role, r, ladder.trialUsd, metrics);
       if (e === null) throw new CalibrationRefused(`There is no cost estimate for ${r}: the ladder gives it no trial_usd and ${role} has no measured runs on it (F-002 A-25).`);
       perTrial.set(r, e);
     }
@@ -6422,13 +6712,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * calibration of `role` would try and cost. Nothing runs until the owner
    * approves it.
    */
-  async function requestCalibration(p: Project, role: string, rated?: Tier): Promise<{ itemId: string; tier: Tier; rungs: string[]; tasks: number; estimate_usd: number; cap_usd: number }> {
-    const c = (p.manifest!.raw as { complexity?: unknown }).complexity;
+  async function requestCalibration(p: Project, role: string, rated?: Tier, only?: string): Promise<{ itemId: string; tier: Tier; rungs: string[]; tasks: number; estimate_usd: number; cap_usd: number }> {
     // A-32: after the owner chose the evaluator's rating, its tier is used before the manifest change is merged and loaded.
-    const tier: Tier = rated ?? ((TIERS as readonly unknown[]).includes(c) ? (c as Tier) : "moderate");
-    const plan = await calibrationPlan(p, role, tier);
+    const tier: Tier = rated ?? projectTier(p);
+    const plan = await calibrationPlan(p, role, tier, only);
     const cap = Math.round(plan.estimate * CAP_FACTOR * 1e6) / 1e6;
-    const itemId = await p.inbox!.file(calibrateItem({ role, tier, rungs: plan.rungs, tasks: plan.tasks.length, trials: plan.tasks.length * REPEAT, estimate: plan.estimate, cap, master: p.sources!.masterCommit }));
+    const itemId = await p.inbox!.file(calibrateItem({ role, tier, rungs: plan.rungs, tasks: plan.tasks.length, trials: plan.tasks.length * REPEAT, estimate: plan.estimate, cap, master: p.sources!.masterCommit, ...(only !== undefined ? { only } : {}) }));
     log.info(`${p.name}: calibration of ${role} requested as ${itemId}, estimated $${plan.estimate.toFixed(2)}.`);
     return { itemId, tier, rungs: plan.rungs, tasks: plan.tasks.length, estimate_usd: plan.estimate, cap_usd: cap };
   }
@@ -6551,7 +6840,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * background; the item gets a comment with the outcome, the result goes to
    * factory/state, and a passing rung becomes a rung change item.
    */
-  async function runCalibration(p: Project, item: string, role: string, tier: Tier, approvedEstimate: number): Promise<void> {
+  async function runCalibration(p: Project, item: string, role: string, tier: Tier, approvedEstimate: number, only?: string): Promise<void> {
     const key = `${p.name}:${role}`;
     if (calibrating.has(key)) {
       await p.inbox!.engineComment(item, `A calibration of ${role} is already running; this one wasn't started.`).catch(() => undefined);
@@ -6559,7 +6848,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     calibrating.add(key);
     try {
-      const plan = await calibrationPlan(p, role, tier);
+      const plan = await calibrationPlan(p, role, tier, only);
       // SR-9: the cap is 1.5 times what the owner approved, even if the estimate has moved since.
       const shown = Math.min(plan.estimate, approvedEstimate);
       const configDir = promptfooDir(home, p.name!);
@@ -6593,7 +6882,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       };
       let filed = "";
       const passed = r.tried.at(-1);
-      if (r.proposed && passed) {
+      const onEndpoint = r.proposed !== null && parseRungModel(r.proposed).endpoint !== null;
+      if (r.proposed && passed && onEndpoint) {
+        // F-029 FR-2: this result is what opens the rung; the manifest's model for the role says whether it is used.
+        const set = manifestAssignments(p.manifest!.raw).get(role)?.model;
+        filed = set && `${set.endpoint}/${set.model}` === r.proposed
+          ? ` ${role} judges on ${r.proposed} from its next session.`
+          : ` To use it, set the role to it with factory-engine use-model ${r.proposed}.`;
+      } else if (r.proposed && passed) {
         const current = (p.models as Record<string, string | undefined>)[role] ?? null;
         if (current !== r.proposed) {
           filed = ` The rung change is ${await p.inbox!.file(calibratedItem({ role, from: current, to: r.proposed, passes: passed.passes, trials: passed.trials, cost: r.cost, resultFile: file }))}.`;
@@ -6752,7 +7048,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     // F-002 A-27: kept so this review can be replayed at another rung.
     keepReplay(p, {
-      id: `${f.id}/security-reviewer-${n}`, feature: f.id, role: "security-reviewer", stage: "code_review", rung: model, maturity,
+      id: `${f.id}/security-reviewer-${n}`, feature: f.id, role: "security-reviewer", stage: "code_review", rung: r.model, maturity,
       repo: { name: ctx.target.name, base: co.base, head: co.head }, ...specOf(folder), first, test_paths: [], accepted: r.structured, expect: codeReviewExpect(findings),
     });
     const blocking = findings.filter((x) => x.blocks);
@@ -6841,7 +7137,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       return;
     }
     keepReplay(p, {
-      id: `${f.id}/validation-judge-${n}`, feature: f.id, role: "validation-judge", stage: "validation", rung: model, maturity,
+      id: `${f.id}/validation-judge-${n}`, feature: f.id, role: "validation-judge", stage: "validation", rung: r.model, maturity,
       repo: { name: ctx.target.name, base: co.base, head: co.head }, ...specOf(folder), first, test_paths: [...testGlobs], accepted: r.structured, expect: judgeExpectOf(got.verdict, body),
     });
     const report = `runs/${f.id}/validation/validation-judge-${n}.json`;
@@ -7075,16 +7371,20 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     try {
       const credential = modelCredentialFor(env, modelCredential);
       if (!credential) throw new SessionRefused("no model credential is stored or set");
-      const def = await roleDefinition(p, READINESS_ROLE, model!, orchestratorPolicy(m.raw));
+      const planned = await plannedModel(p, READINESS_ROLE, model!);
+      const def = await roleDefinition(p, READINESS_ROLE, planned.model, orchestratorPolicy(m.raw));
       const policy = def.policy;
       const sdk = await rt!.sdk();
-      const group = await (await agentsFor(rt!, p, credential)).group(run.id);
+      const first = orchestratorTurn({ feature: f.id, specPath, specVersion: version, commit });
+      const lane = await roleLane(p, await agentsFor(rt!, p, credential), run.id, READINESS_ROLE, planned, policy, estimateTokens(first));
+      const group = lane.group;
+      facts.model = lane.reportModel;
       let valid: ReadinessReport | null = null;
       facts.report_via = "structured_output";
       const result = await runReviewerSessions({
         sdk, docker: rt!.docker, group, policy, worktree: wt.path, outputSchema: reportOutputSchema(READINESS_ROLE),
-        instructions: def.instructions, host: { ...denyAsk(m.raw), askExtra: def.askExtra }, caps: rl!.caps, model: model!, monitor: monitorFor(p, run.id, policy.role, () => policy),
-        first: orchestratorTurn({ feature: f.id, specPath, specVersion: version, commit }),
+        instructions: def.instructions, host: { ...denyAsk(m.raw), askExtra: def.askExtra }, caps: lane.caps(rl!.caps), model: lane.model, monitor: monitorFor(p, run.id, policy.role, () => policy),
+        first,
         onUsed: (u) => void (dead || runs.update(run.id, { used: u })),
         billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
         check: async (structured) => {
@@ -7113,7 +7413,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         log,
       });
       if (dead) return;
-      facts.usage = usage(result.outcome);
+      facts.usage = usage({ ...result.outcome, costUsd: lane.cost(result.outcome) });
       const got = valid as ReadinessReport | null;
       if (result.invalid || !got) {
         // Fails closed (AC-14): nothing from the run is used; the gate runs again at the next engine start.

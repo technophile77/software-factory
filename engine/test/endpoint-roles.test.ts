@@ -35,8 +35,7 @@ describe("parseRoleAssignments (provisional role assignment, F-013 SR-9, F-002 A
     ["a fallback that is itself an endpoint rung", { a: { model: "lan/m", fallback: "lan/other" } }, /Claude model id/],
     ["a model that names no endpoint", { a: { model: "claude-haiku-4-5", fallback: "claude-haiku-4-5" } }, /<endpoint>\/<model>/],
     ["an advisory that names no endpoint", { "security-reviewer": { advisory: "claude-haiku-4-5" } }, /<endpoint>\/<model>/],
-    ["an endpoint model on a gate role (F-002 A-3)", { "security-reviewer": { model: "lan/m", fallback: "claude-sonnet-5-5" } }, /stays on its Claude model/],
-    ["an endpoint model on the validation judge", { "validation-judge": { model: "lan/m", fallback: "claude-sonnet-5-5" } }, /stays on its Claude model/],
+    ["a gate role's endpoint model without a fallback", { "validation-judge": { model: "lan/m" } }, /fallback .* is required/],
     ["an advisory on a role that isn't a gate", { "log-reader": { advisory: "lan/m" } }, /only the gate roles/],
     ["a role that is not a mapping", { a: "lan/m" }, /must be a mapping/],
     ["settings.agents that is not a mapping", ["a"], /must map each role/],
@@ -63,26 +62,26 @@ const input = (over: Partial<PlanInput> = {}): PlanInput => ({
 
 describe("planRole (AC-13, FR-7)", () => {
   it("uses the master default for a role with no assignment", () => {
-    expect(planRole(input({ assignment: undefined }), WRITES)).toEqual({ kind: "claude", model: "claude-sonnet-5-5" });
+    expect(planRole(input({ assignment: undefined }))).toEqual({ kind: "claude", model: "claude-sonnet-5-5" });
   });
 
-  it("puts a read-only role on its endpoint rung when the project lists the endpoint and the PC has it", () => {
-    expect(planRole(input(), READ_ONLY)).toEqual({ kind: "endpoint", rung: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" });
+  it("puts a role on its endpoint rung when the project lists the endpoint and the PC has it", () => {
+    expect(planRole(input())).toEqual({ kind: "endpoint", rung: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" });
   });
 
   it("AC-13: runs on the fallback with the reason when the manifest doesn't list the endpoint", () => {
-    const p = planRole(input({ allowed: [] }), READ_ONLY);
+    const p = planRole(input({ allowed: [] }));
     expect(p).toEqual({ kind: "claude", model: "claude-haiku-4-5", because: { endpoint: "lan", reason: expect.stringContaining("manifest doesn't list") } });
   });
 
   it("runs on the fallback with the PC's reason when the endpoint is unavailable", () => {
-    const p = planRole(input({ unavailable: () => "it doesn't list the configured model" }), READ_ONLY);
+    const p = planRole(input({ unavailable: () => "it doesn't list the configured model" }));
     expect(p).toEqual({ kind: "claude", model: "claude-haiku-4-5", because: { endpoint: "lan", reason: "it doesn't list the configured model" } });
   });
 
-  it("SR-9: refuses a role that writes outside .factory/ or reaches the network", () => {
-    expect(() => planRole(input(), WRITES)).toThrow(/SR-9/);
-    expect(() => planRole(input(), ONLINE)).toThrow(RoleAssignmentError);
+  it("F-029 FR-1: a role that writes outside .factory/ may take an endpoint rung", () => {
+    const dev = { ...assignment, role: "software-developer" };
+    expect(planRole(input({ role: "software-developer", assignment: dev }))).toEqual({ kind: "endpoint", rung: { endpoint: "lan", model: "qwen3" }, fallback: "claude-haiku-4-5" });
   });
 });
 
@@ -114,7 +113,9 @@ describe("project manifest settings.agents (v1.5, provisional)", () => {
     expect(manifestAssignments(m.raw).get("security-reviewer")?.advisory).toEqual({ endpoint: "lan", model: "qwen3" });
   });
 
-  it("refuses a gate role set to an endpoint, with the manifest file named", () => {
-    expect(() => withAgents({ "security-reviewer": { model: "lan/qwen3", fallback: "claude-sonnet-5-5" } })).toThrow(/factory-project\.yaml: .*stays on its Claude model/);
+  it("F-029 FR-2: accepts a gate role on an endpoint with a Claude fallback, and refuses one without, naming the manifest file", () => {
+    const m = withAgents({ "security-reviewer": { model: "lan/qwen3", fallback: "claude-sonnet-5-5@medium" } });
+    expect(manifestAssignments(m.raw).get("security-reviewer")?.model).toEqual({ endpoint: "lan", model: "qwen3" });
+    expect(() => withAgents({ "security-reviewer": { model: "lan/qwen3" } })).toThrow(/factory-project\.yaml: .*fallback/);
   });
 });

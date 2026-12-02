@@ -68,6 +68,16 @@ const USAGE = `factory-engine <command>
           (F-002). It runs in the background and files its rating as one
           Product decision; choosing it sets the manifest's complexity and asks
           to calibrate the gate roles on it. --project as for interview.
+  use-model <endpoint>/<model> [--role <role>]... [--project <path>]
+          Moves roles (default: every role in the project's Role policy) to an
+          endpoint model, each with its Claude rung as fallback (F-029). The
+          engine opens one config repo pull request and starts each role's
+          evaluation; the security reviewer and validation judge are also
+          calibrated there once their evaluation is approved. Nothing changes
+          until you merge the pull request and restart the engine.
+  evaluate-model <endpoint|claude> [--role <role>]... [--project <path>]
+          Evaluates roles (default: every role) on a model again, as use-model
+          does, for a re-test after a model or LiteLLM change (F-029).
   calibration view --project <project name or config repo path> [--port <n>] [--master <path>] [--home <path>]
           Opens promptfoo's viewer on the project's calibration trials at
           http://127.0.0.1:<port> (default 15500), on this computer only, until
@@ -233,6 +243,60 @@ async function calibrate(args: string[]): Promise<number> {
     say(`Rungs it may try, cheapest first: ${(r.rungs as string[]).join(", ")}.`);
     say(`Estimated cost if every rung is tried: ${usd(r.estimate_usd)}; it never spends past ${usd(r.cap_usd)}.`);
     say(`Nothing runs until you approve ${String(r.item)} in the inbox.`);
+    return null;
+  });
+}
+
+/** F-029: `<target> [--role <role>]... [--project <path>]`, or null for a usage error. */
+function modelArgs(args: string[]): { target: string; roles: string[]; project?: string } | null {
+  const target = args[0];
+  if (!target || target.startsWith("--")) return null;
+  const roles: string[] = [];
+  let project: string | undefined;
+  for (let i = 1; i < args.length; i += 2) {
+    const v = args[i + 1];
+    if (v === undefined) return null;
+    if (args[i] === "--role") roles.push(v);
+    else if (args[i] === "--project" && project === undefined) project = v;
+    else return null;
+  }
+  return { target, roles, ...(project !== undefined ? { project } : {}) };
+}
+
+/**
+ * F-029 FR-5: moves roles to an endpoint model. The engine opens the config
+ * repo pull request and starts the evaluations; nothing changes until the
+ * owner merges it.
+ */
+async function useModel(args: string[]): Promise<number> {
+  const a = modelArgs(args);
+  if (!a) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  return consoleCall(a.project !== undefined ? { project: a.project } : {}, async (ops, say) => {
+    const r = await ops.run("use_model", { feature: CONSOLE_KEY, target: a.target, ...(a.roles.length ? { roles: a.roles } : {}) });
+    if (r.ok !== true) return r;
+    const evaluations = r.evaluations as string[], calibrations = r.calibrations as string[];
+    say(`Opened config repo pull request #${String(r.pr)}: ${evaluations.length} role${evaluations.length === 1 ? "" : "s"} on ${a.target}, each with its Claude rung as fallback.`);
+    say(`Evaluating ${evaluations.join(", ")} on ${a.target}, one after another; each report arrives in the inbox for your approval.`);
+    if (calibrations.length) say(`Once ${calibrations.join(" and ")} ${calibrations.length === 1 ? "is" : "are"} approved, a calibration request on ${a.target} follows for each.`);
+    say("Nothing changes until you merge the pull request, run git pull --ff-only in the config repo and restart the engine.");
+    return null;
+  });
+}
+
+/** F-029 FR-6: evaluates roles on a model again, in the background. */
+async function evaluateModel(args: string[]): Promise<number> {
+  const a = modelArgs(args);
+  if (!a) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  return consoleCall(a.project !== undefined ? { project: a.project } : {}, async (ops, say) => {
+    const r = await ops.run("evaluate_model", { feature: CONSOLE_KEY, target: a.target, ...(a.roles.length ? { roles: a.roles } : {}) });
+    if (r.ok !== true) return r;
+    say(`Evaluating ${(r.roles as string[]).join(", ")} on ${a.target}, one after another; each report arrives in the inbox for your approval.`);
     return null;
   });
 }
@@ -423,6 +487,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "inbox") return interview(rest, "inbox");
   if (cmd === "calibrate") return calibrate(rest);
   if (cmd === "evaluate") return evaluate(rest);
+  if (cmd === "use-model") return useModel(rest);
+  if (cmd === "evaluate-model") return evaluateModel(rest);
   // F-025 FR-8: Claude Code starts a local MCP server through this, so the server gets only the env the engine chose.
   if (cmd === "mcp-launch") {
     let spec: ReturnType<typeof launchSpec>;
