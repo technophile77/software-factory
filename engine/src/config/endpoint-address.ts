@@ -138,12 +138,21 @@ async function lookupWithRetry(host: string, lookup: EndpointLookup, delays: rea
   }
 }
 
+class WrongFamily extends Error {}
+
 async function addressesOf(name: string, host: string, lookup: EndpointLookup, delays: readonly number[], ip?: 4 | 6): Promise<string[]> {
   if (isIP(host)) return [host];
+  // A multicast name can answer first with only its other address family; that counts as a miss and is tried again.
+  const wanted = async (h: string) => {
+    const a = await lookup(h);
+    if (ip !== undefined && a.length > 0 && !a.some((x) => isIP(x.address) === ip)) throw new WrongFamily();
+    return a;
+  };
   let answers: { address: string }[];
   try {
-    answers = await lookupWithRetry(host, lookup, delays);
-  } catch {
+    answers = await lookupWithRetry(host, wanted, delays);
+  } catch (e) {
+    if (e instanceof WrongFamily) throw new EndpointAddressError(`endpoint ${name}: host ${host} resolved to no IPv${ip} addresses`);
     throw new EndpointAddressError(`endpoint ${name}: host ${host} did not resolve`);
   }
   if (answers.length === 0) throw new EndpointAddressError(`endpoint ${name}: host ${host} resolved to no addresses`);
