@@ -718,7 +718,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         const r = await requestCalibration(p, role, undefined, `${endpoint}/${model}`);
         log.info(`${p.name}: ${role}'s evaluation on ${endpoint}/${model} was approved, so its calibration there is ${r.itemId} (F-029 FR-5).`);
       } catch (e) {
-        log.warn(`${p.name}: ${role}'s calibration on ${endpoint}/${model} wasn't filed (${engineWords(e)}).`);
+        log.warn(`${p.name}: ${role}'s calibration on ${endpoint}/${model} wasn't filed (${e instanceof CalibrationRefused ? e.message : await logWords(e)}).`);
       }
     }
   }

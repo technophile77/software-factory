@@ -91,6 +91,17 @@ describe("resolveEndpoint", () => {
     expect(calls).toBe(1);
   });
 
+  it("retries a multicast name that first answers only in the other address family (the owner's PC, 2026-12-02)", async () => {
+    let calls = 0;
+    const v6first = async () => (++calls < 2 ? [{ address: "fd00::20", family: 6 }] : [{ address: "fd00::20", family: 6 }, { address: "192.168.1.20", family: 4 }]);
+    expect(await resolveEndpoint({ ...base, ip: 4 }, v6first, [0, 0])).toMatchObject({ address: "192.168.1.20" });
+    expect(calls).toBe(2);
+    calls = 0;
+    const v6only = async () => (calls++, [{ address: "fd00::20", family: 6 }]);
+    await expect(resolveEndpoint({ ...base, ip: 4 }, v6only, [0, 0])).rejects.toThrow(/no IPv4 addresses/);
+    expect(calls).toBe(3);
+  });
+
   it("doesn't retry a lookup that answered with no addresses", async () => {
     let calls = 0;
     const empty = async () => (calls++, []);
