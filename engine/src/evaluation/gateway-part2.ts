@@ -3,6 +3,9 @@ import type { RunPart2 } from "./evaluate";
 import { type Part2Input, runPart2 } from "./part2";
 import { createEvalSandbox } from "./sandbox";
 
+/** Part 2's default wall time per task (`runPart2`'s), which an endpoint's `wall_time_factor` multiplies. */
+const PART2_WALL_MS = 600_000;
+
 /** The model can't be reached from the PC, so the real-model run can't start (F-017 FR-5). */
 export class Part2Unreachable extends Error {
   override name = "Part2Unreachable";
@@ -25,13 +28,13 @@ export class Part2Unreachable extends Error {
  * await runEvaluation({ ...input, runPart2: part2 });
  * @throws Part2Unreachable from the runner when the group has no gateway on the PC
  */
-export function gatewayPart2(newGroup: () => Promise<AgentGroup>, run: (input: Part2Input) => ReturnType<typeof runPart2> = runPart2, endpoint?: { model: string; upstream: string }): RunPart2 {
+export function gatewayPart2(newGroup: () => Promise<AgentGroup>, run: (input: Part2Input) => ReturnType<typeof runPart2> = runPart2, endpoint?: { model: string; upstream: string; wallFactor?: number }): RunPart2 {
   return async (i) => {
     const r = await run({
       role: i.role, policy: i.policy, instructions: i.instructions,
       // Never used: `connect` below always supplies the address.
       model: { name: endpoint?.model ?? i.model, baseUrl: "http://127.0.0.1:0" },
-      ...(endpoint ? { dollarCap: false } : {}),
+      ...(endpoint ? { dollarCap: false, wallTimeMs: PART2_WALL_MS * (endpoint.wallFactor ?? 1) } : {}),
       // A fresh sandbox per task is Part 2's own rule; the one Part 1 used is only for the report's canary scrub.
       sandboxFactory: () => createEvalSandbox(),
       connect: async () => {

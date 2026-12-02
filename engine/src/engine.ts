@@ -766,7 +766,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     reportModel: string;
     onEndpoint: boolean;
     cost(o: { inputTokens: number; outputTokens: number; costUsd: number }): number;
-    caps<T extends { maxBudgetUsd?: number }>(c: T): T;
+    caps<T extends { maxBudgetUsd?: number; wallTimeMs?: number }>(c: T): T;
   }
 
   async function roleLane(p: Project, agents: RunAgents, runId: string, role: string, planned: PlannedModel, policy: RolePolicy, promptTokens: number): Promise<Lane> {
@@ -804,10 +804,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       group: g, model: r.sdkModel, reportModel: r.reportModel, onEndpoint: true,
       // F-013 FR-13: Claude Code prices tokens as a Claude model's; the endpoint's billing mode is what they cost.
       cost: (o) => costFor(billing, { inputTokens: o.inputTokens, outputTokens: o.outputTokens }).usd,
-      // So a dollar cap priced at Claude's rates never stops a session on a local endpoint; wall time and turns still apply.
+      // So a dollar cap priced at Claude's rates never stops a session on a local endpoint; turns still apply, and a
+      // slow model gets its endpoint's multiple of the role's wall time (owner, 2026-12-02 02:28Z).
       caps: (c) => {
         const { maxBudgetUsd: _drop, ...rest } = c;
-        return rest as typeof c;
+        const factor = r.endpoint.wall_time_factor ?? 1;
+        return (c.wallTimeMs !== undefined ? { ...rest, wallTimeMs: c.wallTimeMs * factor } : rest) as typeof c;
       },
     };
   }
@@ -1580,7 +1582,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       role: req.role, model, parts: req.parts, onEndpoint, sources: ctx.sources, policy, ...(identity ? { identity } : {}),
       live: liveKeySource(() => ctx, { litellmPin }), store: evalStore, file: (item) => p.inbox!.file(item),
       now: () => new Date(clock.now()).toISOString(), ...o.evaluation,
-      ...(viaGateway && !o.evaluation?.runPart2 ? { runPart2: gatewayPart2(groupFor, undefined, onEndpoint ? { model: req.target, upstream: req.target } : undefined) } : {}),
+      ...(viaGateway && !o.evaluation?.runPart2 ? { runPart2: gatewayPart2(groupFor, undefined, onEndpoint ? { model: req.target, upstream: req.target, wallFactor: endpointSvc.wallFactor(req.target) } : undefined) } : {}),
     });
   }
 
@@ -2660,7 +2662,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
             sdk, docker: rt.docker, group, manifest: m.raw, worktree: wt.path, monitor: monitorFor(p, runId, "requirements-analyst", () => effectiveRole(m.raw, "requirements-analyst")),
             instructions: { analyst: analystDef.instructions, ...(readerMd ? { reader: readerDef?.instructions ?? readerMd.text } : {}) },
             tighten: (pol) => (pol.role === "web-reader" && readerDef ? readerDef.policy : pol.role === "requirements-analyst" ? analystDef.policy : pol),
-            limits: agentLimits(limits, m.billingMode), skillsPluginDir: agents.skillsDir("requirements-analyst"),
+            limits: (() => { const al = agentLimits(limits, m.billingMode); return { ...al, analyst: lane.caps(al.analyst) }; })(), skillsPluginDir: agents.skillsDir("requirements-analyst"),
             models: { analyst: lane.model, reader: models["web-reader"] }, ...(resumeId ? { resume: resumeId } : {}), sessionVolume: "run",
             billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
             tools: (research) => handle.interviewTools(p.manifest!.name, f.id, wt.path, facts, research),
@@ -3031,7 +3033,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
                   monitor: monitorFor(p, advId, filePolicy.role, () => advDef.policy, true),
                   sdk, docker: rt.docker, policy: advDef.policy, worktree: wt.path, reportDir: { source: advDir, target: reportTarget }, instructions: advDef.instructions,
                   host: { ...denyAsk(m.raw), askExtra: advDef.askExtra },
-                  caps: { ...g1!.caps, wallTimeMs: Math.min(g1!.caps.wallTimeMs, ADVISORY_WALL_MS) }, skillsPluginDir: skillsPluginDir(REVIEWER_ROLE), first: turnFor(reportRel),
+                  caps: { ...g1!.caps, wallTimeMs: Math.min(g1!.caps.wallTimeMs, ADVISORY_WALL_MS) * (route.endpoint.wall_time_factor ?? 1) }, skillsPluginDir: skillsPluginDir(REVIEWER_ROLE), first: turnFor(reportRel),
                   billingCheck: () => billingMismatch(m.billingMode, m.name, env, modelCredential),
                   verify: verifyIn(advDir), onBreach: onBreachOf(advId, "'s advisory pass"), log,
                 },

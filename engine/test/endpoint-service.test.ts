@@ -243,7 +243,7 @@ describe("EndpointService.route (FR-4, FR-7, FR-13)", () => {
   });
 
   it("AC-7, AC-9: a second session waits for the first's slot; one that waits 10 minutes falls back with the time waited", async () => {
-    const r = await rig({ endpoints: endpoints() });
+    const r = await rig({ endpoints: endpoints({ lan: { wall_time_factor: 1 } }) });
     const first = await r.svc.route(req);
     if (!("router" in first)) throw new Error("expected a route");
     const second = r.svc.route(req);

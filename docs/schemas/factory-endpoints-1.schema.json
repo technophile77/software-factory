@@ -57,6 +57,11 @@
             ],
             "additionalProperties": false
           },
+          "wall_time_factor": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 48
+          },
           "allow_loopback": {
             "type": "boolean"
           },

@@ -72,6 +72,7 @@ const endpoint = z.strictObject({
   max_sessions: z.number().int().min(1).max(16).optional(),
   billing: z.enum(["local", "per_token", "subscription"]),
   deadline: z.strictObject({ margin_s: z.number().int().min(10).max(3600) }).optional(),
+  wall_time_factor: z.number().int().min(1).max(48).optional(),
   allow_loopback: z.boolean().optional(),
   ip: z.union([z.literal(4), z.literal(6)]).optional(),
   prices: z.strictObject({ input_per_mtok: z.number().min(0), output_per_mtok: z.number().min(0) }).optional(),

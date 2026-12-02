@@ -50,16 +50,16 @@ describe("gatewayPart2", () => {
     expect(events).toEqual(["open", "start:requirements-analyst:null", "close"]);
   });
 
-  it("F-029 FR-4: for an endpoint model, names the router's model, grants each session the upstream, and sets no dollar cap", async () => {
+  it("F-029 FR-4: for an endpoint model, names the router's model, grants each session the upstream, sets no dollar cap, and gives each task the endpoint's multiple of the wall time", async () => {
     const { group, events } = fakeGroup("http://127.0.0.1:5555/gw/abc");
     let seen: Part2Input | undefined;
     const part2 = gatewayPart2(async () => group, async (i) => {
       seen = i;
       await (await i.connect!(i.model, {} as never)).close!();
       return RESULT;
-    }, { model: "lan", upstream: "lan" });
+    }, { model: "lan", upstream: "lan", wallFactor: 6 });
     await part2({ ...INPUT, model: "qwen3" });
-    expect(seen).toMatchObject({ model: { name: "lan" }, dollarCap: false });
+    expect(seen).toMatchObject({ model: { name: "lan" }, dollarCap: false, wallTimeMs: 6 * 600_000 });
     expect(events).toEqual(["open", "start:requirements-analyst:null:lan", "stop", "close"]);
   });
 });
