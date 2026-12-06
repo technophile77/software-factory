@@ -18,11 +18,13 @@ import {
 
 export const CONFIRM_MS = 15 * 60 * 1000;
 /**
- * F-011 section 6: an item with no issue after two polls is sent to the
- * workflow once more (a run GitHub cancelled in a burst, seen 2026-12-02), and
- * reported if two more polls still find none; it isn't retried in a loop.
+ * F-011 section 6: an item with no issue this long after it was sent goes to
+ * the workflow once more (a run GitHub cancelled in a burst, seen 2026-12-02),
+ * and is reported if as long again still finds none; it isn't retried in a
+ * loop. Not a count of polls: GitHub's issue list can take minutes to show a
+ * new issue, and a resend after two one-minute polls posted the item twice.
  */
-const POLLS_BEFORE_MISSING = 2;
+export const MISSING_AFTER_MS = 10 * 60 * 1000;
 
 /** One owner action the engine recorded: what the effects of F-016 act on. */
 export interface Recorded {
@@ -90,6 +92,7 @@ const ANSWERABLE: ReadonlySet<string> = new Set(["open", "decided"]);
 
 export class Inbox {
   private privacy: { ok: boolean; reason: string } | null = null;
+  /** When each item was first seen without its issue, this engine run; a restart starts the wait again. */
   private readonly waiting = new Map<string, number>();
   private readonly told = new Set<string>();
   private readonly random: (n: number) => Buffer;
@@ -458,7 +461,9 @@ export class Inbox {
     let listed: Awaited<ReturnType<IssuesApi["openIssues"]>> | null = null;
     for (const r of open) {
       const rev = currentRevision(r);
-      if (!rev.dispatched) {
+      // A later revision goes on the item's own issue, so it waits until that issue is found rather than posting a second one.
+      const earlierSent = r.revisions.some((x) => x !== rev && x.dispatched);
+      if (!rev.dispatched && (r.issue !== undefined || !earlierSent)) {
         await this.dispatch(r, rev);
         continue;
       }
@@ -470,27 +475,35 @@ export class Inbox {
           continue;
         }
         r.issue = found.number;
+        this.waiting.delete(r.id);
         await this.write(r, `issue #${found.number}`);
         if (r.blocking) this.o.notify(`Factory: ${r.id} needs you`, renderTitle(r.id, r));
+        if (!rev.dispatched) {
+          await this.dispatch(r, rev);
+          continue;
+        }
       }
       recorded.push(...(await this.read1(r)));
     }
     return recorded;
   }
 
-  /** Counts a poll that found no issue for `r`; true when it should be sent to the workflow once more. */
+  /** Notes a poll that found no issue for `r`; true when it should be sent to the workflow once more. */
   private missing(r: InboxRecord): boolean {
-    const n = (this.waiting.get(r.id) ?? 0) + 1;
-    this.waiting.set(r.id, n);
-    if (n === POLLS_BEFORE_MISSING && !this.told.has(`resent:${r.id}`)) {
+    const now = this.o.clock.now();
+    const since = this.waiting.get(r.id) ?? now;
+    this.waiting.set(r.id, since);
+    const mins = Math.round((now - since) / 60_000);
+    if (now - since < MISSING_AFTER_MS) return false;
+    if (!this.told.has(`resent:${r.id}`)) {
       this.told.add(`resent:${r.id}`);
-      this.waiting.set(r.id, 0);
-      this.o.log.info(`Inbox: ${r.id} has no issue after ${n} polls; sent to the factory-inbox workflow again.`);
+      this.waiting.set(r.id, now);
+      this.o.log.info(`Inbox: ${r.id} has no issue after ${mins} minutes; sent to the factory-inbox workflow again.`);
       return true;
     }
-    if (n === POLLS_BEFORE_MISSING && !this.told.has(`missing:${r.id}`)) {
+    if (!this.told.has(`missing:${r.id}`)) {
       this.told.add(`missing:${r.id}`);
-      this.o.log.warn(`Inbox: ${r.id} has no issue after ${n} polls; check the config repo's factory-inbox workflow and Actions.`);
+      this.o.log.warn(`Inbox: ${r.id} has no issue after ${mins} more minutes; check the config repo's factory-inbox workflow and Actions.`);
       this.o.notify("Factory inbox: an item didn't appear", `${r.id} has no issue in the config repo. Check its factory-inbox workflow.`);
     }
     return false;
