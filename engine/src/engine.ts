@@ -7611,12 +7611,18 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   async function pollInbox(p: Project): Promise<void> {
     const signal = AbortSignal.any([polling.signal, p.abort.signal]);
     while (!signal.aborted && !dead && !p.gone && (p.state === "running" || p.pinsWaiting)) {
+      // Which step failed goes in the log: the three are different code, and "an internal error" alone can't be traced.
+      let step = "reading the inbox";
       try {
         for (const r of await p.inbox!.poll()) recordedHere.add(answerKey(p, r));
+        step = "applying answers";
         await applyAnswers(p);
+        step = "handing items to the orchestrator";
         await redelegate(p);
       } catch (e) {
-        log.warn(`${p.name}: the inbox couldn't be read this poll (${engineWords(e)}); it is read again at the next.`);
+        // The first stack frames say where; a bundle's frames hold only its own file names and positions.
+        const at = e instanceof Error && engineWords(e) === "an internal error" ? (e.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 3).map((l) => l.trim()).join(" < ") : "";
+        log.warn(`${p.name}: the inbox poll failed while ${step} (${await logWords(e)})${at ? ` ${await scrubPrivate(at).catch(() => REMOVED)}` : ""}; it is tried again at the next.`);
       }
       await clock.sleep(o.inboxPollMs ?? INBOX_POLL_MS, signal);
     }

@@ -29,6 +29,19 @@ The approved feature spec, `docs/interface-contracts.md`,
   params, the tests and criteria it covers, and why. The engine renders the
   workflow and the owner approves it.
 
+## Where your work starts and ends
+- You work from what the engine gives you: its message, the approved spec,
+  the contracts folder and your worktree. That is all of it.
+- When an instruction points at something you don't have here (an issue
+  number, an earlier report, a decision), act on what the instruction itself
+  says. If that isn't enough, list what's missing in `not_done` and go on
+  with the rest.
+- Your work ends at the files in your worktree. The engine commits them,
+  opens the pull request and runs CI.
+- CI files the owner approved reach your branch through the engine. Tracking
+  whether they have landed is the engine's job; the engine's message shows
+  you their approved content. You ask for what you need in `ci_jobs`.
+
 ## You must not
 - Read the developer's notes or reasoning to decide what to test.
 - Weaken, skip, or delete a test to get a pass. If a test seems wrong, say so

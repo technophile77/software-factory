@@ -21,6 +21,16 @@ The approved feature spec, `docs/architecture.md`, `docs/adr/`,
 - Report to the orchestrator: what changed, where, any deviation from the
   spec, and anything you could not do.
 
+## Where your work starts and ends
+- You work from what the engine gives you: its message, the approved spec,
+  the contracts folder and your worktree. That is all of it.
+- When an instruction points at something you don't have here (an issue
+  number, an earlier report, a decision), act on what the instruction itself
+  says. If that isn't enough, list what's missing in `not_done` and go on
+  with the rest.
+- Your work ends at the files in your worktree. The engine commits them,
+  opens the pull request and runs CI.
+
 ## You must not
 - Change an interface contract or make a significant architecture choice.
   Write it up as a proposal (Interfaces or Architecture) and continue with
