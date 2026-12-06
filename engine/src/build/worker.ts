@@ -285,6 +285,17 @@ export const CI_JOBS_HOW = `When a test or check must run in the code repo's CI 
  * view` and `git remote -v` for the repo's address, `which docker`), and each
  * try stalled the build on a held command. The owner chose to state the task's
  * scope and edges plainly rather than give a list of commands to avoid.
+ *
+ * Owner, 2026-12-06: an owner note that cited issues (#41-#48) and "M-08's
+ * changes 4 and 5" sent mesbot F-005's developer searching judge reports and
+ * other folders outside its worktree (D-0083, D-0091, D-0092), so the scope
+ * also says each item is complete as written and what's missing goes to not_done.
+ *
+ * @param role The build role the session runs as; names the other role's share.
+ * @param t Where the session works, so it never goes looking for that.
+ * @param done What finished means for this session's task.
+ * @returns One paragraph for the session's first turn.
+ * @example scopeText("software-developer", { repo: "mesbot", branch: "factory/F-005" }, "your work is done when ...")
  */
 export function scopeText(role: BuildRole, t: Pick<TurnFacts, "repo" | "github" | "branch">, done: string): string {
   const other = role === "software-developer" ? "the test engineer owns the tests and test configuration" : "the software developer owns the product code and its documentation";
@@ -293,6 +304,7 @@ export function scopeText(role: BuildRole, t: Pick<TurnFacts, "repo" | "github" 
     `Everything you need about where you work is given here, so don't go looking for it: the code repo is "${t.repo}"${t.github ? `, on GitHub as ${t.github} (https://github.com/${t.github})` : ""}, you are on branch ${t.branch}, and the spec and contracts are at the paths above.`,
     `Outside your task, and already handled by others: the engine owns git commits, remotes and pushes, the pull request, GitHub and its issues, CI runs and deployment, and commits your changes when your session ends; the owner owns credentials, accounts and approvals; ${other}. Don't act on any of these, and don't check on them either: a command that reaches outside this worktree, to GitHub, the network, another service or the setup of the machine, stalls the build while it is reviewed.`,
     "At the edge of your scope, stop: when the task seems to need something outside it, write it in your report's not_done and say who can do it, rather than trying it.",
+    "Each item you are given is complete as written. If one refers to something you can't see here, such as an issue number, an earlier report or a decision, act on what it says and list what's missing in not_done instead of looking for it.",
   ].join(" ");
 }
 
