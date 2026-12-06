@@ -115,7 +115,7 @@ F-021 and F-024 (console).
 | SR-4 | **Risk the owner accepts:** the orchestrator may allow the remaining held commands (FR-13 (c): today `docker`, including `docker push` with the owner's registry login, and `git remote`, plus project-added ones); injected text could steer both models. Revisit at Alpha. | Security and Testability Review #1 | Accepted (owner, decision card, 2026-11-28 18:43Z; narrowed 2026-11-29 03:32Z) |
 | SR-5 | The decide session is read-only: Read, Grep, Glob, and Write of its one report; no commands, no network. | Security and Testability Review #2 | Approved (owner, decision card, 2026-11-29 00:10Z) |
 | SR-6 | Only engine code writes the precedent file and the pause state; every role policy denies writes to them and to `decision-delegation.json`; at start the engine checks the precedent file's schema and last recorded hash and, on a mismatch, sends every decision to the owner. | Security and Testability Review #3 | Approved (owner, decision card, 2026-11-29 00:10Z) |
-| SR-7 | Decide sessions count against the project's run and budget limits; at a limit, decisions go to the owner. | Security and Testability Review #4 | Approved (owner, decision card, 2026-11-29 00:10Z) |
+| SR-7 | Decide sessions count against the project's run and budget limits; at a limit, decisions go to the owner. Decide sessions on a local model don't count against the time limit (owner, 2026-12-06). | Security and Testability Review #4 | Approved (owner, decision card, 2026-11-29 00:10Z) |
 
 ## 10. Interface requirements
 The exact text of H-0292 to H-0297, H-0305 and H-0306, approved by the owner as drafted (decision card, 2026-11-29 03:35Z). H-0298 (ADR 0038) is applied in this spec's PR; the rest are applied in the build, one commit each.

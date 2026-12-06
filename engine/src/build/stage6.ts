@@ -36,12 +36,32 @@ export interface Stage6Counts {
   pendingEnvironment: string[];
 }
 
-/** The counts since the owner last sent the build on: an owner's answer starts the table again. */
-export function stage6Counts(events: readonly BuildEvent[]): Stage6Counts {
+/** Where the counts start: just after the owner's last answer to a stage 6 item, which starts the table again. */
+function countsFrom(events: readonly BuildEvent[]): number {
   let from = 0;
   events.forEach((e, i) => {
     if (typeof e.item === "string" && e.action !== "escalate") from = i + 1;
   });
+  return from;
+}
+
+/**
+ * When the owner last sent the build on, so time spent elsewhere before it
+ * (the orchestrator's decide sessions) starts again with the table.
+ *
+ * @param events The feature's build events, oldest first.
+ * @returns The answer's time as ISO 8601, or null when the owner hasn't answered a stage 6 item yet.
+ * @example stage6Since([{ action: "retest", item: "T-0016", at: "2026-12-06T17:30:00Z" }]) // "2026-12-06T17:30:00Z"
+ * @see stage6Counts
+ */
+export function stage6Since(events: readonly BuildEvent[]): string | null {
+  const from = countsFrom(events);
+  return from > 0 ? events[from - 1]!.at : null;
+}
+
+/** The counts since the owner last sent the build on: an owner's answer starts the table again. */
+export function stage6Counts(events: readonly BuildEvent[]): Stage6Counts {
+  const from = countsFrom(events);
   const c: Stage6Counts = { environmentReruns: 0, incompleteReruns: 0, productCycles: 0, testCycles: 0, agentMs: 0, flaky: new Map(), causes: new Map(), pendingEnvironment: [] };
   for (const e of events.slice(from)) {
     if (typeof e.ms === "number" && e.stage6 === true) c.agentMs += e.ms;
@@ -65,8 +85,22 @@ export type AfterRun =
   | { action: "rerun"; why: "incomplete" }
   | { action: "escalate"; why: string; kind: "testing" | "decision" };
 
+/**
+ * What a finished test run leads to, by the failure table.
+ *
+ * A complete run with no failures moves the feature on even when the agent
+ * time is used up: the cap stops more reruns and fixes, not a result that is
+ * already in (owner, 2026-12-06, mesbot T-0016).
+ *
+ * @param report The run's results.
+ * @param c The counts since the owner last sent the build on.
+ * @param l The project's stage 6 limits.
+ * @returns The build's next action, or the escalation and why.
+ * @example afterRun({ complete: true, failed: 0, failures: [], ... }, counts, limits) // { action: "passed", flaky: [] }
+ */
 export function afterRun(report: RunReport, c: Stage6Counts, l: Stage6Limits): AfterRun {
-  if (c.agentMs >= l.agent_hours * 3_600_000) return { action: "escalate", why: `stage 6 has used ${l.agent_hours} hours of agent time`, kind: "testing" };
+  const passing = report.complete && report.failed === 0;
+  if (!passing && c.agentMs >= l.agent_hours * 3_600_000) return { action: "escalate", why: `stage 6 has used ${l.agent_hours} hours of agent time`, kind: "testing" };
   if (!report.complete) {
     if (c.incompleteReruns < l.incomplete_reruns) return { action: "rerun", why: "incomplete" };
     return { action: "escalate", why: `the run is incomplete (${report.incomplete}) after ${c.incompleteReruns} rerun${c.incompleteReruns === 1 ? "" : "s"}`, kind: "testing" };
@@ -77,6 +111,20 @@ export function afterRun(report: RunReport, c: Stage6Counts, l: Stage6Limits): A
   const over = flaky.filter((t) => (c.flaky.get(t) ?? 0) + 1 >= l.flaky_per_test);
   if (over.length) return { action: "escalate", why: `${over.slice(0, 5).join(", ")} ${over.length === 1 ? "has" : "have"} been flaky ${l.flaky_per_test} times in this feature`, kind: "testing" };
   return { action: "passed", flaky };
+}
+
+/**
+ * Whether a filed Testing item's body shows a complete run that passed and
+ * was escalated only because the agent time cap was used up, so the owner
+ * can take the pass instead of running the tests again.
+ *
+ * @param body The item's Markdown body as filed by `escalate`.
+ * @returns True only for the cap escalation with 0 failures.
+ * @example passedOnlyOverCap("## Actual\n\nstage 6 has used 4 hours of agent time.\n\nRun at b3bac82b51ee: 493 passed, 0 failed, 154 skipped.\nNone.") // true
+ */
+export function passedOnlyOverCap(body: string): boolean {
+  const actual = /^## Actual\n\n([\s\S]*?)(?=\n\n## |$(?![\s\S]))/m.exec(body)?.[1] ?? "";
+  return /^stage 6 has used [\d.]+ hours? of agent time\.\s*\n\nRun at [0-9a-f]{7,40}: \d+ passed, 0 failed, \d+ skipped\./.test(actual);
 }
 
 export type AfterClassify =
