@@ -87,7 +87,12 @@ the owner on 2026-11-08 (open decision 6, `proposals/0006-retry-limits.md`).
   test flaky 3 times in one feature goes to the Testing inbox even if it passed.
 - If the developer and test engineer go back and forth on the same test
   twice, the disagreement goes to the Decision inbox (Assumptions or Product).
-- A feature in stage 6 for more than 4 hours of agent time is escalated.
+- A feature in stage 6 for more than 4 hours of agent time is escalated
+  instead of being rerun or fixed again. A complete run with no failures
+  still moves the feature on. The count starts again when the owner answers
+  a stage 6 item. Time the orchestrator spends on a local model (an endpoint
+  with `billing: local`) doesn't count, because it costs nothing (owner,
+  2026-12-06).
 - These numbers live in factory config and change only through the
   configuration hygiene process.
 

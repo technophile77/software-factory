@@ -38,7 +38,7 @@ import { CodeRepo, CodeRepoError, type Identity, codeRepoUrl, commitIdentity, fe
 import { type BuildAction, type BuildState, STAGE_OF, buildMachine, isBuildAction, isBuildStage } from "./build/lifecycle";
 import { specDependencies, targetRepo } from "./build/target";
 import type { TestCase } from "./build/junit";
-import { CAUSES, type Cause, afterClassify, afterRun, checkClassification, stage6Counts } from "./build/stage6";
+import { CAUSES, type Cause, afterClassify, afterRun, checkClassification, passedOnlyOverCap, stage6Counts, stage6Since } from "./build/stage6";
 import { type RunReport, TestRunError, resolveProgram, runCommand, runReport, runSuite, testEnv } from "./build/test-run";
 import { runTestsTool } from "./build/run-tests-tool";
 import { type BuildRole, type FixFrom, buildPolicy, buildTestResults, buildTurn, carriedCiOnly, ciPendingText, runWorkerSessions } from "./build/worker";
@@ -122,7 +122,7 @@ import { GitHubClient, GitHubError, GitHubUnreachable, HttpGitHub, checkBase } f
 import { HttpIssues, IssuesApi } from "./inbox/github-issues";
 import { ConsoleResult, Inbox, Recorded, decidedOption } from "./inbox/store";
 import { InboxLocal } from "./inbox/local";
-import { SPEC_BACK, STOP_THE_FEATURE, TESTING_STEPS, bodyPath, currentRevision, itemChoices, stepOfChoice } from "./inbox/model";
+import { ACCEPT_PASS, SPEC_BACK, STOP_THE_FEATURE, TESTING_STEPS, bodyPath, currentRevision, itemChoices, stepOfChoice } from "./inbox/model";
 import type { History, InboxRecord, ItemInput } from "./inbox/model";
 import { type OsNotify, osNotifier } from "./os/notify";
 import { Gitleaks, SecretsScanner, retryingScanner } from "./gitleaks";
@@ -765,12 +765,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     model: string;
     reportModel: string;
     onEndpoint: boolean;
+    /** The endpoint bills nothing (a local model), so the session's time isn't counted against a feature's agent time. */
+    free: boolean;
     cost(o: { inputTokens: number; outputTokens: number; costUsd: number }): number;
     caps<T extends { maxBudgetUsd?: number; wallTimeMs?: number }>(c: T): T;
   }
 
   async function roleLane(p: Project, agents: RunAgents, runId: string, role: string, planned: PlannedModel, policy: RolePolicy, promptTokens: number): Promise<Lane> {
-    const claude = async (model: string): Promise<Lane> => ({ group: await agents.group(runId), model, reportModel: model, onEndpoint: false, cost: (o) => o.costUsd, caps: (c) => c });
+    const claude = async (model: string): Promise<Lane> => ({ group: await agents.group(runId), model, reportModel: model, onEndpoint: false, free: false, cost: (o) => o.costUsd, caps: (c) => c });
     if (!planned.rung) return claude(planned.model);
     const rung = planned.rung;
     const settings = routeSettings(await roleDefinition(p, role, rung.model, policy));
@@ -801,7 +803,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     log.info(`${p.name}: ${role} runs on endpoint ${r.reportModel} (F-029).`);
     const billing = billingOf(r.endpoint);
     return {
-      group: g, model: r.sdkModel, reportModel: r.reportModel, onEndpoint: true,
+      group: g, model: r.sdkModel, reportModel: r.reportModel, onEndpoint: true, free: billing.mode === "local",
       // F-013 FR-13: Claude Code prices tokens as a Claude model's; the endpoint's billing mode is what they cost.
       cost: (o) => costFor(billing, { inputTokens: o.inputTokens, outputTokens: o.outputTokens }).usd,
       // So a dollar cap priced at Claude's rates never stops a session on a local endpoint; turns still apply, and a
@@ -4254,13 +4256,19 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return reworkPlan(lookup(delegationTable, sourceOf(r)).rework, featureNow(featureOfItem(p, r)), revert);
   }
 
-  /** SR-7: the feature's decide sessions count with its stage 6 agent time against the same limit. */
+  /**
+   * SR-7: the feature's decide sessions count with its stage 6 agent time
+   * against the same limit. Both start again when the owner sends the build
+   * on, and a decide session on a local model doesn't count (owner, 2026-12-06).
+   */
   function overBudget(p: Project, f: FeatureInterview): boolean {
     const limit = p.limits?.stage6?.agent_hours;
     if (limit === undefined) return true;
     let ms = stage6Counts(f.state.build.events).agentMs;
+    const since = stage6Since(f.state.build.events);
     for (const r of record.runs()) {
-      if (r.project !== p.name || r.feature !== f.id || r.stage !== "decide" || !r.ended_at) continue;
+      if (r.project !== p.name || r.feature !== f.id || r.stage !== "decide" || !r.ended_at || r.free) continue;
+      if (since && r.started_at < since) continue;
       ms += Math.max(0, Date.parse(r.ended_at) - Date.parse(r.started_at));
     }
     return ms >= limit * 3_600_000;
@@ -4294,6 +4302,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         continue;
       }
       if (r.effect?.type === "buildtesting" && r.steps && !r.steps.includes(SPEC_BACK)) await addSpecBack(p, r);
+      if (r.effect?.type === "buildtesting" && r.steps && !r.steps.includes(ACCEPT_PASS)) await addAcceptPass(p, r);
       if (await legacyBuildStop(p, r)) {
         await p.inbox!.recategorize(r.id, "Product").catch((e) => log.warn(`${r.id}: couldn't move it to Product (${(e as Error).message}).`));
         r.category = "Product";
@@ -4309,6 +4318,14 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return !!last && last.decided_by === "orchestrator" && !last.history.some((h) => h.by === "owner" && h.action === "overruled");
   }
 
+  /** A filed item's body back as its sections, so a new revision keeps the text as it was filed. */
+  function itemSections(body: string): Record<string, Array<{ engine: string }>> {
+    const sections: Record<string, Array<{ engine: string }>> = {};
+    const text = body.replace(/\n+Revision \d+\.\s*$/, "");
+    for (const m of text.matchAll(/^## (.+)\n\n([\s\S]*?)(?=\n\n## |$)/gm)) sections[m[1]!] = [{ engine: m[2]!.trim() }];
+    return sections;
+  }
+
   /**
    * F-015 FR-35: a Testing item filed before it could send the spec back gets
    * that step in a new revision, its body kept as it was filed.
@@ -4316,9 +4333,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   async function addSpecBack(p: Project, r: InboxRecord): Promise<void> {
     const shown = await p.inbox!.consoleShow(r.id).catch(() => null);
     if (!shown) return;
-    const sections: Record<string, Array<{ engine: string }>> = {};
-    const text = shown.body.replace(/\n+Revision \d+\.\s*$/, "");
-    for (const m of text.matchAll(/^## (.+)\n\n([\s\S]*?)(?=\n\n## |$)/gm)) sections[m[1]!] = [{ engine: m[2]!.trim() }];
+    const sections = itemSections(shown.body);
     const steps = [...r.steps!.filter((x) => x !== STOP_THE_FEATURE), SPEC_BACK, ...(r.steps!.includes(STOP_THE_FEATURE) ? [STOP_THE_FEATURE] : [])];
     await p.inbox!.revise(r.id, {
       kind: "testing", title: r.title, priority: r.priority, blocking: r.blocking, created_by: r.created_by,
@@ -4328,6 +4343,27 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
       r.steps = steps;
       log.info(`${r.id}: added the step "${SPEC_BACK}" (F-015 FR-35).`);
     }, (e) => log.warn(`${r.id}: couldn't add the step to send the spec back (${(e as Error).message}).`));
+  }
+
+  /**
+   * A Testing item filed when a complete, passing run hit the agent time cap
+   * (before such a run moved on by itself) gets the step that takes the pass,
+   * so the build goes on to code review without a rerun (owner, 2026-12-06,
+   * mesbot T-0016). Its body is kept as it was filed.
+   */
+  async function addAcceptPass(p: Project, r: InboxRecord): Promise<void> {
+    const shown = await p.inbox!.consoleShow(r.id).catch(() => null);
+    if (!shown || !passedOnlyOverCap(shown.body)) return;
+    const sections = itemSections(shown.body);
+    const steps = [ACCEPT_PASS, ...r.steps!];
+    await p.inbox!.revise(r.id, {
+      kind: "testing", title: r.title, priority: r.priority, blocking: r.blocking, created_by: r.created_by,
+      ...(r.feature ? { feature: r.feature } : {}), steps, ...(r.effect ? { effect: r.effect } : {}), sections,
+      ...(shown.private?.length ? { private: shown.private.map((x) => ({ name: x.name, text: x.text })) } : {}),
+    }).then(() => {
+      r.steps = steps;
+      log.info(`${r.id}: added the step "${ACCEPT_PASS}".`);
+    }, (e) => log.warn(`${r.id}: couldn't add the step to accept the passing run (${(e as Error).message}).`));
   }
 
   /** F-027 FR-17: a build stop filed before build stops were Product items, and not one of the stops that stay Security. */
@@ -4731,6 +4767,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   /** F-015 FR-7: what each Testing item step does, by its label, so items filed with fewer steps still map. */
   const TESTING_ACTIONS: Record<string, BuildAction> = {
     "Run the tests again": "retest", "Send the failures to the developer": "to_developer", "Send the failures to the test engineer": "to_test_engineer",
+    [ACCEPT_PASS]: "to_code_review",
   };
 
   /** F-015 FR-21 (a): a stopped build step can go to either build role instead, with the owner's note. */
@@ -5535,7 +5572,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         verify: () => checkoutVerdict(last!.worktree, last!.gitDir, last!.snapshot),
         onBreach: async () => undefined, onSessionId: (id) => void runs.update(run.id, { session_id: id }), log,
       });
-      ms.total += r.outcome.durationMs;
+      // The orchestrator on a local model has unlimited time: it costs nothing (owner, 2026-12-06).
+      if (!lane.free) ms.total += r.outcome.durationMs;
       runs.finish(run.id, r.invalid ? "failed" : "complete", r.invalid ?? undefined);
       await dropSession(run.id);
       if (r.invalid || !result) {
@@ -6326,6 +6364,8 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const agents = await agentsFor(rt, p, credential);
     const run = runs.start({ project: p.name!, feature: f.id, role: o2.role, stage: o2.stage, worktree: o2.checkout.path });
     const lane = await roleLane(p, agents, run.id, o2.role, planned, def.policy, estimateTokens(o2.first));
+    // The orchestrator on a local model has unlimited time: it costs nothing (owner, 2026-12-06).
+    if (lane.free && o2.role === "orchestrator") runs.update(run.id, { free: true });
     const group = lane.group;
     let kept: unknown = null;
     // Taken last, after Semgrep and anything else the engine runs in the checkout, so only the session's own changes count against it.

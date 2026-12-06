@@ -86,6 +86,8 @@ export function itemChoices(r: Pick<ItemInput, "options" | "steps">): Array<{ id
 /** F-015 FR-7, FR-35: a stage 6 Testing item's steps, in order; the engine maps an answer by its label. */
 export const STOP_THE_FEATURE = "Stop the feature";
 export const SPEC_BACK = "Send the spec back to the requirements analyst";
+/** A Testing item whose run passed and stopped only on the agent time cap: the owner takes the pass and the build goes on to code review (owner, 2026-12-06). */
+export const ACCEPT_PASS = "Accept the passing run";
 export const TESTING_STEPS = ["Run the tests again", "Send the failures to the developer", "Send the failures to the test engineer", SPEC_BACK, STOP_THE_FEATURE] as const;
 
 /** The step a choice on a Testing item stands for, numbered from 1; undefined when it is none. */

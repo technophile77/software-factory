@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { JunitError, parseJunit } from "../src/build/junit";
-import { type Stage6Limits, afterClassify, afterRun, checkClassification, stage6Counts } from "../src/build/stage6";
+import { type Stage6Limits, afterClassify, afterRun, checkClassification, passedOnlyOverCap, stage6Counts, stage6Since } from "../src/build/stage6";
 import { TestRunError, clearResults, cmdQuote, readResults, resolveProgram, runCommand, runReport, testEnv } from "../src/build/test-run";
 import type { BuildEvent } from "../src/interview/model";
 import type { Git } from "../src/git";
@@ -211,6 +211,31 @@ describe("stage 6 failure table (FR-7, AC-6, AC-7, AC-8)", () => {
   it("an owner's answer starts the counts again", () => {
     const c = stage6Counts([ev("product_code"), ev("product_code"), ev("product_code"), ev("to_developer", { item: "T-0001" })]);
     expect(c.productCycles).toBe(0);
+  });
+  it("a complete passing run moves on over the cap; a failing or incomplete one still escalates (owner, 2026-12-06, mesbot T-0016)", () => {
+    const spent = stage6Counts([ev("done", { ms: 5 * 3_600_000, stage6: true })]);
+    expect(afterRun(report({}), spent, L)).toEqual({ action: "passed", flaky: [] });
+    expect(afterRun(report({ failed: 1, failures: [{ test: "t", expected: "pass", actual: "x", log_ref: "" }] }), spent, L)).toMatchObject({ action: "escalate", why: expect.stringContaining("4 hours of agent time") });
+    expect(afterRun(report({ complete: false, incomplete: "no results" }), spent, L)).toMatchObject({ action: "escalate", why: expect.stringContaining("4 hours of agent time") });
+  });
+  it("stage6Since gives the owner's last answer, or null before one", () => {
+    expect(stage6Since([ev("done"), ev("escalate", { item: "T-0001", at: "a" })])).toBeNull();
+    const events = [ev("escalate", { item: "T-0001" }), { action: "retest", item: "T-0001", at: "2026-12-06T17:30:00Z" }, ev("rerun", { why: "incomplete" })];
+    expect(stage6Since(events)).toBe("2026-12-06T17:30:00Z");
+  });
+});
+
+describe("a Testing item that passed and stopped only on the cap (owner, 2026-12-06, mesbot T-0016)", () => {
+  const body = (actual: string) => `<!-- factory-item: T-0016 rev 1 -->\n\n## Expected\n\nEvery test passes in a complete run (testing-strategy.md).\n\n## Actual\n\n${actual}\n\n## Logs\n\nThe run's kept output is on factory/state: see the run report.\n\nRevision 1.`;
+  it("is recognised from the filed body, as mesbot's T-0016 was filed", () => {
+    expect(passedOnlyOverCap(body("stage 6 has used 4 hours of agent time.\n\nRun at b3bac82b51ee: 493 passed, 0 failed, 154 skipped.\nNone."))).toBe(true);
+  });
+  it.each([
+    ["a failure", "stage 6 has used 4 hours of agent time.\n\nRun at b3bac82b51ee: 492 passed, 1 failed, 154 skipped.\n- t: boom"],
+    ["another reason with no failures", "the run is incomplete (no results) after 1 rerun.\n\nRun at b3bac82b51ee: 0 passed, 0 failed, 0 skipped.\nNone."],
+    ["flaky tests", "t has been flaky 3 times in this feature.\n\nRun at b3bac82b51ee: 10 passed, 0 failed, 0 skipped.\nNone."],
+  ])("is not offered for %s", (_what, actual) => {
+    expect(passedOnlyOverCap(body(actual))).toBe(false);
   });
 });
 

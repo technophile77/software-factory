@@ -54,6 +54,11 @@ export interface RunRecord {
   /** F-025: no session started because an MCP server waits on the owner's approval; the next resume costs nothing and clears it. */
   awaiting_mcp?: boolean;
   reason?: string;
+  /**
+   * The run's sessions ran on a local endpoint, so its time cost nothing and
+   * the feature's stage 6 agent time doesn't count it (owner, 2026-12-06).
+   */
+  free?: boolean;
 }
 
 interface Data {
