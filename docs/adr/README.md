@@ -47,3 +47,4 @@ in order, using `template.md`.
 | [0039](0039-spec-signoff-review-link.md) | Spec sign-off from a private link on the PC | Accepted |
 | [0041](0041-endpoint-sessions-on-the-pc.md) | Endpoint sessions run on the PC, router on loopback | Accepted |
 | [0042](0042-windows-app-stack.md) | A native Windows app (C#, .NET 10, WPF) as a second client of the control channel | Accepted |
+| [0043](0043-authenticator-codes-for-owner-sign-in.md) | Authenticator codes, or GitHub, for owner sign-in | Accepted |
