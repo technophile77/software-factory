@@ -29,6 +29,23 @@ public sealed partial class ProjectClient(RpcConnection rpc) : IAsyncDisposable
         return Read.Bool(Read.Obj(r, "approval"), "approved");
     }
 
+    /// <summary><c>session.submitCode</c> (F-031): signs the pending session in with an authenticator code; a wrong code throws <see cref="RpcException"/>.</summary>
+    public async Task SubmitCodeAsync(string session, string code, CancellationToken cancel = default)
+    {
+        if (!SignIn.IsCode(code)) throw new ArgumentException("A code is 6 digits.", nameof(code));
+        var r = await rpc.CallAsync("session.submitCode", new { session, code }, CallTimeout, cancel).ConfigureAwait(false);
+        if (!Read.Bool(Read.Obj(r, "approval"), "approved")) throw new BadResponseException("The engine didn't confirm the sign-in.");
+    }
+
+    /// <summary><c>session.useGitHub</c> (F-031): the owner chose GitHub; returns its device sign-in.</summary>
+    public async Task<SignIn> UseGitHubAsync(string session, CancellationToken cancel = default)
+    {
+        var r = Read.Obj(await rpc.CallAsync("session.useGitHub", new { session }, CallTimeout, cancel).ConfigureAwait(false), "sign-in");
+        var signIn = SignIn.Parse(Read.Field(r, "approval"));
+        if (signIn.ByCode) throw new BadResponseException("The engine didn't start the GitHub sign-in.");
+        return signIn;
+    }
+
     /// <summary><c>inbox.list</c>.</summary>
     public async Task<IReadOnlyList<InboxEntry>> InboxListAsync(string session, CancellationToken cancel = default)
     {

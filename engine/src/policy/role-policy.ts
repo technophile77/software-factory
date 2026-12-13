@@ -21,6 +21,13 @@ export const CHANGE_CONTROLLED_DENIES = [
 ];
 
 /**
+ * F-031 FR-14 (H-0330): the owner's sign-in code state, added to every role's
+ * read deny by the engine, so no project policy has to change. A guard
+ * against an agent wandering there, not a boundary (SR-1, SR-8).
+ */
+export const ENGINE_READ_DENIES = ["**/owner-2fa.json", "**/private/owner-2fa.json"];
+
+/**
  * Role policy v2.15 (F-027 SR-6): only engine code writes the precedent
  * file, the delegation pause state and the delegation policy table. Added
  * to every role by the engine, so no project's policy can leave them out.
@@ -157,6 +164,7 @@ export function effectiveRole(manifestDoc: unknown, role: string, repoName?: str
   checkRole(base, `policy.roles.${role}`);
   checkMcpNames(manifestDoc, base, `policy.roles.${role}`);
   base.write = { ...base.write, deny: [...base.write.deny, ...ENGINE_WRITE_DENIES] };
+  base.read = { ...base.read, deny: [...base.read.deny, ...ENGINE_READ_DENIES] };
   if (repoName === undefined) return base;
   const repos = Array.isArray(manifestDoc.repos) ? manifestDoc.repos : [];
   const repo = repos.find((r) => isObj(r) && r.name === repoName) as Record<string, unknown> | undefined;

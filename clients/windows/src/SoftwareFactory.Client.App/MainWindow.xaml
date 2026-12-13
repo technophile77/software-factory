@@ -82,6 +82,19 @@
                         <TextBlock Text="{Binding SignInCode, StringFormat='Your sign-in code: {0}'}" FontWeight="SemiBold" />
                         <Button Content="Open github.com/login/device" Command="{Binding OpenSignInCommand}" HorizontalAlignment="Left" />
                     </StackPanel>
+                    <StackPanel Visibility="{Binding CodeVisible, Converter={StaticResource Visible}}" Margin="0,6,0,0">
+                        <TextBlock Text="{Binding CodeMessage}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBox Text="{Binding TypedCode, UpdateSourceTrigger=PropertyChanged}" Width="90" MaxLength="7"
+                                     InputScope="Number" AutomationProperties.Name="Authenticator code">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Command="{Binding SubmitCodeCommand}" />
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <Button Content="Sign in" Command="{Binding SubmitCodeCommand}" Margin="6,0,0,0" />
+                            <Button Content="Sign in with GitHub instead" Command="{Binding UseGitHubCommand}" Margin="6,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
                     <TextBlock Text="From the analyst:" Foreground="{DynamicResource Brush.Muted}" Margin="0,6,0,0" />
                     <TextBox Style="{StaticResource EngineText}" Text="{Binding About, Mode=OneWay}" />
                     <TextBox Style="{StaticResource EngineText}" Text="{Binding ItemText, Mode=OneWay}" />
@@ -132,6 +145,19 @@
                 </DockPanel>
                 <Button Content="Open github.com/login/device to sign in" Command="{Binding OpenSignInCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
                         Visibility="{Binding SignInNeeded, Converter={StaticResource Visible}}" />
+                <StackPanel Visibility="{Binding CodeNeeded, Converter={StaticResource Visible}}" Margin="0,4,0,0">
+                    <TextBlock Text="{Binding CodeMessage}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBox Text="{Binding TypedCode, UpdateSourceTrigger=PropertyChanged}" Width="90" MaxLength="7"
+                                 InputScope="Number" AutomationProperties.Name="Authenticator code">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Command="{Binding SubmitCodeCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
+                        <Button Content="Sign in" Command="{Binding SubmitCodeCommand}" Margin="6,0,0,0" />
+                        <Button Content="Sign in with GitHub instead" Command="{Binding UseGitHubCommand}" Margin="6,0,0,0" />
+                    </StackPanel>
+                </StackPanel>
                 <ItemsControl ItemsSource="{Binding ProjectLines}" Margin="0,4,0,0">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>

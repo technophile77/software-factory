@@ -10,6 +10,7 @@ import { splitRung } from "../config/ladder";
 import type { RolePolicy } from "../policy/role-policy";
 import { type EntryKind, toolLine } from "./live-transcript";
 import type { AgentSdk, CanUseTool, FactoryTool, PreToolUseHook, SdkMessage, SessionOptions, SpawnOptions, SpawnedProcess, UserTurn } from "./sdk";
+import { OWNER_2FA_CREDENTIAL } from "../secrets";
 
 /** Where the worktree is mounted in every agent container. */
 export const WORKSPACE = "/workspace";
@@ -186,6 +187,9 @@ function patternPrefixRefusal(root: string, baseRel: string, pattern: string, mu
  */
 /** The tool Claude Code offers the model for a session's structured result. */
 export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
+
+/** F-031 FR-14: what a command may not name, lower case: the code state file and the secret's credential store item both carry it. */
+const OWNER_SECRET_WORDS = [OWNER_2FA_CREDENTIAL];
 
 /** Full-shell roles until Beta (Role policy v2.7, F-015 FR-3, SR-1): `commands` doesn't limit their `Bash`. */
 export const FULL_SHELL_ROLES: readonly string[] = ["software-developer", "test-engineer"];
@@ -420,6 +424,8 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
       if (mcp.has(`mcp__${FACTORY_SERVER}__run_tests`) && runsTests(cmd, host?.testCommand)) return deny("run tests with the run_tests tool, not a shell command");
       // Role policy v2.14: a role that has Edit or Write never edits through the shell, so the owner isn't asked to hold one.
       if ((builtins.has("Edit") || builtins.has("Write")) && editsFiles(cmd)) return deny(`this command changes files through the shell. ${WRITE_NOT_SHELL}`);
+      // F-031 FR-14: no agent command names the owner's sign-in secret or its state file.
+      if (OWNER_SECRET_WORDS.some((w) => cmd.toLowerCase().includes(w))) return deny("the owner's sign-in secret is never an agent's to read");
       const fullShell = host !== undefined && FULL_SHELL_ROLES.includes(policy.role);
       if (!fullShell) {
         const program = cmd.split(/\s+/)[0] ?? "";

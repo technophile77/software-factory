@@ -133,7 +133,9 @@ import { InterviewTools, ResearchConfig, createInterviewTools } from "./intervie
 import { FileLogger, Logger } from "./log";
 import { OsApi, realOsApi } from "./os/ffi";
 import { Children, osParent, osStartOrder } from "./proc";
-import { CredentialStore, MODEL_CREDENTIAL, OsCredentialStore, SecretError, factoryOwnerTokenName, factoryTokenName } from "./secrets";
+import { CredentialStore, MODEL_CREDENTIAL, OsCredentialStore, SecretError, factoryOwnerTokenName, factoryTokenName, ownerCodeSlot } from "./secrets";
+import { OwnerCodes, type SecretSlot } from "./owner-codes/codes";
+import { CodesControl, type CodesOwner } from "./owner-codes/control";
 import { SecurityAlert, fileDecisionItem, fileSecurityItem } from "./state/inbox";
 import { READINESS_STAGE, analystStReviewTurn, analystReturnTurn, correctionTurn, stReviewResolution, recordedOnly, records, reviewerTurn } from "./st-review/flow";
 import { findingRef, plain, renderReport } from "./st-review/render";
@@ -207,6 +209,8 @@ export interface EngineOptions {
   semgrep?: { program: string };
   gitPath?: string;
   credentials?: CredentialStore;
+  /** F-031: where the owner's authenticator secret is kept (tests); default, the OS credential store. */
+  codeSlot?: SecretSlot;
   /** A GitHub client, or the base URLs of a fake GitHub. */
   github?: GitHubClient | { webBase?: string; apiBase?: string };
   clock?: Clock;
@@ -462,6 +466,12 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   for (const r of interruptedAtStart) log.warn(`Run ${r.id} (${r.role}, ${r.feature}) was interrupted; it will resume without counting a retry.`);
   const credentials = o.credentials ?? new OsCredentialStore(() => osApi.credentials());
   const github: GitHubClient = o.github && "requestDeviceCode" in o.github ? o.github : new HttpGitHub({ ...(o.github ?? {}), log });
+  // F-031: the owner's authenticator codes, one set for the whole engine (SR-9).
+  const ownerCodes = new OwnerCodes(home, o.codeSlot ?? ownerCodeSlot(() => osApi.credentials()), clock, (e, detail) => {
+    if (e === "locked" || e === "stopped") log.warn(`Sign-in codes: ${detail}`);
+    else log.info(`Sign-in codes: ${detail}`);
+  });
+  let codesControl: CodesControl | null = null;
   // Pushes and fetches go only to the GitHub the engine was given (SR-1). A
   // loopback http base can come only from these in-process options.
   let gitBase: string;
@@ -1695,6 +1705,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
         : null),
       cancelFeature: (f, reason) => cancelFeature(p, f, reason),
       reviewLinks: () => (reviewLinks ? linkControl(p) : null),
+      codes: () => codesFor(),
       delegation: () => delegationControl(p),
       evaluate: (req) => evaluateModel(p, req),
       calibrate: (role) => requestCalibration(p, role),
@@ -3277,6 +3288,20 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     },
   });
 
+  /**
+   * F-031 FR-2: setup and reset sign in as the owner every project pins; with
+   * projects pinning different owners there is no one account, so none.
+   */
+  function codesOwner(): CodesOwner | null {
+    const ps = projects.map((q) => (q.name ? pins.get(q.name) : null)).filter((x): x is NonNullable<typeof x> => !!x);
+    const ids = new Set(ps.map((x) => x.owner.github_id));
+    if (ids.size !== 1) return null;
+    const first = ps[0]!;
+    const login = ps.flatMap((x) => x.allowed_repo_owners).find((a) => a.id === first.owner.github_id)?.login ?? "owner";
+    return { githubId: first.owner.github_id, oauthClientId: first.owner.oauth_client_id, login };
+  }
+  const codesFor = (): CodesControl => (codesControl ??= new CodesControl(ownerCodes, github, clock, log, codesOwner));
+
   /** Phase 3 for one project: its sessions, channel and engine.json (FR-4). Throws when the channel can't be served. */
   async function serveProject(p: Project): Promise<void> {
     // F-021 FR-18: a project held for a pinned-key change keeps a channel for its hold item only.
@@ -3285,16 +3310,16 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     const pin = pins.get(p.name!)!;
     // SR-8: a held project's console always signs in as the owner pinned before the change, whatever the changed manifest says.
     const signInSetting: InterviewSignIn = held ? { every: "session" } : interviewSignIn(p.manifest);
-    p.sessions = new SessionManager(held ? pin.name : p.manifest.name, { githubId: pin.owner.github_id, oauthClientId: pin.owner.oauth_client_id }, github, clock, log, async (fid, no, signIn) => {
+    p.sessions = new SessionManager(held ? pin.name : p.manifest.name, { githubId: pin.owner.github_id, oauthClientId: pin.owner.oauth_client_id }, github, clock, log, async (fid, no, signIn, method) => {
       const f = p.features.get(fid);
       if (f?.chainIntact) {
         // Without sign-in nothing proves who is answering, so the record doesn't claim the owner approved.
         const entry = signIn
-          ? { type: "session_approved", session: no, owner_id: pin.owner.github_id }
+          ? { type: "session_approved", session: no, owner_id: pin.owner.github_id, method: method ?? "github" }
           : { type: "session_opened_without_sign_in", session: no, sign_in: signInSetting };
         await f.exclusive(() => f.append([entry], "session approved"));
       }
-    }, signInSetting);
+    }, signInSetting, held ? undefined : ownerCodes);
     const handler = methods(channelFor(p), controlFor(p), clock);
     const onConnection = (c: Conn) => {
       p.conns.add(c);

@@ -12,6 +12,7 @@ import { consoleAnswer, inboxPrivate } from "./inbox-local";
 import { modelEval } from "./model-eval";
 import { prRecord } from "./pr-record";
 import { reviewLinks } from "./review-links";
+import { owner2fa } from "./owner-2fa";
 import { calibrationResult, calibrationTask, replayRecord, roleHistory, runReview, transcriptSet, tuningMetrics } from "./tuning";
 import { webReaderAnswer } from "./web-reader-answer";
 import { ciChange } from "../ci/item";
@@ -48,6 +49,7 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "mcp-server-record-1": mcpServerRecord,
   "ci-change-1": ciChange,
   "review-links-1": reviewLinks,
+  "owner-2fa-1": owner2fa,
   // F-027: the delegation table, the precedents, the pause, and the orchestrator's decide report (Agent report v1.9).
   "decision-delegation-1": decisionDelegation,
   "decision-precedents-1": decisionPrecedents,

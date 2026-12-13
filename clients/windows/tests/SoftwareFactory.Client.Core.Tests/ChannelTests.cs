@@ -153,6 +153,19 @@ public class ChannelSafetyTests
     }
 
     [Fact]
+    public async Task SignIn_ACodeSignInIsReadAndOnlySixDigitsAreSent()
+    {
+        await using var engine = new FakeEngine((m, _) => new { session = new string('b', 32), approval = new { method = "totp", github = true } });
+        await using var client = new ProjectClient(new RpcConnection(await new TcpOpener().OpenAsync($"tcp:{engine.Port}", 1, default)));
+        var opened = await client.InboxOpenAsync();
+        Assert.True(opened.SignIn!.ByCode);
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SubmitCodeAsync(opened.Session, "12345a"));
+
+        engine.Handler = (m, _) => new { approval = new { method = "totp", github = true } };
+        await Assert.ThrowsAsync<BadResponseException>(() => client.UseGitHubAsync(opened.Session));
+    }
+
+    [Fact]
     public async Task Connection_AFrameOverOneMebibyteClosesIt()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);

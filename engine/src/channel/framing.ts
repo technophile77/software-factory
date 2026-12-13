@@ -9,13 +9,20 @@ export class RpcError extends Error {
 
 /** A connected peer that passed the access checks, whatever the transport. */
 export interface Conn {
+  /** The peer's process id, as the transport's access check read it (F-031 FR-6 binds code sessions to it). */
+  pid?: number;
   write(data: Buffer): void;
   close(): void;
   onData(cb: (b: Buffer) => void): void;
   onClose(cb: () => void): void;
 }
 
-export type Handler = (method: string, params: Record<string, unknown>) => Promise<unknown>;
+/** Who is calling: the connection's peer process, when the transport knows it. */
+export interface CallContext {
+  pid?: number;
+}
+
+export type Handler = (method: string, params: Record<string, unknown>, ctx?: CallContext) => Promise<unknown>;
 
 function line(msg: unknown): Buffer {
   return Buffer.from(JSON.stringify(msg) + "\n", "utf8");
@@ -91,7 +98,7 @@ export function serve(conn: Conn, handle: Handler, onError: (e: unknown) => void
       return send({ jsonrpc: "2.0", id, error: { code: RPC.invalidParams, message: "params must be an object." } });
     }
     try {
-      const result = await handle(m.method, (m.params ?? {}) as Record<string, unknown>);
+      const result = await handle(m.method, (m.params ?? {}) as Record<string, unknown>, { pid: conn.pid });
       send({ jsonrpc: "2.0", id, result });
     } catch (e) {
       if (e instanceof RpcError) {

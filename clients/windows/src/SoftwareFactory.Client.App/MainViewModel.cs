@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SoftwareFactory.Client.Core.Channel;
 using SoftwareFactory.Client.Core.State;
 using SoftwareFactory.Client.Core.Text;
 
@@ -44,6 +45,8 @@ public sealed class MainViewModel : ObservableObject
         ToggleTranscriptCommand = new RelayCommand(() => TranscriptOn = !TranscriptOn);
         OpenSignInCommand = new RelayCommand(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Core.Channel.SignIn.DeviceUri) { UseShellExecute = true }));
         SelectTabCommand = new RelayCommand<string>(t => SelectedTab = int.Parse(t!, CultureInfo.InvariantCulture));
+        SubmitCodeCommand = new AsyncRelayCommand(SubmitCodeAsync);
+        UseGitHubCommand = new AsyncRelayCommand(UseGitHubAsync);
         ProjectFilters.Add(AllProjects);
     }
 
@@ -72,6 +75,58 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>True while any project waits for the owner's GitHub sign-in.</summary>
     public bool SignInNeeded { get => _signInNeeded; private set => SetProperty(ref _signInNeeded, value); }
+
+    private bool _codeNeeded;
+    private string _typedCode = string.Empty;
+    private string _codeMessage = SignInWords.Prompt;
+
+    /// <summary>F-031 FR-12: true while a project waits for the owner's authenticator code (or GitHub).</summary>
+    public bool CodeNeeded { get => _codeNeeded; private set => SetProperty(ref _codeNeeded, value); }
+
+    /// <summary>The code as typed; cleared once sent, and never kept anywhere else.</summary>
+    public string TypedCode { get => _typedCode; set => SetProperty(ref _typedCode, value); }
+
+    /// <summary>The prompt, or why the last code didn't sign in, in the app's own words.</summary>
+    public string CodeMessage { get => _codeMessage; private set => SetProperty(ref _codeMessage, value); }
+
+    public IAsyncRelayCommand SubmitCodeCommand { get; }
+    public IAsyncRelayCommand UseGitHubCommand { get; }
+
+    /// <summary>One sign-in at a time (F-030 FR-11): the first project waiting for a code.</summary>
+    private ProjectSession? WaitingForCode() =>
+        _state.Projects.FirstOrDefault(p => p.Snapshot is { State: ProjectConnection.SignInNeeded, SignIn.ByCode: true });
+
+    private async Task SubmitCodeAsync()
+    {
+        var typed = TypedCode;
+        TypedCode = string.Empty;
+        var p = WaitingForCode();
+        if (p is null) return;
+        try
+        {
+            var failed = await p.SubmitCodeAsync(typed);
+            CodeMessage = failed ?? SignInWords.Prompt;
+        }
+        catch (Exception e) when (e is EngineAwayException or System.IO.IOException or BadResponseException or RpcException)
+        {
+            CodeMessage = "The engine didn't answer; try again.";
+        }
+    }
+
+    private async Task UseGitHubAsync()
+    {
+        var p = WaitingForCode();
+        if (p is null) return;
+        try
+        {
+            await p.UseGitHubAsync();
+            CodeMessage = SignInWords.Prompt;
+        }
+        catch (Exception e) when (e is EngineAwayException or System.IO.IOException or BadResponseException or RpcException)
+        {
+            CodeMessage = "GitHub's sign-in couldn't start; try again.";
+        }
+    }
 
     /// <summary>The engine's state in the app's words: connected, or the reconnect countdown (FR-9).</summary>
     public string EngineLine { get => _engineLine; private set => SetProperty(ref _engineLine, value); }
@@ -190,7 +245,8 @@ public sealed class MainViewModel : ObservableObject
 
         var snaps = projects.Select(p => p.Snapshot).ToList();
         Sync(ProjectLines, snaps.Select(s => ProjectLine(s, now)).ToList(), s => s);
-        SignInNeeded = snaps.Any(s => s.State == ProjectConnection.SignInNeeded);
+        SignInNeeded = snaps.Any(s => s.State == ProjectConnection.SignInNeeded && s.SignIn is { ByCode: false });
+        CodeNeeded = snaps.Any(s => s.State == ProjectConnection.SignInNeeded && s.SignIn is { ByCode: true });
 
         var shown = snaps.Where(s => Shown(s.Name)).ToList();
         var status = shown.SelectMany(s => (s.Status?.Features ?? []).Select(f =>
@@ -254,6 +310,7 @@ public sealed class MainViewModel : ObservableObject
         ProjectConnection.Connecting => $"{s.Name}: connecting",
         ProjectConnection.Connected => $"{s.Name}: connected",
         ProjectConnection.Away => $"{s.Name}: engine away, reconnecting in {Seconds(s.RetryAt, now)} (attempt {s.Attempt}){(s.Stale ? " (stale)" : "")}",
+        ProjectConnection.SignInNeeded when s.SignIn is { ByCode: true } => $"{s.Name}: sign in to see this project (a code from your authenticator app, or GitHub)",
         ProjectConnection.SignInNeeded => $"{s.Name}: sign in to see this project (code {s.SignIn?.UserCode})",
         ProjectConnection.Held => $"{s.Name}: on hold: {s.Detail}",
         ProjectConnection.Refused => $"{s.Name}: not connected: {s.Detail}",
