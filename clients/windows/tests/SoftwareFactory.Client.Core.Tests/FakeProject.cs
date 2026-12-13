@@ -20,6 +20,9 @@ public sealed class FakeProject
     /// <summary>F-031 FR-13: sent as <c>clock_off_s</c> with a refused code when set.</summary>
     public int? ClockOffS { get; set; }
     public int Opened;
+    /// <summary>What <c>engine.status</c> lists; the real engine reports channel 1.2 and these.</summary>
+    public string[] Capabilities { get; set; } = ["inbox", "transcript"];
+    public string Version { get; set; } = "1.2";
 
     public object? Handle(string method, JsonElement p)
     {
@@ -33,8 +36,8 @@ public sealed class FakeProject
         {
             case "engine.status":
                 return Held is null
-                    ? new { version = "1.16", capabilities = new[] { "transcript" }, uptime_s = 1, features = Activities.Select(a => new { id = a.Key, stage = "requirements_interview", active_agents = 0, activity = a.Value }).ToArray() }
-                    : new { version = "1.16", capabilities = new[] { "transcript" }, uptime_s = 1, features = Array.Empty<object>(), held = new { reason = Held } };
+                    ? new { version = Version, capabilities = Capabilities, uptime_s = 1, features = Activities.Select(a => new { id = a.Key, stage = "requirements_interview", active_agents = 0, activity = a.Value }).ToArray() }
+                    : new { version = Version, capabilities = Capabilities, uptime_s = 1, features = Array.Empty<object>(), held = new { reason = Held } };
             case "inbox.open":
                 var s = $"{Interlocked.Increment(ref Opened):x32}";
                 lock (Sessions) Sessions.Add(s);
