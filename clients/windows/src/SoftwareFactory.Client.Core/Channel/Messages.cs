@@ -35,15 +35,23 @@ public sealed partial record EngineStatus(string Version, IReadOnlySet<string> C
     private static partial Regex Capability();
 }
 
-/// <summary>GitHub's device sign-in for a session (channel v1.2), checked as the contract requires before it is shown.</summary>
-public sealed partial record SignIn(string UserCode, Uri VerificationUri, DateTimeOffset? ExpiresAt)
+/// <summary>
+/// A session's sign-in, checked as the contract requires before it is shown: GitHub's device
+/// sign-in (channel v1.2), or, with the owner's codes set up, an authenticator code with
+/// GitHub as the other option (channel v1.17, F-031 FR-4, FR-12).
+/// </summary>
+public sealed partial record SignIn(string UserCode, Uri? VerificationUri, DateTimeOffset? ExpiresAt, bool ByCode = false)
 {
     /// <summary>The only address the app will open, and only on the owner's click (SR-1).</summary>
     public const string DeviceUri = "https://github.com/login/device";
 
+    /// <summary>A code from the owner's authenticator app, or GitHub if the owner picks it.</summary>
+    public static readonly SignIn Code = new(string.Empty, null, null, ByCode: true);
+
     internal static SignIn Parse(JsonElement a)
     {
         Read.Obj(a, "approval");
+        if (Read.Has(a, "method") && Read.Field(a, "method").GetString() == "totp") return Code;
         var code = Read.Field(a, "user_code").GetString();
         var uri = Read.Field(a, "verification_uri").GetString();
         if (code is null || !UserCodePattern().IsMatch(code) || uri != DeviceUri)
@@ -51,8 +59,14 @@ public sealed partial record SignIn(string UserCode, Uri VerificationUri, DateTi
         return new SignIn(code, new Uri(DeviceUri), Read.Time(a, "expires_at"));
     }
 
+    /// <summary>F-031 FR-1: what a typed code must be before it is sent.</summary>
+    public static bool IsCode(string typed) => SixDigits().IsMatch(typed);
+
     [GeneratedRegex("^[A-Z0-9]{4}-[A-Z0-9]{4}$")]
     private static partial Regex UserCodePattern();
+
+    [GeneratedRegex("^[0-9]{6}$")]
+    private static partial Regex SixDigits();
 }
 
 /// <summary>A session from <c>inbox.open</c> or <c>interview.open</c>: approved unless <see cref="SignIn"/> is set.</summary>

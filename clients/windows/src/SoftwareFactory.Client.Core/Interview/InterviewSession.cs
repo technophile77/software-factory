@@ -36,6 +36,14 @@ public sealed class InterviewSession(ProjectSession project, string feature, str
     public Task<bool> AwaitApprovalAsync(int waitSeconds, CancellationToken cancel = default) =>
         Project.Client.AwaitApprovalAsync(session, waitSeconds, cancel);
 
+    /// <summary>F-031: signs the waiting session in with the owner's code; null once signed in, otherwise why not.</summary>
+    public Task<string?> SubmitCodeAsync(string code, CancellationToken cancel = default) =>
+        SignInWords.SubmitAsync(() => Project.Client.SubmitCodeAsync(session, code, cancel));
+
+    /// <summary>F-031: the owner chose GitHub; returns its device sign-in.</summary>
+    public Task<SignIn> UseGitHubAsync(CancellationToken cancel = default) =>
+        Project.Client.UseGitHubAsync(session, cancel);
+
     /// <summary>The next item, or null when nothing waits.</summary>
     public Task<InterviewItem?> NextAsync(CancellationToken cancel = default) =>
         Project.Client.InterviewNextAsync(session, NextWaitSeconds, cancel);

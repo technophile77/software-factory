@@ -314,7 +314,15 @@ export class Channel {
         startedAt = data.started_at;
       }
       const refusal = code === -32009 ? parseRefusal(data) : undefined;
-      throw new ChannelFailure(code, message, { sent: true, answered: true, ...(startedAt ? { startedAt } : {}), ...(refusal ? { refusal } : {}) });
+      const d = typeof data === "object" && data !== null ? data : {};
+      const tries = code === -32011 && Number.isInteger(d.attempts_left) && (d.attempts_left as number) >= 0 && (d.attempts_left as number) <= 100 ? (d.attempts_left as number) : undefined;
+      const until = code === -32012 && typeof d.until === "string" && TIMESTAMP_RE.test(d.until) ? d.until : undefined;
+      const off = (code === -32011 || code === -32012) && Number.isInteger(d.clock_off_s) && Math.abs(d.clock_off_s as number) <= 10 ** 9 ? (d.clock_off_s as number) : undefined;
+      throw new ChannelFailure(code, message, {
+        sent: true, answered: true, ...(startedAt ? { startedAt } : {}), ...(refusal ? { refusal } : {}),
+        ...(tries !== undefined ? { codeTries: tries } : {}), ...(until ? { lockedUntil: until } : {}),
+        ...(off !== undefined ? { clockOffS: off } : {}),
+      });
     }
     if (!("result" in msg)) throw new ChannelFailure("bad_response", "The engine's answer has no result.", { sent: true });
     return msg.result;

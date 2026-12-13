@@ -17,7 +17,7 @@ export const SERVED_CHANNEL_VERSION = "1.2";
  * reporting 1.2, because it doesn't serve v1.3's advisor yet. `inbox` is v1.6's console answers (F-021,
  * H-0245).
  */
-export const CAPABILITIES: readonly string[] = ["document", "inbox", "transcript", "issue", "cancel", "held", "review_link", "delegation", "model_evaluation", "calibration", "project_evaluation", "model_use"];
+export const CAPABILITIES: readonly string[] = ["document", "inbox", "transcript", "issue", "cancel", "held", "review_link", "delegation", "model_evaluation", "calibration", "project_evaluation", "model_use", "owner_codes"];
 
 export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const FEATURE_ID_RE = /^F-(\d{3,6})$/;
@@ -45,6 +45,12 @@ export const RPC = {
   projectHeld: -32010,
   /** Channel v1.4 (H-0105): a feature.start document the engine won't store; `data` names lines and rules only. */
   documentRefused: -32009,
+  /** Channel v1.17 (F-031 H-0326): a wrong authenticator code; `data.attempts_left` before the lock. */
+  codeInvalid: -32011,
+  /** Channel v1.17: codes are refused until `data.until` after too many wrong ones (FR-8). */
+  codeLocked: -32012,
+  /** Channel v1.17: codes aren't set up, or stopped after 100 wrong ones; sign in with GitHub. */
+  codesOff: -32013,
 } as const;
 
 /** The one message -32008 carries, so a refusal never tells the client what was found or where. */

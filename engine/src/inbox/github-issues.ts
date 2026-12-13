@@ -1,3 +1,4 @@
+import { githubClock } from "../clock-skew";
 import { GitHubError, GitHubUnreachable, checkBase } from "../github";
 import type { Logger } from "../log";
 
@@ -108,6 +109,7 @@ export class HttpIssues implements IssuesApi {
     } catch (e) {
       throw new GitHubUnreachable((e as Error)?.name ?? "network error");
     }
+    githubClock.note(res.headers.get("date"));
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > MAX_RESPONSE) throw new GitHubError("GitHub's answer is too large");
     let parsed: unknown = null;

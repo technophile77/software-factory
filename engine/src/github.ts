@@ -3,6 +3,7 @@ import {
   DEVICE_GRANT_TYPE, DEVICE_VERIFICATION_URI, GITHUB_API_BASE, GITHUB_WEB_BASE, MAX_DEVICE_EXPIRES_S, USER_CODE_RE,
 } from "./constants";
 import { Logger } from "./log";
+import { githubClock } from "./clock-skew";
 
 export class GitHubError extends Error {
   override name = "GitHubError";
@@ -133,6 +134,7 @@ export class HttpGitHub implements GitHubClient {
     } catch (e) {
       throw new GitHubUnreachable(networkDetail(e));
     }
+    githubClock.note(res.headers.get("date"));
     const reader = res.body?.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;

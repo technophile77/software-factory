@@ -33,6 +33,10 @@ public sealed class InterviewViewModel : ObservableObject, IAsyncDisposable
     private bool _takeoverVisible;
     private string _signInCode = string.Empty;
     private bool _signInVisible;
+    private bool _codeVisible;
+    private string _typedCode = string.Empty;
+    private string _codeMessage = SignInWords.Prompt;
+    private TaskCompletionSource<SignIn?>? _codeDone;
 
     public InterviewViewModel(ProjectSession project, string feature)
     {
@@ -44,6 +48,8 @@ public sealed class InterviewViewModel : ObservableObject, IAsyncDisposable
         TakeoverCommand = new AsyncRelayCommand(() => OpenAsync(takeover: true));
         OpenSignInCommand = new RelayCommand(OpenSignIn);
         NextCommand = new AsyncRelayCommand(NextAsync);
+        SubmitCodeCommand = new AsyncRelayCommand(SubmitCodeAsync);
+        UseGitHubCommand = new AsyncRelayCommand(UseGitHubAsync);
         _ = OpenAsync(takeover: false);
     }
 
@@ -69,6 +75,13 @@ public sealed class InterviewViewModel : ObservableObject, IAsyncDisposable
     public bool TakeoverVisible { get => _takeoverVisible; private set => SetProperty(ref _takeoverVisible, value); }
     public string SignInCode { get => _signInCode; private set => SetProperty(ref _signInCode, value); }
     public bool SignInVisible { get => _signInVisible; private set => SetProperty(ref _signInVisible, value); }
+    public IAsyncRelayCommand SubmitCodeCommand { get; }
+    public IAsyncRelayCommand UseGitHubCommand { get; }
+    /// <summary>F-031 FR-12: the code box, shown while the interview's sign-in takes a code.</summary>
+    public bool CodeVisible { get => _codeVisible; private set => SetProperty(ref _codeVisible, value); }
+    /// <summary>The code as typed; cleared once sent and never kept.</summary>
+    public string TypedCode { get => _typedCode; set => SetProperty(ref _typedCode, value); }
+    public string CodeMessage { get => _codeMessage; private set => SetProperty(ref _codeMessage, value); }
 
     private async Task OpenAsync(bool takeover)
     {
@@ -78,6 +91,16 @@ public sealed class InterviewViewModel : ObservableObject, IAsyncDisposable
             if (_session is not null) await _session.DisposeAsync();
             var (session, signIn) = await InterviewSession.OpenAsync(_project, Feature, takeover);
             _session = session;
+            if (signIn is { ByCode: true })
+            {
+                _codeDone = new TaskCompletionSource<SignIn?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                CodeMessage = SignInWords.Prompt;
+                CodeVisible = true;
+                Status = "Sign in to answer.";
+                signIn = await _codeDone.Task;
+                CodeVisible = false;
+                _codeDone = null;
+            }
             if (signIn is not null)
             {
                 SignInCode = signIn.UserCode;
@@ -193,6 +216,41 @@ public sealed class InterviewViewModel : ObservableObject, IAsyncDisposable
     }
 
     // Only the contract's fixed address, and only on the owner's click (SR-1).
+    private async Task SubmitCodeAsync()
+    {
+        var typed = new string(TypedCode.Where(c => !char.IsWhiteSpace(c)).ToArray());
+        TypedCode = string.Empty;
+        if (_session is null || _codeDone is null) return;
+        if (!SignIn.IsCode(typed))
+        {
+            CodeMessage = "A code is the 6 digits your authenticator app shows.";
+            return;
+        }
+        try
+        {
+            var failed = await _session.SubmitCodeAsync(typed);
+            if (failed is null) _codeDone.TrySetResult(null);
+            else CodeMessage = failed;
+        }
+        catch (Exception e) when (e is EngineAwayException or System.IO.IOException or BadResponseException or RpcException)
+        {
+            CodeMessage = "The engine didn't answer; try again.";
+        }
+    }
+
+    private async Task UseGitHubAsync()
+    {
+        if (_session is null || _codeDone is null) return;
+        try
+        {
+            _codeDone.TrySetResult(await _session.UseGitHubAsync());
+        }
+        catch (Exception e) when (e is EngineAwayException or System.IO.IOException or BadResponseException or RpcException)
+        {
+            CodeMessage = "GitHub's sign-in couldn't start; try again.";
+        }
+    }
+
     private static void OpenSignIn() =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SignIn.DeviceUri) { UseShellExecute = true });
 

@@ -12,6 +12,7 @@ import type { ConsoleResult } from "../inbox/store";
 import type { InboxRecord } from "../inbox/model";
 import type { PrivateDetail } from "../inbox/local";
 import { CONSOLE_PREFIX, SessionManager } from "./sessions";
+import type { CodesControl } from "../owner-codes/control";
 import { CalibrationRefused } from "../calibration/calibrate";
 import { EvaluationNotNeeded, type EvalParts, type EvaluationSummary } from "../evaluation/evaluate";
 import { ENDPOINT_NAME_RE } from "../config/models";
@@ -79,6 +80,8 @@ export interface ProjectChannel {
    * background. Throws ModelUseRefused, with nothing filed, for an endpoint or model this PC doesn't have.
    */
   useModel?(req: { target: string; roles?: string[] }): Promise<{ pr: number; evaluations: string[]; calibrations: string[] }>;
+  /** F-031 (channel v1.17, H-0326): the owner's authenticator codes, engine-wide; absent on an engine without them. */
+  codes?(): CodesControl | null;
   /** Files the Security item behind a -32008 for a secret the scan found (H-0084). */
   secretRefused(where: string, found: SecretFound, feature?: string): Promise<void>;
 }
@@ -179,6 +182,11 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
     if (!i) throw new RpcError(RPC.unknown, "This project's inbox isn't available.");
     return i;
   };
+  const codes = (): CodesControl => {
+    const c = project.codes?.() ?? null;
+    if (!c) throw new RpcError(RPC.methodNotFound, "This engine has no authenticator codes.");
+    return c;
+  };
   const feature = (fid: unknown): FeatureInterview => {
     const f = project.feature(id(fid, "feature"));
     if (!f) throw new RpcError(RPC.unknown, "Unknown feature.");
@@ -212,7 +220,8 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
     if (!r || !h.shows(r)) throw new RpcError(RPC.unknown, "Unknown item.");
   };
 
-  return async (method, p) => {
+  return async (method, p, ctx) => {
+    const pid = ctx?.pid;
     const held = project.held?.() ?? null;
     if (held && !HELD_METHODS.has(method)) throw new RpcError(RPC.projectHeld, `${project.name} is on hold: ${held.reason}.`);
     switch (method) {
@@ -292,20 +301,20 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
         if (p.takeover !== undefined && typeof p.takeover !== "boolean") throw new RpcError(RPC.invalidParams, "takeover must be true or false.");
         // The Security item was filed when the tampering was found.
         if (!f.chainIntact) throw new RpcError(RPC.refused, REFUSED_MESSAGE);
-        return project.sessions.open(f.id, p.takeover === true);
+        return project.sessions.open(f.id, p.takeover === true, pid);
       }
       case "interview.awaitApproval":
         only(p, ["session", "wait_s"]);
-        return project.sessions.awaitApproval(p.session, waitS(p.wait_s, 900));
+        return project.sessions.awaitApproval(p.session, waitS(p.wait_s, 900), pid);
       case "interview.next": {
         only(p, ["session", "wait_s"]);
         const wait = waitS(p.wait_s, MAX_NEXT_WAIT_S);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         return { item: await next(feature(s.feature), s.shown, wait) };
       }
       case "interview.reply": {
         only(p, ["session", "item", "revision", "reply_id", "kind", "text"]);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         const f = feature(s.feature);
         const item = id(p.item, "item");
         const replyId = id(p.reply_id, "reply_id");
@@ -338,19 +347,19 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       }
       case "interview.close":
         only(p, ["session"]);
-        project.sessions.close(p.session);
+        project.sessions.close(p.session, pid);
         return { ok: true };
       // Channel v1.6 (F-021, H-0245): the owner answers inbox items in the console too.
       case "inbox.open":
         only(p, []);
-        return project.sessions.openConsole();
+        return project.sessions.openConsole(pid);
       case "inbox.close":
         only(p, ["session"]);
-        project.sessions.close(p.session);
+        project.sessions.close(p.session, pid);
         return { ok: true };
       case "engine.transcript": {
         only(p, ["session", "after"]);
-        project.sessions.approved(p.session);
+        project.sessions.approved(p.session, pid);
         const after = p.after;
         if (after !== undefined && (typeof after !== "number" || !Number.isSafeInteger(after) || after < 0)) {
           throw new RpcError(RPC.invalidParams, "after must be a non-negative integer.");
@@ -359,7 +368,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       }
       case "inbox.list": {
         only(p, ["session"]);
-        project.sessions.approved(p.session);
+        project.sessions.approved(p.session, pid);
         return {
           items: (await inbox().list()).filter((r) => !held || held.shows(r)).map((r) => ({
             id: r.id, kind: r.kind, title: r.title, ...(r.feature ? { feature: r.feature } : {}),
@@ -370,7 +379,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       }
       case "inbox.show": {
         only(p, ["session", "item"]);
-        project.sessions.approved(p.session);
+        project.sessions.approved(p.session, pid);
         await heldShows(inboxItem(p.item));
         const shown = await inbox().show(inboxItem(p.item));
         if (!shown) throw new RpcError(RPC.unknown, "Unknown item.");
@@ -382,7 +391,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       }
       case "inbox.answer": {
         only(p, ["session", "item", "rev", "action", "note", "reply_id", "option", "revert"]);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         const replyId = id(p.reply_id, "reply_id");
         const item = inboxItem(p.item);
         await heldShows(item);
@@ -408,7 +417,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       }
       case "inbox.confirm": {
         only(p, ["session", "item", "rev", "code"]);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         // A malformed code is a wrong code: it still ends the attempt (F-021 SR-2).
         const code = typeof p.code === "string" && CODE_RE.test(p.code) ? p.code : "-";
         await heldShows(inboxItem(p.item));
@@ -428,7 +437,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       case "precedents.list":
       case "precedents.remove": {
         only(p, method === "precedents.remove" ? ["session", "id"] : ["session"]);
-        project.sessions.approved(p.session);
+        project.sessions.approved(p.session, pid);
         const d = project.delegation?.();
         if (!d) throw new RpcError(RPC.unknown, "This engine doesn't delegate decisions.");
         if (method === "precedents.list") return { precedents: await d.precedents() };
@@ -443,7 +452,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       // Channel v1.13 (F-017 H-0211): the owner starts a model's isolation evaluation from the console; the report is an inbox item the owner approves or rejects.
       case "model.evaluate": {
         only(p, ["session", "endpoint", "role", "parts", "background", "roles"]);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         // Interview sessions are feature-bound; only the console may start an evaluation.
         if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "model.evaluate needs a console session (inbox.open).");
         const target = p.endpoint;
@@ -479,7 +488,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       // Channel v1.14 (F-002 A-22, A-24): the owner asks for a calibration; it is an inbox item the owner approves before anything runs.
       case "model.calibrate": {
         only(p, ["session", "role"]);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "model.calibrate needs a console session (inbox.open).");
         if (typeof p.role !== "string" || !ROLE_RE.test(p.role)) throw new RpcError(RPC.invalidParams, "role must be a role name.");
         if (!project.calibrate) throw new RpcError(RPC.unknown, "This engine doesn't calibrate roles.");
@@ -495,7 +504,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       // Channel v1.15 (F-002 A-32): the owner asks for the project's rating; it is filed as a decision when the evaluator finishes.
       case "project.evaluate": {
         only(p, ["session"]);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "project.evaluate needs a console session (inbox.open).");
         if (!project.rateProject) throw new RpcError(RPC.unknown, "This engine doesn't rate projects.");
         try {
@@ -508,7 +517,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       // Channel v1.16 (F-029 FR-5): the owner moves roles to an endpoint model; the manifest change is a config PR the owner merges.
       case "model.use": {
         only(p, ["session", "target", "roles"]);
-        const s = project.sessions.approved(p.session);
+        const s = project.sessions.approved(p.session, pid);
         if (!s.feature.startsWith(CONSOLE_PREFIX)) throw new RpcError(RPC.session, "model.use needs a console session (inbox.open).");
         const target = p.target;
         const slash = typeof target === "string" ? target.indexOf("/") : -1;
@@ -532,7 +541,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
       case "review_link.revoke":
       case "review_link.new": {
         only(p, method === "review_link.list" ? ["session"] : ["session", "feature"]);
-        project.sessions.approved(p.session);
+        project.sessions.approved(p.session, pid);
         const links = project.reviewLinks?.() ?? null;
         if (!links) throw new RpcError(RPC.unknown, "Review links are off: engine.yaml doesn't turn them on, or their port couldn't be used.");
         if (method === "review_link.list") return { links: links.list() };
@@ -545,6 +554,25 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
         if (!url) throw new RpcError(RPC.invalidParams, `${f.id} has no open spec sign-off.`);
         return { url };
       }
+      // Channel v1.17 (F-031 H-0326): sign in to a pending session with a code, or switch it to GitHub.
+      case "session.submitCode":
+        only(p, ["session", "code"]);
+        return project.sessions.submitCode(p.session, p.code, pid);
+      case "session.useGitHub":
+        only(p, ["session"]);
+        return project.sessions.useGitHub(p.session);
+      case "twofa.status":
+        only(p, []);
+        return codes().status();
+      case "twofa.begin":
+        only(p, ["action"]);
+        return codes().begin(p.action, pid);
+      case "twofa.await":
+        only(p, ["op", "wait_s"]);
+        return codes().await(p.op, waitS(p.wait_s, 900), pid);
+      case "twofa.confirm":
+        only(p, ["op", "code"]);
+        return codes().confirm(p.op, p.code, pid);
       default:
         throw new RpcError(RPC.methodNotFound, "Method not found.");
     }

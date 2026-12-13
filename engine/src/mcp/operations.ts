@@ -24,7 +24,8 @@ import { clean, fence, isWellFormed, quotesReply } from "./text";
 type Obj = Record<string, unknown>;
 export type Operation =
   | "status" | "start" | "list" | "open" | "approval" | "next" | "reply" | "state" | "close"
-  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation" | "calibrate" | "evaluate" | "use_model" | "evaluate_model";
+  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation" | "calibrate" | "evaluate" | "use_model" | "evaluate_model"
+  | "code" | "use_github" | "twofa_status" | "twofa_begin" | "twofa_await" | "twofa_confirm";
 
 /**
  * F-021: the session key a console session is kept under. Feature ids are
@@ -58,7 +59,18 @@ export const FIELDS: Record<Operation, readonly string[]> = {
   evaluate: ["feature"],
   use_model: ["feature", "target", "roles"],
   evaluate_model: ["feature", "target", "roles"],
+  // F-031 (channel v1.17): a code for the feature's pending session, or GitHub instead; codes setup and reset.
+  code: ["feature", "code"],
+  use_github: ["feature"],
+  twofa_status: [],
+  twofa_begin: ["action"],
+  twofa_await: ["op", "wait_s"],
+  twofa_confirm: ["op", "code"],
 };
+
+/** F-031 FR-1: six digits, nothing else, checked before anything is sent. */
+const SIX_DIGITS_RE = /^\d{6}$/;
+const TWOFA_OP_RE = /^[0-9a-f]{32}$/;
 
 /** F-027 (channel v1.12): what the console's delegation command may do. */
 const DELEGATION_DO = ["status", "pause", "resume", "precedents", "remove"];
@@ -151,7 +163,7 @@ export function validate(op: Operation, req: Obj): void {
     }
     if (req.issue !== undefined && !parseSourceIssue(req.issue)) throw new Refused("bad_request", "`issue` must be owner/repo#number.");
   }
-  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation", "calibrate", "evaluate", "use_model", "evaluate_model"].includes(op)) needId(req, "feature");
+  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation", "calibrate", "evaluate", "use_model", "evaluate_model", "code", "use_github"].includes(op)) needId(req, "feature");
   if (op === "use_model" && (typeof req.target !== "string" || !/^[a-z0-9][a-z0-9-]{0,40}\/[A-Za-z0-9][A-Za-z0-9._:@/-]{0,149}$/.test(req.target))) throw new Refused("bad_request", "`target` must be <endpoint>/<model>, such as lan/qwen3.");
   if (op === "evaluate_model" && (typeof req.target !== "string" || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(req.target))) throw new Refused("bad_request", "`target` must be an endpoint name or claude.");
   if ((op === "use_model" || op === "evaluate_model") && req.roles !== undefined && (!Array.isArray(req.roles) || !req.roles.length || req.roles.some((r) => typeof r !== "string" || !ROLE_RE.test(r)))) {
@@ -179,6 +191,10 @@ export function validate(op: Operation, req: Obj): void {
     if (req.note !== undefined && (typeof req.note !== "string" || req.note.length > MAX_INBOX_NOTE)) throw new Refused("bad_request", `\`note\` must be text up to ${MAX_INBOX_NOTE} characters.`);
     if (req.reply_id !== undefined) needId(req, "reply_id");
   }
+  if ((op === "code" || op === "twofa_confirm") && (typeof req.code !== "string" || !SIX_DIGITS_RE.test(req.code))) throw new Refused("bad_request", "`code` must be the 6 digits your authenticator app shows.");
+  if (op === "twofa_begin" && req.action !== "setup" && req.action !== "reset") throw new Refused("bad_request", "`action` must be setup or reset.");
+  if ((op === "twofa_await" || op === "twofa_confirm") && (typeof req.op !== "string" || !TWOFA_OP_RE.test(req.op))) throw new Refused("bad_request", "`op` must be the id twofa_begin returned.");
+  if (op === "twofa_await") waitS(req, 120, MAX_APPROVAL_WAIT_S);
   if (op === "inbox_confirm" && (typeof req.code !== "string" || req.code.length > 16)) throw new Refused("bad_request", "`code` must be the code the owner typed.");
   if (op === "reply" || op === "state") needId(req, "item");
   if (op === "next" || op === "reply") waitS(req);
@@ -203,10 +219,15 @@ function shown(item: Item | null): Obj {
 /** F-011 inbox item ids: kind letter, dash, four or more digits. */
 const INBOX_ID_RE = /^[A-Z]-\d{4,6}$/;
 
+/** F-031 SR-10: every code prompt says where the factory asks for codes, since a code typed anywhere else could be stolen. */
+export const CODE_PROMPT = "Enter the 6-digit code from your authenticator app (Authy), or type G to sign in with GitHub instead.\n"
+  + "The factory asks for this code only in the console and the Windows app.";
+
 function approval(a: unknown): Obj {
   // Shown only in the contract's exact form; anything else could send the
   // owner to a page or code the engine didn't get from GitHub.
   if (!isObj(a)) throw new ChannelFailure("bad_response", "The engine sent an invalid approval.", { sent: true });
+  if (a.method === "totp") return { approval: { method: "totp" }, approval_display: CODE_PROMPT };
   const { user_code: code, verification_uri: uri, expires_at: expires } = a;
   if (typeof code !== "string" || !USER_CODE_RE.test(code) || uri !== DEVICE_URI || typeof expires !== "string" || !TIMESTAMP_RE.test(expires)) {
     throw new ChannelFailure("bad_response", "The engine sent an invalid GitHub approval code.", { sent: true });
@@ -214,7 +235,7 @@ function approval(a: unknown): Obj {
   // A bare URL on its own line: terminals make it clickable, and F-018 shows no Markdown (issue #63's chat surface goes with the skill).
   const display = `Approve this interview session on GitHub (your phone is fine). Open this link:\n\n${DEVICE_URI}\n\n`
     + `Sign in as yourself and enter the code ${code}. It expires at ${expires}.`;
-  return { approval: { user_code: code, verification_uri: uri, expires_at: expires }, approval_display: display };
+  return { approval: { method: "github", user_code: code, verification_uri: uri, expires_at: expires }, approval_display: display };
 }
 
 export class Interview {
@@ -242,7 +263,7 @@ export class Interview {
     let replyId: string | undefined;
     try {
       validate(op, req);
-      if (op !== "status" && op !== "start" && op !== "list" && op !== "open" && op !== "state" && op !== "inbox_open" && op !== "cancel") this.session(req.feature as string);
+      if (op !== "status" && op !== "start" && op !== "list" && op !== "open" && op !== "state" && op !== "inbox_open" && op !== "cancel" && !op.startsWith("twofa_")) this.session(req.feature as string);
       if (!this.env.projectDir) {
         throw new Refused("no_project_dir", "Claude Code didn't say which project folder this chat is in, so the engine can't be found.");
       }
@@ -292,6 +313,10 @@ export class Interview {
         throw new Refused("calibrate_unsupported", "This engine can't calibrate roles; it needs an engine whose engine.json lists the "
           + "\"calibration\" capability (F-002, channel v1.14). Nothing was sent.");
       }
+      if ((op.startsWith("twofa_") || op === "code") && !where.capabilities.has("owner_codes")) {
+        throw new Refused("codes_unsupported", "This engine has no authenticator codes; it needs an engine whose engine.json lists the "
+          + "\"owner_codes\" capability (F-031, channel v1.17). Nothing was sent.");
+      }
       if (op.startsWith("inbox_") && !where.capabilities.has("inbox")) {
         throw new Refused("inbox_unsupported", "This engine can't take inbox answers in the console; it needs an engine whose "
           + "engine.json lists the \"inbox\" capability (F-021). Answer on the item's GitHub issue instead. Nothing was sent.");
@@ -335,6 +360,12 @@ export class Interview {
       case "evaluate": return this.evaluate(req, run);
       case "use_model": return this.useModel(req, run);
       case "evaluate_model": return this.evaluateModel(req, run);
+      case "code": return this.code(req, run);
+      case "use_github": return this.useGitHub(req, run);
+      case "twofa_status": return this.twofa(run, "twofa.status", {});
+      case "twofa_begin": return this.twofaBegin(req, run);
+      case "twofa_await": return this.twofaAwait(req, run);
+      case "twofa_confirm": return this.twofa(run, "twofa.confirm", { op: req.op, code: req.code });
     }
   }
 
@@ -524,6 +555,39 @@ export class Interview {
 
   private async inboxConfirm(req: Obj, run: Run): Promise<Obj> {
     return inboxOutcome(result(await this.sessionCall(req, run, "inbox.confirm", { item: req.item, rev: req.rev, code: req.code })));
+  }
+
+  // ---- F-031: authenticator codes ----
+
+  private async code(req: Obj, run: Run): Promise<Obj> {
+    const r = result(await this.sessionCall(req, run, "session.submitCode", { code: req.code }));
+    return { approved: r.approved === true };
+  }
+
+  private async useGitHub(req: Obj, run: Run): Promise<Obj> {
+    const r = result(await this.sessionCall(req, run, "session.useGitHub", {}));
+    return approval(r.approval);
+  }
+
+  private async twofa(run: Run, method: string, params: Obj): Promise<Obj> {
+    return result(await run.call(method, params));
+  }
+
+  private async twofaBegin(req: Obj, run: Run): Promise<Obj> {
+    const r = result(await run.call("twofa.begin", { action: req.action }));
+    if (typeof r.op !== "string" || !TWOFA_OP_RE.test(r.op)) throw new ChannelFailure("bad_response", "The engine sent an invalid setup id.", { sent: true });
+    return { op: r.op, ...approval(r.approval) };
+  }
+
+  private async twofaAwait(req: Obj, run: Run): Promise<Obj> {
+    const wait = run.capWait(waitS(req, 120, MAX_APPROVAL_WAIT_S));
+    const r = result(await run.call("twofa.await", { op: req.op, wait_s: wait }, wait));
+    if (r.reset === true) return { reset: true };
+    // Only an otpauth TOTP URI and a base32 secret are passed on to be drawn as a QR code (SR-5).
+    if (typeof r.uri !== "string" || !/^otpauth:\/\/totp\/[\x21-\x7e]{1,500}$/.test(r.uri) || typeof r.secret !== "string" || !/^[A-Z2-7]{32}$/.test(r.secret)) {
+      throw new ChannelFailure("bad_response", "The engine sent an invalid authenticator secret.", { sent: true });
+    }
+    return { uri: r.uri, secret: r.secret, expires_at: r.expires_at };
   }
 
   private async approval(req: Obj, run: Run): Promise<Obj> {
@@ -758,6 +822,9 @@ function errorDisplay(e: ChannelFailure, name: string | undefined): string {
   if (!e.answered || e.code === "wait_failed") return e.message;
   let lead = (name && ERROR_TEXT[name]) ?? `The engine refused the request (code ${String(e.code)}).`;
   if (e.startedAt) lead += ` It started at ${e.startedAt}.`;
+  if (e.codeTries !== undefined) lead += ` ${e.codeTries} more wrong ${e.codeTries === 1 ? "code locks" : "codes lock"} codes for a while.`;
+  if (e.lockedUntil) lead += ` Codes work again after ${e.lockedUntil}; G signs in with GitHub now.`;
+  if (e.clockOffS !== undefined) lead += ` Your PC's clock is ${Math.abs(e.clockOffS)} s off; codes depend on it.`;
   if (e.refusal) {
     const r = e.refusal;
     lead = `The engine refused the document, because ${DOC_REASONS[r.reason]}. Nothing was stored.`;
