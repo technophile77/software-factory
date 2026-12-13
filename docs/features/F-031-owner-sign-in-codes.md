@@ -1,7 +1,7 @@
 # Feature: Sign in with an authenticator code
 
 - **Id:** F-031
-- **Status:** In review (readiness gate passed; awaiting the owner's sign-off)
+- **Status:** Approved (v8, owner sign-off 2026-12-13 07:19Z, decision card)
 - **Requested by / date:** Alex, 2026-12-13 ("Can the factory use 2FA like
   authy for sign-ins from the factory owner?")
 - **Spec version:** 8
@@ -183,6 +183,7 @@ H-0326 and H-0328 to H-0330 approved (owner, 2026-12-13 07:17Z, decision card, a
 | 6 | 2026-12-13 | OQ-5 raised from the owner's question and decided: a code is asked once per sign-in, never per approval, at every level | Owner, 2026-12-13 05:06Z (decision card) |
 | 7 | 2026-12-13 | OQ-4 decided: the review link needs no code; FR-9, AC-9 and H-0327 removed (ids not reused) | Owner, 2026-12-13 06:52Z (decision card) |
 | 8 | 2026-12-13 | SR-2 to SR-11, A-1, H-0326, H-0328 to H-0330 approved as drafted; CC-1 written as engine code (FR-14) since agents' policy globs can't name the engine home; ADR 0043 written and ADR 0014 amended (H-0329); readiness gate passed | Owner, 2026-12-13 07:17Z (decision card) |
+| 8 | 2026-12-13 | Spec signed off; status Approved | Owner, 2026-12-13 07:19Z (decision card) |
 
 ## 13. Open questions for the owner
 
