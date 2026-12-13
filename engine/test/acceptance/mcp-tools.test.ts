@@ -252,6 +252,9 @@ describe("FR-15: inputs", () => {
       evaluate: ["feature"],
       use_model: ["feature", "roles", "target"],
       evaluate_model: ["feature", "roles", "target"],
+      // F-031: code sign-ins and `factory-engine 2fa`.
+      code: ["code", "feature"], use_github: ["feature"],
+      twofa_status: [], twofa_begin: ["action"], twofa_await: ["op", "wait_s"], twofa_confirm: ["code", "op"],
     });
   });
 });
