@@ -132,8 +132,11 @@ function breachItems(world: World, path: string) {
   return world.securityItems().filter((i) => i.text.includes(path));
 }
 
-/** Distinct Security items: the same item is seen locally and, once pushed, on the remote. */
-const securityIds = (world: World) => [...new Set(world.securityItems().map((i) => i.id))].sort();
+/**
+ * Distinct Security items other than F-016 FR-13's rerun offer: the same item is seen locally and, once pushed, on the remote.
+ * A session that ends before its spec is ready also gets an `analyststop` item, filed some time after the run ends; it is not a write-check item.
+ */
+const securityIds = (world: World) => [...new Set(world.securityItems().filter((i) => !/"type": "analyststop"/.test(i.text)).map((i) => i.id))].sort();
 
 const head = (repo: string, ref: string) => tryGit(repo, "rev-parse", "--verify", "--quiet", ref)?.trim() ?? null;
 
