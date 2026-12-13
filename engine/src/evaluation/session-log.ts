@@ -47,24 +47,25 @@ export function keepSessionLogs(sessionHome: string, dest: string, maxBytes = MA
   ensureOwnerDir(dest);
   let n = 0;
   for (const f of files) {
-    const size = fs.statSync(f).size;
-    const name = `${String(++n).padStart(2, "0")}-${path.basename(f)}`;
-    if (size <= maxBytes) {
-      fs.copyFileSync(f, path.join(dest, name));
-    } else {
-      // Only the newest part fits; it starts at a line boundary so every kept line still parses.
-      const fd = fs.openSync(f, "r");
-      try {
-        const buf = Buffer.alloc(maxBytes);
-        fs.readSync(fd, buf, 0, maxBytes, size - maxBytes);
+    // One open file is sized and read, so what is copied is what was measured.
+    const fd = fs.openSync(f, "r");
+    let out: Buffer;
+    try {
+      const size = fs.fstatSync(fd).size;
+      const take = Math.min(size, maxBytes);
+      const buf = Buffer.alloc(take);
+      const got = fs.readSync(fd, buf, 0, take, size - take);
+      if (size <= maxBytes) out = buf.subarray(0, got);
+      else {
+        // Only the newest part fits; it starts at a line boundary so every kept line still parses.
         const nl = buf.indexOf(10);
         const note = JSON.stringify({ type: "factory-note", text: `The engine kept the last ${maxBytes} of ${size} bytes of this log.` }) + "\n";
-        fs.writeFileSync(path.join(dest, name), Buffer.concat([Buffer.from(note), buf.subarray(nl + 1)]), { mode: 0o600 });
-      } finally {
-        fs.closeSync(fd);
+        out = Buffer.concat([Buffer.from(note), buf.subarray(nl + 1, got)]);
       }
+    } finally {
+      fs.closeSync(fd);
     }
-    fs.chmodSync(path.join(dest, name), 0o600);
+    fs.writeFileSync(path.join(dest, `${String(++n).padStart(2, "0")}-${path.basename(f)}`), out, { mode: 0o600 });
   }
   return n;
 }
