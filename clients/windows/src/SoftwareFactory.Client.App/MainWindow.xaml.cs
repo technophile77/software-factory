@@ -31,6 +31,17 @@ public partial class MainWindow : Window
         InputBindings.Add(new KeyBinding(new RelayCommandAdapter(() => ProjectFilterBox.Focus()), Key.P, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(new RelayCommandAdapter(() => QuitRequested?.Invoke()), Key.Q, ModifierKeys.Control));
         vm.Transcript.CollectionChanged += (_, _) => FollowTranscript();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.Details) && vm.Details is null) ReturnFocusToInbox();
+        };
+    }
+
+    // The decision pane empties on Escape; its controls vanish with it, so focus goes back to the list (FR-12).
+    private void ReturnFocusToInbox()
+    {
+        if (_vm.SelectedTab != MainViewModel.InboxTab) return;
+        Dispatcher.BeginInvoke(() => InboxGrid.Focus(), DispatcherPriority.Input);
     }
 
     /// <summary>Raised for Ctrl+Q: the app closes sessions and exits.</summary>

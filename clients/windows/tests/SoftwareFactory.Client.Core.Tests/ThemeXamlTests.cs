@@ -114,11 +114,60 @@ public class ThemeXamlTests
     [InlineData("ScrollViewer")]
     [InlineData("ToolTip")]
     [InlineData("TabControl")]
+    [InlineData("GridSplitter")]
     public void EveryControlTheWindowShows_HasAThemedStyle(string control)
     {
         var styles = XDocument.Parse(Text("App.xaml")).Descendants()
             .Where(e => e.Name.LocalName == "Style" && e.Attribute("TargetType")?.Value == control && e.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) is null);
         Assert.Single(styles);
+    }
+
+    private static IEnumerable<XElement> Elements(string file, string name) =>
+        XDocument.Parse(Text(file)).Descendants().Where(e => e.Name.LocalName == name);
+
+    [Fact]
+    public void EveryDataGrid_LetsThePersonResizeEveryColumn()
+    {
+        var grids = Elements("MainWindow.xaml", "DataGrid").ToList();
+        Assert.NotEmpty(grids);
+        Assert.All(grids, g => Assert.NotEqual("False", g.Attribute("CanUserResizeColumns")?.Value));
+        var columns = Elements("MainWindow.xaml", "DataGridTextColumn").ToList();
+        Assert.NotEmpty(columns);
+        Assert.All(columns, c =>
+        {
+            Assert.NotEqual("False", c.Attribute("CanUserResize")?.Value);
+            Assert.True(double.Parse(c.Attribute("MinWidth")?.Value ?? "0", System.Globalization.CultureInfo.InvariantCulture) > 0, $"{c.Attribute("Header")?.Value} has no MinWidth");
+        });
+    }
+
+    [Fact]
+    public void TheWindow_SplitsInboxFromDecisionAndTabsFromTheSidePane_WithKeyboardReachableSplitters()
+    {
+        var splitters = Elements("MainWindow.xaml", "GridSplitter").ToList();
+        var names = splitters.Select(s => s.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml/presentation"))?.Value
+            ?? s.Attributes().First(a => a.Name.LocalName == "AutomationProperties.Name").Value).ToList();
+        Assert.Equal(3, splitters.Count);
+        Assert.Equal(2, splitters.Count(s => s.Attribute("ResizeDirection")?.Value == "Rows"));
+        Assert.Equal(1, splitters.Count(s => s.Attribute("ResizeDirection")?.Value == "Columns"));
+        Assert.All(names, n => Assert.False(string.IsNullOrWhiteSpace(n)));
+        Assert.All(splitters, s => Assert.NotEqual("False", s.Attribute("Focusable")?.Value));
+
+        var appStyle = Elements("App.xaml", "Style").Single(e => e.Attribute("TargetType")?.Value == "GridSplitter" && e.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) is null);
+        var setters = appStyle.Elements().ToDictionary(e => e.Attribute("Property")!.Value, e => e.Attribute("Value")?.Value);
+        Assert.Equal("True", setters["Focusable"]);
+        Assert.True(int.Parse(setters["KeyboardIncrement"]!, System.Globalization.CultureInfo.InvariantCulture) > 0);
+    }
+
+    [Fact]
+    public void EveryResizablePane_HasAMinimumSoItCanNotBeDraggedToNothing()
+    {
+        var defs = Elements("MainWindow.xaml", "ColumnDefinition").Concat(Elements("MainWindow.xaml", "RowDefinition"))
+            .Where(d => d.Attribute("Width")?.Value.Contains("Binding", StringComparison.Ordinal) == true
+                || d.Attribute("Height")?.Value.Contains("Binding", StringComparison.Ordinal) == true
+                || d.Attribute("Width")?.Value == "*" || d.Attribute("Height")?.Value == "*")
+            .ToList();
+        Assert.Equal(6, defs.Count);
+        Assert.All(defs, d => Assert.True(d.Attribute("MinWidth") is not null || d.Attribute("MinHeight") is not null));
     }
 
     [Theory]
