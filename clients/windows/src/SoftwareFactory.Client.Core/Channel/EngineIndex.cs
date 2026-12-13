@@ -15,8 +15,18 @@ public sealed partial record EngineIndex(int Pid, IReadOnlyList<IndexedProject> 
     /// <summary>The largest index the app reads.</summary>
     public const int MaxBytes = 1024 * 1024;
 
-    /// <summary>The channel version the app is written against; an older engine is named in the header.</summary>
-    public static readonly Version MinimumChannel = new(1, 12);
+    /// <summary>
+    /// The lowest channel version the app talks to. The engine reports 1.2 and lists what it serves newer in
+    /// <c>capabilities</c>, so this is only a floor; <see cref="RequiredCapabilities"/> decides compatibility.
+    /// </summary>
+    public static readonly Version MinimumChannel = new(1, 2);
+
+    /// <summary>
+    /// The capabilities the app can't work without: <c>inbox</c> gates the console session and
+    /// <c>inbox.*</c> calls it makes for every project. Others (<c>transcript</c>, <c>advisor</c>,
+    /// <c>owner_codes</c>, ...) only enable optional features and stay optional.
+    /// </summary>
+    public static readonly IReadOnlyList<string> RequiredCapabilities = ["inbox"];
 
     /// <summary>Parses the index strictly: anything off the schema is a <see cref="BadResponseException"/>.</summary>
     public static EngineIndex Parse(ReadOnlySpan<byte> json)
@@ -56,9 +66,19 @@ public sealed partial record EngineIndex(int Pid, IReadOnlyList<IndexedProject> 
         }
     }
 
-    /// <summary>True when <paramref name="version"/> ("1.16") is at least <see cref="MinimumChannel"/>.</summary>
-    public static bool Supports(string version) =>
-        System.Version.TryParse(version, out var v) && v >= MinimumChannel;
+    /// <summary>
+    /// Why the app can't use an engine, or null when it can: a channel version below <see cref="MinimumChannel"/>
+    /// or a missing <see cref="RequiredCapabilities"/> entry. The text names the engine's version and what is
+    /// missing, e.g. <c>The engine serves channel v1.2 but lacks inbox. Update the engine.</c>
+    /// </summary>
+    public static string? Incompatibility(string version, IReadOnlySet<string> capabilities)
+    {
+        var missing = RequiredCapabilities.Where(c => !capabilities.Contains(c)).ToList();
+        var tooOld = !System.Version.TryParse(version, out var v) || v < MinimumChannel;
+        if (!tooOld && missing.Count == 0) return null;
+        var lacks = tooOld ? $"is older than v{MinimumChannel}" : $"lacks {string.Join(", ", missing)}";
+        return $"The engine serves channel v{version} but {lacks}. Update the engine.";
+    }
 
     // Project names as the manifest allows them; they are shown in rows and notifications.
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")]

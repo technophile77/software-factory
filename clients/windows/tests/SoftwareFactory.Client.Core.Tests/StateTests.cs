@@ -120,6 +120,16 @@ public sealed class StateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EngineWithoutARequiredCapability_IsRefusedWithTheMissingNameInTheHeader()
+    {
+        _acme.Capabilities = ["transcript"];
+        _index.Current = FakeIndex.Of(("acme", _acmeEngine));
+        _state.Start();
+        await Until(() => Snap("acme")?.State == ProjectConnection.Refused);
+        Assert.Equal("The engine serves channel v1.2 but lacks inbox. Update the engine.", Snap("acme")!.Detail);
+    }
+
+    [Fact]
     public async Task SignIn_OneProjectWaitsWhileTheOtherWorks()
     {
         _acme.SignIn = true;
