@@ -4,7 +4,7 @@
 - **Status:** Draft (requirements interview in progress)
 - **Requested by / date:** Alex, 2026-12-13 ("Can the factory use 2FA like
   authy for sign-ins from the factory owner?")
-- **Spec version:** 1
+- **Spec version:** 2
 - **Depends on:** F-018 FR-15 (`settings.interview_sign_in`), F-021 FR-13
   and FR-18 (console sign-in, held projects), F-023 (one engine per PC),
   F-028 (review link), F-030 (Windows app; its part only, increment 2)
@@ -35,9 +35,9 @@ sign-in can stay on.
    the code Authy shows, and the engine says "Authenticator codes are on."
 2. **Signing in.** Where the factory would ask for a GitHub sign-in today
    (per `settings.interview_sign_in`, F-018 FR-15), the console and the
-   Windows app ask instead: "Enter the 6-digit code from your authenticator
-   app." A right code opens the session. GitHub's device sign-in stays
-   available as the fallback ("Press G to sign in with GitHub instead").
+   Windows app offer the two options side by side (OQ-1, owner: "authy and
+   github should be the two options"): "Enter the 6-digit code from Authy,
+   or press G to sign in with GitHub." Either one opens the session.
 3. **Review link.** When codes are on, Approve and Reject on the review page
    (F-028) show a code box before the confirm tap (OQ-4).
 4. **Wrong codes.** After 5 wrong codes in a row, codes are refused for
@@ -56,7 +56,7 @@ sign-in can stay on.
 | FR-1 | **Codes follow RFC 6238 with the defaults every authenticator app supports:** HMAC-SHA-1, 6 digits, 30-second steps, the Unix epoch as T0. The secret is 20 random bytes (160 bits, RFC 4226 §4 R6) from Node's `crypto.randomBytes`. Generating and checking codes uses the `otpauth` library (§5), not code of our own. |
 | FR-2 | **Setup.** `factory-engine 2fa setup` refuses unless stdin and stdout are terminals (as F-018 SR-3). It asks the engine, over the control channel, to start setup; the engine first requires a GitHub device sign-in as the owner pinned for every project it runs (ADR 0014 flow; refused if the projects' pinned owners differ). It then makes a secret and returns, on that connection only, an `otpauth://totp/` URI in the Key Uri Format (issuer `Software Factory`, label `Software Factory:<owner GitHub login>`). The command draws the URI as a QR code in the terminal and prints the base32 secret for typing by hand. Setup is saved only after the owner enters one right code within 10 minutes; otherwise nothing is saved. Running setup when codes are already on replaces the secret only after the same GitHub sign-in. |
 | FR-3 | **Storage (OQ-3).** The engine keeps the secret in `<engine home>/private/owner-2fa.json` (schema `owner-2fa/1.0`, H-0328), encrypted with Windows DPAPI for the current user, in a file only the owner can read (as F-023 SR-5). The file also holds the last accepted time step, the failure count and any lockout end. The secret is never written anywhere else: not to logs, transcripts, inbox records, the console event log, or any repo. |
-| FR-4 | **Where a code is asked (OQ-1).** When codes are on, every sign-in that `settings.interview_sign_in` asks for (interview sessions, console sessions in the console and the Windows app) takes a code instead of GitHub's device flow, with GitHub offered as the alternative on the same prompt. The F-021 FR-18 held-project confirm and `factory-engine confirm` still need the GitHub sign-in (they prove the pinned GitHub identity, which a code does not). |
+| FR-4 | **Two options wherever a sign-in is asked (OQ-1, owner, 2026-12-13).** When codes are on, every sign-in that `settings.interview_sign_in` asks for (interview sessions, console sessions in the console and the Windows app) offers both an authenticator code and GitHub's device flow on the same prompt; either one alone signs in. Without codes set up, only GitHub is offered, as today. The F-021 FR-18 held-project confirm and `factory-engine confirm` still need the GitHub sign-in (they prove the pinned GitHub identity, which a code does not). |
 | FR-5 | **How often (OQ-2).** The sign-in setting keeps its values (`never`, `engine_start`, `session`, `hours`). Codes don't change which sessions need a sign-in; the owner raises the setting to use them. |
 | FR-6 | **A code signs in one connection only.** A session opened with a code is tied to the control-channel connection that sent the code: its session token is refused on any other connection, and the session ends when that connection closes, in addition to the existing 30-minute idle end and 2-hour cap. Under `engine_start` or `hours`, a later session is covered without a code only on a connection whose client sent a right code in this engine run or window (the Windows app and console keep their connection open). |
 | FR-7 | **Checking a code.** The engine accepts a code for the current 30-second step or the one before or after it (window 1, RFC 6238 §5.2), compared in constant time. It refuses any code for a step at or before the last accepted one, so each code works once (RFC 6238 §5.2). |
@@ -171,12 +171,13 @@ increment 2 and starts after F-030's pull request merges.
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 1 | 2026-12-13 | First draft from the owner's request; OQ-1 to OQ-4 open | — |
+| 2 | 2026-12-13 | OQ-1 decided: Authy code and GitHub are the two sign-in options, side by side (FR-4, section 2 step 2) | Owner, 2026-12-13 04:49Z (in words) |
 
 ## 13. Open questions for the owner
 
 | Id | Question | Category | Status |
 |---|---|---|---|
-| OQ-1 | Where do codes replace GitHub's sign-in? (a) **Everywhere the factory asks for a sign-in today, GitHub as fallback; GitHub still required for held-project and pinned-key confirms** (recommended). (b) Codes only in the console and Windows app; GitHub everywhere else. (c) Codes in addition to GitHub (both). | Product | Open |
+| OQ-1 | Where do codes replace GitHub's sign-in? (a) **Everywhere the factory asks for a sign-in today, GitHub as fallback; GitHub still required for held-project and pinned-key confirms** (recommended). (b) Codes only in the console and Windows app; GitHub everywhere else. (c) Codes in addition to GitHub (both). | Product | Decided (owner, 2026-12-13 04:49Z, in words: "authy and github should be the two options"): (a), both offered, either signs in |
 | OQ-2 | Should codes change how often sign-in is asked? (a) **No; the per-project `interview_sign_in` setting decides, and the owner raises it from `never`** (recommended). (b) Turning codes on sets every project to once per engine start. (c) Turning codes on sets every session. | Security | Open |
 | OQ-3 | Where is the secret kept, and is SR-1 accepted? (a) **DPAPI file in the engine's private folder; accept SR-1 until Beta** (recommended: no setup cost, and nothing local stops an agent that runs as the owner anyway). (b) A small verifier running as a separate Windows service account holds the secret, so agents can't read it (one admin prompt; still bypassable by an agent that changes the engine). | Security | Open |
 | OQ-4 | Review link: which buttons need a code? (a) **Approve and Reject** (recommended). (b) All three. (c) None; the link stays as F-028 has it. | Security | Open |
