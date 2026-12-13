@@ -23,7 +23,7 @@
 
 ## Deviations and limits
 
-These need the owner's approval as built.
+Deviations 1 to 6 approved by the owner as built (decision card, 2026-12-13 09:00Z).
 
 1. **Code sessions are bound to the client process, not the connection (FR-6, AC-6).** The console opens a new control-channel connection for each call, so a session tied to one connection would end after its first call. The engine binds a code-opened session to the peer process id it already checks on every connection: its token is refused from any other process. The session ends on the existing 30-minute idle and 2-hour limits, not when a connection closes. Under `engine_start` or `hours`, a code sign-in covers later sessions of the same process only; a GitHub sign-in still covers any process.
 2. **The secret is in the OS credential store, not inside `owner-2fa.json` (FR-3, H-0328).** The engine already keeps project tokens in the credential store, which Windows encrypts with DPAPI for the owner's login. The secret goes there as the item `owner-2fa`; the JSON file holds only the check's state (last step, failures, lock, stop), so H-0328's `secret_dpapi` field is gone. FR-3's intent (DPAPI, owner only, never in logs or repos) is kept, and SR-1's risk is unchanged.
