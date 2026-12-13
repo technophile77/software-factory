@@ -1,0 +1,284 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using SoftwareFactory.Client.Core.State;
+using SoftwareFactory.Client.Core.Text;
+
+namespace SoftwareFactory.Client.App;
+
+/// <summary>The window's state: every tab's rows, built from <see cref="FactoryState"/> snapshots.</summary>
+public sealed class MainViewModel : ObservableObject
+{
+    /// <summary>The project filter's "every project" entry.</summary>
+    public const string AllProjects = "All projects";
+
+    public const int StatusTab = 0, InboxTab = 1, AgentsTab = 2, TranscriptTab = 3, LogTab = 4;
+
+    private readonly FactoryState _state;
+    private readonly TimeProvider _time;
+    private string _engineLine = string.Empty;
+    private string _summary = string.Empty;
+    private string _projectFilter = AllProjects;
+    private bool _transcriptOn;
+    private int _selectedTab;
+    private AgentRow? _selectedAgent;
+    private InboxRow? _selectedInbox;
+    private object? _details;
+    private string _skippedLine = string.Empty;
+    private string _inboxHeader = "Inbox";
+    private string _agentsHeader = "Agents";
+    private string _logHeader = "Log";
+    private int _logSeen;
+    private int _waitingCount;
+
+    public MainViewModel(FactoryState state, TimeProvider time, string? projectFilter, bool transcriptOn)
+    {
+        _state = state ?? throw new ArgumentNullException(nameof(state));
+        _time = time;
+        _projectFilter = projectFilter ?? AllProjects;
+        _transcriptOn = transcriptOn;
+        OpenSelectedCommand = new RelayCommand(OpenSelected);
+        CloseDetailsCommand = new RelayCommand(CloseDetails);
+        RefreshCommand = new RelayCommand(() => _state.RefreshNow());
+        ToggleTranscriptCommand = new RelayCommand(() => TranscriptOn = !TranscriptOn);
+        OpenSignInCommand = new RelayCommand(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Core.Channel.SignIn.DeviceUri) { UseShellExecute = true }));
+        SelectTabCommand = new RelayCommand<string>(t => SelectedTab = int.Parse(t!, CultureInfo.InvariantCulture));
+        ProjectFilters.Add(AllProjects);
+    }
+
+    public FactoryState State => _state;
+
+    public ObservableCollection<StatusRow> Status { get; } = [];
+    public ObservableCollection<InboxRow> Inbox { get; } = [];
+    public ObservableCollection<AgentRow> Agents { get; } = [];
+    public ObservableCollection<TranscriptRow> Transcript { get; } = [];
+    public ObservableCollection<LogRow> Log { get; } = [];
+    public ObservableCollection<string> ProjectFilters { get; } = [];
+    public ObservableCollection<string> ProjectLines { get; } = [];
+    public ObservableCollection<string> SideFeatures { get; } = [];
+    public ObservableCollection<string> SideAgents { get; } = [];
+
+    public RelayCommand OpenSelectedCommand { get; }
+    public RelayCommand CloseDetailsCommand { get; }
+    public RelayCommand RefreshCommand { get; }
+    public RelayCommand ToggleTranscriptCommand { get; }
+    public RelayCommand<string> SelectTabCommand { get; }
+
+    /// <summary>Opens GitHub's device sign-in page, the contract's fixed address, only on the owner's click (FR-11, SR-1).</summary>
+    public RelayCommand OpenSignInCommand { get; }
+
+    private bool _signInNeeded;
+
+    /// <summary>True while any project waits for the owner's GitHub sign-in.</summary>
+    public bool SignInNeeded { get => _signInNeeded; private set => SetProperty(ref _signInNeeded, value); }
+
+    /// <summary>The engine's state in the app's words: connected, or the reconnect countdown (FR-9).</summary>
+    public string EngineLine { get => _engineLine; private set => SetProperty(ref _engineLine, value); }
+
+    /// <summary>"3 projects, 2 features running, 1 item waiting".</summary>
+    public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
+
+    public string InboxHeader { get => _inboxHeader; private set => SetProperty(ref _inboxHeader, value); }
+    public string AgentsHeader { get => _agentsHeader; private set => SetProperty(ref _agentsHeader, value); }
+    public string LogHeader { get => _logHeader; private set => SetProperty(ref _logHeader, value); }
+
+    /// <summary>"(37 earlier lines not shown)" when the engine dropped lines before the app read them.</summary>
+    public string SkippedLine { get => _skippedLine; private set => SetProperty(ref _skippedLine, value); }
+
+    /// <summary>How many things wait on the owner, for the tray icon's dot.</summary>
+    public int WaitingCount { get => _waitingCount; private set => SetProperty(ref _waitingCount, value); }
+
+    public string ProjectFilter
+    {
+        get => _projectFilter;
+        set
+        {
+            if (SetProperty(ref _projectFilter, string.IsNullOrEmpty(value) ? AllProjects : value)) Refresh();
+        }
+    }
+
+    /// <summary>The project filter as settings keep it: null for all.</summary>
+    public string? ProjectFilterSetting => _projectFilter == AllProjects ? null : _projectFilter;
+
+    public bool TranscriptOn
+    {
+        get => _transcriptOn;
+        set
+        {
+            if (!SetProperty(ref _transcriptOn, value)) return;
+            if (!value && SelectedTab == TranscriptTab) SelectedTab = AgentsTab;
+            UpdateTranscriptSpeed();
+        }
+    }
+
+    public int SelectedTab
+    {
+        get => _selectedTab;
+        set
+        {
+            if (value == TranscriptTab && !TranscriptOn) return;
+            if (!SetProperty(ref _selectedTab, value)) return;
+            if (value == LogTab) _logSeen = Log.Count;
+            UpdateTranscriptSpeed();
+            Refresh();
+        }
+    }
+
+    public AgentRow? SelectedAgent
+    {
+        get => _selectedAgent;
+        set
+        {
+            if (SetProperty(ref _selectedAgent, value)) RefreshTranscript();
+        }
+    }
+
+    public InboxRow? SelectedInbox { get => _selectedInbox; set => SetProperty(ref _selectedInbox, value); }
+
+    /// <summary>The open item or interview, or null when the details pane is closed.</summary>
+    public object? Details
+    {
+        get => _details;
+        set
+        {
+            var old = _details;
+            if (!SetProperty(ref _details, value)) return;
+            if (old is IAsyncDisposable d) _ = d.DisposeAsync().AsTask();
+        }
+    }
+
+    /// <summary>Opens the selected Inbox row in the details pane.</summary>
+    public void OpenSelected()
+    {
+        if (SelectedInbox is { } row) Open(row.Project, row.Id, row.IsQuestion);
+    }
+
+    /// <summary>Opens an item or a feature's interview (also from a notification).</summary>
+    public void Open(string project, string id, bool isQuestion)
+    {
+        var session = _state.Project(project);
+        if (session is null) return;
+        SelectedTab = InboxTab;
+        Details = isQuestion ? new InterviewViewModel(session, id) : new ItemViewModel(session, id);
+    }
+
+    private void CloseDetails() => Details = null;
+
+    private void UpdateTranscriptSpeed() =>
+        _state.TranscriptFast = TranscriptOn && SelectedTab is AgentsTab or TranscriptTab;
+
+    private bool Shown(string project) => _projectFilter == AllProjects || _projectFilter == project;
+
+    /// <summary>Rebuilds every tab from the latest snapshots; called on the UI thread.</summary>
+    public void Refresh()
+    {
+        var now = _time.GetUtcNow();
+        var engine = _state.Engine;
+        EngineLine = engine.State switch
+        {
+            EngineConnection.Starting => "Looking for the engine",
+            EngineConnection.Running => "Connected",
+            EngineConnection.Away => $"{(engine.EverRan ? "Engine away" : "The engine isn't running")}: reconnecting in {Seconds(engine.RetryAt, now)} (attempt {engine.Attempt})",
+            EngineConnection.Refused => $"Not connected: {engine.Detail}. Trying again in {Seconds(engine.RetryAt, now)}",
+            _ => string.Empty,
+        };
+
+        var projects = _state.Projects;
+        Sync(ProjectFilters, [AllProjects, .. projects.Select(p => p.Name)], s => s);
+        if (_projectFilter != AllProjects && !ProjectFilters.Contains(_projectFilter)) ProjectFilters.Add(_projectFilter);
+
+        var snaps = projects.Select(p => p.Snapshot).ToList();
+        Sync(ProjectLines, snaps.Select(s => ProjectLine(s, now)).ToList(), s => s);
+        SignInNeeded = snaps.Any(s => s.State == ProjectConnection.SignInNeeded);
+
+        var shown = snaps.Where(s => Shown(s.Name)).ToList();
+        var status = shown.SelectMany(s => (s.Status?.Features ?? []).Select(f =>
+            new StatusRow(Mark(s), f.Id, Words.Stage(f.Stage), Words.Activity(f.Activity), f.ActiveAgents))).ToList();
+        Sync(Status, status, r => $"{r.Project}\0{r.Feature}");
+
+        var inbox = shown.SelectMany(s =>
+                s.Inbox.Select(i => new InboxRow(s.Name, i.Id, i.Review ? "review" : i.Kind, i.Title, i.Feature ?? string.Empty, i.Priority, i.Blocking, i.Rev, false))
+                .Concat((s.Status?.Features ?? []).Where(f => f.Activity == "waiting_for_owner")
+                    .Select(f => new InboxRow(s.Name, f.Id, "question", "The analyst waits for your answer", f.Id, string.Empty, true, 0, true))))
+            .OrderByDescending(r => r.Blocking).ThenByDescending(r => r.Kind == "review").ThenBy(r => r.Project, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var selectedInbox = SelectedInbox?.Key;
+        Sync(Inbox, inbox, r => $"{r.Key}\0{r.Rev}\0{r.Title}");
+        if (selectedInbox is not null) SelectedInbox = Inbox.FirstOrDefault(r => r.Key == selectedInbox);
+        InboxHeader = inbox.Count == 0 ? "Inbox" : $"Inbox ({inbox.Count})";
+        WaitingCount = snaps.Sum(s => FactoryState.WaitingOf(s).Count());
+
+        var agents = shown.SelectMany(s => s.Agents.Select(a => new AgentRow(
+            s.Name, a.Run, a.Feature, a.Role,
+            a.StartedAt is { } t ? Words.Duration(now - t) : string.Empty,
+            a.CostUsd is { } c ? c.ToString("$0.00", CultureInfo.InvariantCulture) : string.Empty,
+            a.Ended ? "ended" : "running"))).ToList();
+        var selectedAgent = SelectedAgent?.Key;
+        Sync(Agents, agents, r => $"{r.Key}\0{r.RunTime}\0{r.Spend}\0{r.State}");
+        SelectedAgent = Agents.FirstOrDefault(r => r.Key == selectedAgent) ?? Agents.LastOrDefault(r => r.State == "running") ?? Agents.LastOrDefault();
+        AgentsHeader = agents.Count == 0 ? "Agents" : $"Agents ({agents.Count})";
+        if (!snaps.Any(s => s.CanShowAgents) && snaps.Count > 0) AgentsHeader = "Agents";
+
+        Sync(SideFeatures, snaps.SelectMany(s => (s.Status?.Features ?? []).Select(f => $"{s.Name} {f.Id}: {Words.Stage(f.Stage)}")).ToList(), x => x);
+        Sync(SideAgents, snaps.SelectMany(s => s.Agents.Select(a => $"{s.Name} {a.Feature} {a.Role}{(a.Ended ? " (ended)" : "")}")).ToList(), x => x);
+
+        var running = snaps.Sum(s => s.Status?.Features.Count ?? 0);
+        Summary = $"{Plural(snaps.Count, "project")}, {Plural(running, "feature")} running, {Plural(inbox.Count, "item")} waiting";
+
+        var log = _state.Log.Snapshot();
+        if (log.Count != Log.Count || (log.Count > 0 && Log.Count > 0 && Log[^1].Text != log[^1].Text))
+        {
+            Sync(Log, log.Select(l => new LogRow(l.At.ToString("HH:mm:ss", CultureInfo.CurrentCulture), l.Project, l.Text)).ToList(), r => $"{r.Time}{r.Project}{r.Text}");
+        }
+        if (SelectedTab == LogTab) _logSeen = Log.Count;
+        LogHeader = Log.Count > _logSeen ? $"Log ({Log.Count - _logSeen})" : "Log";
+        RefreshTranscript();
+    }
+
+    private void RefreshTranscript()
+    {
+        if (SelectedAgent is not { } a || _state.Project(a.Project) is not { } p)
+        {
+            Sync(Transcript, [], r => r.Text);
+            SkippedLine = string.Empty;
+            return;
+        }
+        var lines = p.Transcript(a.Run).Select(e => new TranscriptRow(e.At?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture) ?? string.Empty, e.Kind == "tool" ? "tool" : string.Empty, e.Text)).ToList();
+        Sync(Transcript, lines, r => $"{r.Time}{r.Text}");
+        SkippedLine = p.SkippedLines > 0 ? $"({p.SkippedLines} earlier lines not shown)" : string.Empty;
+    }
+
+    private static string ProjectLine(ProjectSnapshot s, DateTimeOffset now) => s.State switch
+    {
+        ProjectConnection.Connecting => $"{s.Name}: connecting",
+        ProjectConnection.Connected => $"{s.Name}: connected",
+        ProjectConnection.Away => $"{s.Name}: engine away, reconnecting in {Seconds(s.RetryAt, now)} (attempt {s.Attempt}){(s.Stale ? " (stale)" : "")}",
+        ProjectConnection.SignInNeeded => $"{s.Name}: sign in to see this project (code {s.SignIn?.UserCode})",
+        ProjectConnection.Held => $"{s.Name}: on hold: {s.Detail}",
+        ProjectConnection.Refused => $"{s.Name}: not connected: {s.Detail}",
+        ProjectConnection.Stopped => $"{s.Name}: stopped",
+        _ => s.Name,
+    };
+
+    private static string Mark(ProjectSnapshot s) => s.Stale ? $"{s.Name} (stale)" : s.Name;
+
+    private static string Seconds(DateTimeOffset? at, DateTimeOffset now) =>
+        at is { } t ? $"{Math.Max(0, (int)Math.Ceiling((t - now).TotalSeconds))}s" : "a moment";
+
+    private static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}s";
+
+    /// <summary>Makes <paramref name="target"/> equal <paramref name="items"/>, touching it only when they differ, so selection and scroll survive a refresh.</summary>
+    internal static void Sync<T>(ObservableCollection<T> target, IReadOnlyList<T> items, Func<T, string> key)
+    {
+        if (target.Count == items.Count && target.Select(key).SequenceEqual(items.Select(key), StringComparer.Ordinal)) return;
+        // Appending is the common case for the log and transcript: keep what is there.
+        if (items.Count > target.Count && target.Select(key).SequenceEqual(items.Take(target.Count).Select(key), StringComparer.Ordinal))
+        {
+            foreach (var i in items.Skip(target.Count)) target.Add(i);
+            return;
+        }
+        target.Clear();
+        foreach (var i in items) target.Add(i);
+    }
+}
