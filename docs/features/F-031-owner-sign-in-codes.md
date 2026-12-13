@@ -82,9 +82,9 @@ sign-in can stay on.
 | AC-9 | Given codes on, when the review page posts `approve` without a code or with a wrong one, then nothing is recorded; with a right code it is recorded with `code_checked: true`. `changes` works without a code. | FR-9 |
 | AC-10 | Given a held project, then its console session asks for GitHub sign-in, not a code. | FR-4 |
 | AC-11 | Given `2fa reset` with a passing GitHub sign-in, then the file is gone and the next sign-in uses GitHub. | FR-10 |
+| AC-12 | Given any test run, then no log, transcript, record or console line written contains the secret or a submitted code. | FR-3, FR-11 |
 | AC-13 | Given 3 wrong codes in the console and 2 on the review link, then the next code anywhere is locked for 30 s. | FR-8, SR-9 |
 | AC-14 | Given setup completes, then the command has written the clear-screen and clear-scrollback sequences after the confirming code. | SR-11 |
-| AC-12 | Given any test run, then no log, transcript, record or console line written contains the secret or a submitted code. | FR-3, FR-11 |
 
 ## 5. Constraints
 
