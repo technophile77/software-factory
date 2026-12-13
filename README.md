@@ -50,6 +50,13 @@ factory works it shows what it is doing. It needs a running factory engine;
 without it the command says so and stops. How often you sign in to GitHub
 to answer is the project's `settings.interview_sign_in` (F-018 FR-15).
 
+## The Windows app
+
+On Windows, the Factory app does everything the console does in one window,
+for every project the engine serves, with a tray icon that tells you when
+something needs your answer (F-030, ADR 0042). See
+[clients/windows/README.md](clients/windows/README.md).
+
 ## Answer factory decisions in the console
 
 ```

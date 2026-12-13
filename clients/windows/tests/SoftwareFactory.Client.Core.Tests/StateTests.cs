@@ -5,58 +5,6 @@ using SoftwareFactory.Client.Core.State;
 
 namespace SoftwareFactory.Client.Core.Tests;
 
-/// <summary>A project's channel with items and features the test changes.</summary>
-public sealed class FakeProject
-{
-    public ConcurrentDictionary<string, (string Kind, string Title, bool Blocking)> Items { get; } = new();
-    public ConcurrentDictionary<string, string> Activities { get; } = new();
-    public HashSet<string> Sessions { get; } = [];
-    public string? Held { get; set; }
-    public bool SignIn { get; set; }
-    public bool Approved { get; set; }
-    public int Opened;
-
-    public object? Handle(string method, JsonElement p)
-    {
-        string Session() => p.GetProperty("session").GetString()!;
-        void Need()
-        {
-            lock (Sessions) if (!Sessions.Contains(Session())) throw new FakeError(ChannelErrors.NoSession, "unknown session");
-            if (SignIn && !Approved) throw new FakeError(ChannelErrors.ApprovalPending, "pending");
-        }
-        switch (method)
-        {
-            case "engine.status":
-                return Held is null
-                    ? new { version = "1.16", capabilities = new[] { "transcript" }, uptime_s = 1, features = Activities.Select(a => new { id = a.Key, stage = "requirements_interview", active_agents = 0, activity = a.Value }).ToArray() }
-                    : new { version = "1.16", capabilities = new[] { "transcript" }, uptime_s = 1, features = Array.Empty<object>(), held = new { reason = Held } };
-            case "inbox.open":
-                var s = $"{Interlocked.Increment(ref Opened):x32}";
-                lock (Sessions) Sessions.Add(s);
-                return SignIn ? new { session = s, approval = new { user_code = "ABCD-1234", verification_uri = SignIn_.DeviceUri } } : new { session = s };
-            case "interview.awaitApproval":
-                return new { approved = Approved };
-            case "inbox.list":
-                Need();
-                return new { items = Items.OrderBy(i => i.Key).Select(i => new { id = i.Key, kind = i.Value.Kind, title = i.Value.Title, priority = "high", blocking = i.Value.Blocking, rev = 1 }).ToArray() };
-            case "engine.transcript":
-                Need();
-                if (Held is not null) throw new FakeError(ChannelErrors.ProjectHeld, "held");
-                return new { agents = Array.Empty<object>(), entries = Array.Empty<object>(), next = 0, skipped = 0 };
-            case "inbox.close":
-                lock (Sessions) Sessions.Remove(Session());
-                return new { ok = true };
-            default:
-                throw new FakeError(-32601, "unknown");
-        }
-    }
-
-    private static class SignIn_
-    {
-        public const string DeviceUri = Channel.SignIn.DeviceUri;
-    }
-}
-
 public sealed class StateTests : IAsyncLifetime
 {
     private static readonly SessionTimings Fast = new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), 1);

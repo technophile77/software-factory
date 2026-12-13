@@ -12,11 +12,4 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
 
-  <!-- Windows projects are x64 only (ADR 0042). -->
-  <PropertyGroup Condition="$(TargetFramework.EndsWith('-windows'))">
-    <PlatformTarget>x64</PlatformTarget>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <SelfContained>false</SelfContained>
-  </PropertyGroup>
-
 </Project>

@@ -1,0 +1,93 @@
+<Application x:Class="SoftwareFactory.Client.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnExplicitShutdown">
+    <Application.Resources>
+        <!-- Brushes are set by ThemeService from Core's Palette; these keys are what the window uses. -->
+        <SolidColorBrush x:Key="Brush.Background" Color="White" />
+        <SolidColorBrush x:Key="Brush.Surface" Color="WhiteSmoke" />
+        <SolidColorBrush x:Key="Brush.Text" Color="Black" />
+        <SolidColorBrush x:Key="Brush.Muted" Color="DimGray" />
+        <SolidColorBrush x:Key="Brush.Accent" Color="SteelBlue" />
+        <SolidColorBrush x:Key="Brush.AccentText" Color="White" />
+        <SolidColorBrush x:Key="Brush.Border" Color="Gray" />
+        <SolidColorBrush x:Key="Brush.EngineTextBackground" Color="LightYellow" />
+        <SolidColorBrush x:Key="Brush.EngineTextBorder" Color="DarkGoldenrod" />
+        <SolidColorBrush x:Key="Brush.Danger" Color="DarkRed" />
+        <SolidColorBrush x:Key="Brush.Selection" Color="LightBlue" />
+        <SolidColorBrush x:Key="Brush.SelectionText" Color="Black" />
+
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+        </Style>
+        <Style x:Key="Button.Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource Brush.Background}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="Padding" Value="4,2" />
+        </Style>
+        <!-- Engine and agent text: plain text only, marked as engine text, never parsed (SR-1). -->
+        <Style x:Key="EngineText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Background" Value="{DynamicResource Brush.EngineTextBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.EngineTextBorder}" />
+            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Margin" Value="0,2,0,8" />
+            <Setter Property="IsUndoEnabled" Value="False" />
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="{DynamicResource Brush.Background}" />
+            <Setter Property="RowBackground" Value="{DynamicResource Brush.Background}" />
+            <Setter Property="AlternatingRowBackground" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="VerticalGridLinesBrush" Value="Transparent" />
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="SelectionMode" Value="Single" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="EnableRowVirtualization" Value="True" />
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="0,0,1,1" />
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="Padding" Value="6,2" />
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.Selection}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.SelectionText}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Selection}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style TargetType="ListBox">
+            <Setter Property="Background" Value="{DynamicResource Brush.Background}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Padding" Value="12,4" />
+        </Style>
+    </Application.Resources>
+</Application>
