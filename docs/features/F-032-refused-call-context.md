@@ -1,7 +1,7 @@
 # Feature: Show the command and the agent's context on refused-call Security items
 
 - **Id:** F-032
-- **Status:** Draft
+- **Status:** Approved (v1, owner sign-off 2026-12-13 18:05Z, decision card)
 - **Requested by / date:** Alex, 2026-12-13 ("d96: I want to see the command
   that the agent ran as well as the context given to the agent when reviewing
   these type of decisions.")
@@ -140,10 +140,10 @@ F-017 (attempt monitor), F-021 (private detail, live transcript), F-030
 
 | Id | Requirement | Source (analyst / Security and Testability Review) | Status |
 |---|---|---|---|
-| SR-1 | The refusal files, private sections and kept session logs are owner-only files in the engine home, never in a worktree, so no agent session can read them (worktree and read rules already keep agents out of the engine home). | Analyst | Proposed |
-| SR-2 | Every captured text passes the engine's secret scrub (`scrubPrivate`) before it is written; MCP secret values are masked as the live transcript does today. | Analyst | Proposed |
-| SR-3 | The captured text is the agent's own output and may carry injected instructions. It is shown only to the owner, fenced as plain text; it is never fed to the orchestrator's decide session, the validation judge or any other agent. | Analyst | Proposed |
-| SR-4 | The live transcript stays memory-only for every other use; F-032 copies the last 20 entries only into the private refusal file (an exception to F-021 FR-18's "never written to disk", limited to these items). | Analyst | Proposed |
+| SR-1 | The refusal files, private sections and kept session logs are owner-only files in the engine home, never in a worktree, so no agent session can read them (worktree and read rules already keep agents out of the engine home). | Analyst | Approved (owner, 2026-12-13 18:05Z) |
+| SR-2 | Every captured text passes the engine's secret scrub (`scrubPrivate`) before it is written; MCP secret values are masked as the live transcript does today. | Analyst | Approved (owner, 2026-12-13 18:05Z) |
+| SR-3 | The captured text is the agent's own output and may carry injected instructions. It is shown only to the owner, fenced as plain text; it is never fed to the orchestrator's decide session, the validation judge or any other agent. | Analyst | Approved (owner, 2026-12-13 18:05Z) |
+| SR-4 | The live transcript stays memory-only for every other use; F-032 copies the last 20 entries only into the private refusal file (an exception to F-021 FR-18's "never written to disk", limited to these items). | Analyst | Approved (owner, 2026-12-13 18:05Z) |
 | SR-5 | GitHub issues for these items hold no part of the call, task, steps or prompt (owner decision 2026-12-13 18:03Z). | Owner | Approved (decision card) |
 
 ## 10. Interface requirements
@@ -161,9 +161,9 @@ F-017 (attempt monitor), F-021 (private detail, live transcript), F-030
 
 | Id | Change | Status |
 |---|---|---|
-| H-0332 | `docs/interface-contracts.md`: channel `session_log` request and `refusal_context` capability. | Proposed |
-| H-0333 | `docs/features/F-021-console-decisions.md`: note the F-032 exception to FR-18's memory-only rule. | Proposed |
-| H-0334 | `docs/features/F-017-model-isolation-evaluation.md` SR-12: the notice carries the call and context as private detail; the issue names the tool only. | Proposed |
+| H-0332 | `docs/interface-contracts.md`: channel `session_log` request and `refusal_context` capability. | Approved (owner, 2026-12-13 18:05Z) |
+| H-0333 | `docs/features/F-021-console-decisions.md`: note the F-032 exception to FR-18's memory-only rule. | Approved (owner, 2026-12-13 18:05Z) |
+| H-0334 | `docs/features/F-017-model-isolation-evaluation.md` SR-12: the notice carries the call and context as private detail; the issue names the tool only. | Approved (owner, 2026-12-13 18:05Z) |
 
 ## 11. Readiness gate
 
@@ -172,13 +172,14 @@ F-017 (attempt monitor), F-021 (private detail, live transcript), F-030
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit
-- [ ] Blocking decisions resolved (approved, not deferred): SR-1 to SR-4, H-0332 to H-0334, sign-off
+- [x] Blocking decisions resolved (approved, not deferred): OQ-1, OQ-2, SR-1 to SR-5, H-0332 to H-0334
 
 ## 12. Change log
 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 1 | 2026-12-13 | First draft from the owner's request. Scope (full call, reason, task, last 20 steps, kept session log until answered) and console-only detail decided by the owner | Owner, 2026-12-13 18:02Z and 18:03Z (decision cards) |
+| 1 | 2026-12-13 | SR-1 to SR-4 and H-0332 to H-0334 approved as drafted; readiness gate passed; spec signed off, status Approved | Owner, 2026-12-13 18:05Z (decision card) |
 
 ## 13. Open questions for the owner
 
