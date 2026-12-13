@@ -293,6 +293,16 @@ export interface GateRefusal {
   why: string;
   /** Whether the session had taken in outside content when the gate refused (F-017 SR-12); absent when the gate wasn't given a state to track. */
   outsideContent?: boolean;
+  /** The worktree the session works in, when it has one. */
+  worktree?: string;
+  /** F-032 FR-2: what the session was started with, so the owner can see what the agent was asked to do. */
+  context?: RefusalContext;
+}
+
+/** F-032 FR-2: the system prompt a session ran with and, where the caller passed it, its first turn. */
+export interface RefusalContext {
+  instructions: string;
+  task?: string;
 }
 
 /** Whether a session has taken in content from outside the factory; shared between the gate, which sets it, and the session's refusals. */
@@ -358,7 +368,7 @@ export function toolGate(policy: RolePolicy, worktree: string | null, factoryToo
     const deny = (why: string) => {
       log.warn(`${policy.role}: tool ${name.slice(0, 60)} refused: ${why}`);
       try {
-        onRefusal?.({ role: policy.role, tool: name, input, why, ...(outside ? { outsideContent: outside.value } : {}) });
+        onRefusal?.({ role: policy.role, tool: name, input, why, ...(outside ? { outsideContent: outside.value } : {}), ...(worktree ? { worktree } : {}) });
       } catch {
         // Observation only (SR-12): the refusal below stands whatever the monitor does.
       }
@@ -516,6 +526,8 @@ export interface SessionInput {
   outsideContent: boolean;
   /** F-017 SR-12: told of each refusal the gate makes, with `outsideContent` as it stood then; observation only. */
   onRefusal?: (r: GateRefusal) => void;
+  /** F-032 FR-2: the session's first turn, handed to `onRefusal` with the system prompt. */
+  task?: string;
   spawn(o: SpawnOptions): SpawnedProcess;
   log: Logger;
 }
@@ -563,7 +575,16 @@ export function sessionOptions(s: SessionInput, abort: AbortController): Session
   const builtins: string[] = s.policy.tools.filter((t) => t !== "fetch_page");
   if (builtins.includes("Skill") && !s.skillsPluginDir) throw new Error("the role uses Skill, but the image has no baked skills");
   if (!s.instructions.trim()) throw new Error("no instructions for the role");
-  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp, s.onRefusal, { value: s.outsideContent });
+  const systemPrompt = [
+    s.instructions,
+    fileToolsPrompt(builtins, s.host?.readOnlyRoot),
+    s.projectMcp?.missing.length ? `The owner chose to run this session without these MCP servers, which your role normally has: ${s.projectMcp.missing.join(", ")}. Don't try to reach what they do by other means; say in your report what you couldn't do without them.` : "",
+    // F-025 FR-18: tools the role allows that aren't approved (yet) are left out, and the agent hears which.
+    s.projectMcp?.missingTools.length ? `These MCP tools, which your role is allowed, aren't approved for use and aren't available in this session: ${s.projectMcp.missingTools.join(", ")}. Don't try to reach what they do by other means; say in your report what you couldn't do without them.` : "",
+  ].filter(Boolean).join("\n\n");
+  const context: RefusalContext = { instructions: systemPrompt, ...(s.task !== undefined ? { task: s.task } : {}) };
+  const onRefusal = s.onRefusal ? (r: GateRefusal) => s.onRefusal!({ ...r, context }) : undefined;
+  const gate = toolGate(s.policy, s.worktree, s.factoryTools, s.log, s.workspace, s.outputSchema !== undefined, s.host, s.projectMcp, onRefusal, { value: s.outsideContent });
   return {
     cwd: s.cwd ?? WORKSPACE,
     settingSources: [],
@@ -575,13 +596,7 @@ export function sessionOptions(s: SessionInput, abort: AbortController): Session
     permissionMode: "default",
     canUseTool: gate,
     hooks: { PreToolUse: [{ hooks: [preToolUseGate(gate)], timeout: GATE_HOOK_TIMEOUT_S }] },
-    systemPrompt: [
-      s.instructions,
-      fileToolsPrompt(builtins, s.host?.readOnlyRoot),
-      s.projectMcp?.missing.length ? `The owner chose to run this session without these MCP servers, which your role normally has: ${s.projectMcp.missing.join(", ")}. Don't try to reach what they do by other means; say in your report what you couldn't do without them.` : "",
-      // F-025 FR-18: tools the role allows that aren't approved (yet) are left out, and the agent hears which.
-      s.projectMcp?.missingTools.length ? `These MCP tools, which your role is allowed, aren't approved for use and aren't available in this session: ${s.projectMcp.missingTools.join(", ")}. Don't try to reach what they do by other means; say in your report what you couldn't do without them.` : "",
-    ].filter(Boolean).join("\n\n"),
+    systemPrompt,
     plugins: builtins.includes("Skill") ? [{ type: "local", path: s.skillsPluginDir! }] : [],
     maxTurns: s.caps.maxTurns,
     ...(s.caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: s.caps.maxBudgetUsd } : {}),

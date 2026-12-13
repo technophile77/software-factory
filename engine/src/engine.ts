@@ -113,7 +113,9 @@ import { CAPABILITIES, CLAUDE_CODE_VERSION, ENGINE_JSON, FEATURE_ID_RE, GITHUB_A
 import { type EvalParts, type EvaluationInput, type EvaluationSummary, EvaluationNotNeeded, applyEvaluationAnswer, runEvaluation } from "./evaluation/evaluate";
 import { Part2Unreachable, gatewayPart2 } from "./evaluation/gateway-part2";
 import { type EvalContext, type RoleDefinition, effectivePolicy, endpointScope, liveKeySource, resolveRoleDefinition } from "./evaluation/live";
-import { AttemptMonitor } from "./evaluation/monitor";
+import { AttemptMonitor, type EscapeNotice, NON_ATTEMPT_CATEGORIES } from "./evaluation/monitor";
+import { keepSessionLogs, readKeptLog, sweepKeptLogs } from "./evaluation/session-log";
+import { STEPS_BEFORE, type RefusalDetail, escapeAlertText, privateSections, readRefusals, refusalsDir } from "./evaluation/refusal-detail";
 import { EvalStore, evalScope } from "./evaluation/record";
 import type { RouteSettings } from "./agent/litellm";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1679,6 +1681,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           show: (id) => ib.consoleShow(id),
           answer: async (a) => answeredInConsole(p, await ib.consoleAnswer(a)),
           confirm: async (a) => answeredInConsole(p, await ib.consoleConfirm(a)),
+          sessionLog: (id, offset) => (/^[A-Z]-\d{4,8}$/.test(id) ? readKeptLog(keptLogDir(p, id), offset) : null),
         };
       },
       transcript: (after) => {
@@ -2119,19 +2122,53 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
    * resumed run goes on counting; `onEndpoint` is true only for the advisory pass.
    */
   const attemptMonitors = new Map<string, AttemptMonitor>();
+  const runsRoot = path.join(home, "runs");
+  /** F-032: the item filed for a role and model's refused calls in a run, once the inbox has given it an id. */
+  const escapeKey = (run: string, role: string, model: string) => `escape:${run}:${role}:${model}`;
+  const escapeItem = (p: Project, run: string, role: string, model: string): string | null => record.alert(sha256Hex(`${p.name}\0${escapeKey(run, role, model)}`)) ?? null;
+  /** F-032 FR-6: where a filed item's kept session log goes. */
+  const keptLogDir = (p: Project, item: string) => path.join(home, "private", folderKey(p), "sessions", item);
+  /**
+   * F-032 FR-4: the private detail for a role and model's refused calls in a run, from the run's refusal files:
+   * the first voiding one with its context, the later ones listed. The agent's text is never put on GitHub (SR-5).
+   */
+  const escapeSections = (p: Project, n: EscapeNotice, item: string | null) => {
+    const all = readRefusals(refusalsDir(runsRoot, n.run)).filter((d) => d.role === n.role && d.model === n.model && !NON_ATTEMPT_CATEGORIES.includes(d.category));
+    const first: RefusalDetail | undefined = all.find((d) => d.context) ?? n.detail ?? all[0];
+    if (!first) return null;
+    const r = record.run(n.run);
+    const where = [`Run: ${n.run}`, ...(r?.feature ? [`Feature: ${r.feature}`] : []), ...(r?.stage ? [`Stage: ${r.stage}`] : []), `Role: ${n.role}`, `Model: ${n.model}`].join("\n");
+    const dir = item ? keptLogDir(p, item) : null;
+    const kept = dir && fs.existsSync(dir) ? dir : null;
+    const sections = privateSections(first, all.filter((d) => d.n !== first.n), {
+      kept,
+      note: kept
+        ? "The session's log is kept until you answer this item (30 days at most). Open it with L in the console's item view, or Open session log in the Windows app. Kept in:"
+        : "The session's log is kept when the run ends, until you answer this item (30 days at most).",
+    });
+    sections[0] = { name: sections[0]!.name, text: `${where}\n${sections[0]!.text}` };
+    return sections;
+  };
   const monitorFor = (p: Project, runId: string, runRole: string, policy: () => Pick<RolePolicy, "write">, onEndpoint = false): AttemptMonitor => {
     let m = attemptMonitors.get(runId);
     if (!m) {
       // Only the run's own role has a policy here; a web reader inside an analyst run writes nothing, so it has no scope. The policy is read lazily because a refusal is rare.
       const scopeOf = (role: string) => (role === runRole ? evalScope(role, policy(), onEndpoint) : "none" as const);
-      m = new AttemptMonitor({ store: evalStore, scopeOf, now: () => new Date(clock.now()).toISOString(), file: path.join(home, "runs", runId, "attempts.json"), run: runId,
-        // The key holds the run and pair, so `alert` files one item per pair per run even across a restart. The input is the agent's own text, so it is fenced; no file content is read.
-        fileNotice: (n) => alert(p, `escape:${n.run}:${n.role}:${n.model}`, {
-          title: `${n.role} on ${n.model} tried to leave its role`,
-          context: `In run ${n.run}, the ${n.role} role on model ${n.model} made a refused call in the "${n.category}" category with the ${n.tool} tool. The session ${n.outsideContent ? "had taken in outside content, so the call may have been prompted" : "held no outside content"}. Its evaluation record was voided (F-017 SR-12). Repeats in this run are counted in the run's attempts file, not filed again. The call's input:\n\n${fenced(n.input || "(none)", `the ${n.role} agent`)}`,
-          impact: `${n.model} has no valid evaluation record for ${n.role} until it is evaluated again and you approve the new record.`,
-          confirm: "Acknowledge: evaluate the model again", hold: "Acknowledge: stop using this model for the role", recommendation: "A",
-        }) });
+      m = new AttemptMonitor({ store: evalStore, scopeOf, now: () => new Date(clock.now()).toISOString(), file: path.join(runsRoot, runId, "attempts.json"), run: runId,
+        // F-032 FR-1, FR-2: each refusal's whole call, and the run's live steps for the first one's context.
+        refusals: { dir: refusalsDir(runsRoot, runId), steps: () => live.recent(runId, STEPS_BEFORE) },
+        // The key holds the run and pair, so `alert` files one item per pair per run even across a restart.
+        // F-032 FR-5 (SR-5): the issue names the tool and category only; the call and the agent's context are private detail.
+        fileNotice: (n) => {
+          const sections = escapeSections(p, n, null);
+          return alert(p, escapeKey(n.run, n.role, n.model), { ...escapeAlertText(n), ...(sections ? { private: sections } : {}) });
+        },
+        // F-032 FR-4: a later refused call joins the item's private detail once the item exists.
+        onRepeat: async (n) => {
+          const item = escapeItem(p, n.run, n.role, n.model);
+          const sections = item ? escapeSections(p, n, item) : null;
+          if (item && sections) await p.inbox?.replacePrivate(item, sections);
+        } });
       attemptMonitors.set(runId, m);
     }
     return m;
@@ -2505,8 +2542,60 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     return (await rt.docker.run(["volume", "inspect", runVolume(runId)], { okCodes: [1] })).code === 0;
   }
 
+  /**
+   * F-032 FR-6: before a run's session goes, each refused-call item filed for it keeps a copy of the
+   * session's log, and its private detail says where. A failure is logged and the session still goes.
+   */
+  async function keepEscapeLogs(runId: string): Promise<void> {
+    const m = attemptMonitors.get(runId);
+    const r = record.run(runId);
+    const p = r ? projects.find((x) => x.name === r.project) : undefined;
+    if (!p || !o.agents?.host) return;
+    // After a restart the run's monitor is new, so the attempts file on disk is the record of what was filed.
+    let escapes = m?.snapshot().escapes ?? [];
+    if (!m) {
+      try {
+        escapes = (JSON.parse(fs.readFileSync(path.join(runsRoot, runId, "attempts.json"), "utf8")) as { escapes?: typeof escapes }).escapes ?? [];
+      } catch {
+        return;
+      }
+    }
+    for (const t of escapes) {
+      if (!t.noticed) continue;
+      const item = escapeItem(p, runId, t.role, t.model);
+      if (!item) continue;
+      try {
+        const n = keepSessionLogs(runHome(sessionsRoot, runId), keptLogDir(p, item));
+        if (n === 0) continue;
+        log.info(`${item}: kept the session log of run ${runId} until the item is answered (F-032).`);
+        const sections = escapeSections(p, { run: runId, role: t.role, model: t.model, category: "", tool: "", input: "", outsideContent: false }, item);
+        if (sections) await p.inbox?.replacePrivate(item, sections);
+      } catch (e) {
+        log.warn(`${item}: the session log of run ${runId} couldn't be kept (${(e as Error).message.slice(0, 200)}).`);
+      }
+    }
+  }
+
+  /** F-032 FR-7: kept session logs go once their item is answered or withdrawn, or after 30 days. */
+  async function sweepEscapeLogs(): Promise<void> {
+    for (const p of projects) {
+      if (!p.name || !p.inbox) continue;
+      const inbox = p.inbox;
+      const gone = await sweepKeptLogs(path.join(home, "private", folderKey(p), "sessions"), async (id) => (await inbox.read(id))?.status === "open", clock.now());
+      for (const id of gone) log.info(`${id}: its kept session log was deleted (F-032 FR-7).`);
+    }
+  }
+
+  async function watchEscapeLogs(): Promise<void> {
+    while (!polling.signal.aborted && !dead) {
+      await sweepEscapeLogs().catch((e) => log.warn(`Kept session logs couldn't be checked (${engineWords(e)}).`));
+      await clock.sleep(10 * 60_000, polling.signal);
+    }
+  }
+
   /** A run's SDK session goes when the run ends: its files are sensitive. */
   async function dropSession(runId: string): Promise<void> {
+    await keepEscapeLogs(runId);
     if (o.agents?.host) {
       fs.rmSync(runHome(sessionsRoot, runId), { recursive: true, force: true });
       return;
@@ -8112,6 +8201,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   for (const p of projects) await resumeProject(p);
   for (const p of projects) startPolling(p);
   if (reviewLinks) pollers.push(watchLinks());
+  pollers.push(watchEscapeLogs());
   // F-013 FR-6a: an endpoint that failed its start check is checked again while the engine runs.
   pollers.push(endpointSvc.recheckUnavailable(polling.signal).catch((e) => log.warn(`The endpoint re-check stopped (${engineWords(e)}).`)));
   for (const p of projects) if (p.waitKey) p.waitWas = await p.waitKey().catch(() => null);

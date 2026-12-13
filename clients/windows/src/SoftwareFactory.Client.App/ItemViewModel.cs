@@ -31,6 +31,10 @@ public sealed partial class ItemViewModel : ObservableObject
     private bool _confirmVisible;
     private string _resultText = string.Empty;
     private bool _busy;
+    private bool _hasSessionLog;
+    private bool _sessionLogVisible;
+    private string _sessionLog = string.Empty;
+    private long? _logNext;
 
     public ItemViewModel(ProjectSession project, string id)
     {
@@ -41,6 +45,8 @@ public sealed partial class ItemViewModel : ObservableObject
         ResendCommand = new AsyncRelayCommand(() => SendAsync(_pendingAction!, resend: true), () => !_busy);
         ConfirmCommand = new AsyncRelayCommand(ConfirmAsync, () => !_busy);
         ReloadCommand = new AsyncRelayCommand(LoadAsync);
+        OpenLogCommand = new AsyncRelayCommand(() => LoadLogAsync(0));
+        MoreLogCommand = new AsyncRelayCommand(() => LoadLogAsync(_logNext ?? 0), () => _logNext is not null);
         _ = LoadAsync();
     }
 
@@ -54,6 +60,14 @@ public sealed partial class ItemViewModel : ObservableObject
     public IAsyncRelayCommand ResendCommand { get; }
     public IAsyncRelayCommand ConfirmCommand { get; }
     public IAsyncRelayCommand ReloadCommand { get; }
+    public IAsyncRelayCommand OpenLogCommand { get; }
+    public IAsyncRelayCommand MoreLogCommand { get; }
+
+    /// <summary>F-032 FR-8: the item keeps its session's log and the engine can serve it.</summary>
+    public bool HasSessionLog { get => _hasSessionLog; private set => SetProperty(ref _hasSessionLog, value); }
+    public bool SessionLogVisible { get => _sessionLogVisible; private set => SetProperty(ref _sessionLogVisible, value); }
+    /// <summary>The agent's and its tools' own text, cleaned and shown as plain text only (F-032 SR-3).</summary>
+    public string SessionLog { get => _sessionLog; private set => SetProperty(ref _sessionLog, value); }
 
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public string Note { get => _note; set => SetProperty(ref _note, value); }
@@ -92,12 +106,33 @@ public sealed partial class ItemViewModel : ObservableObject
             foreach (var a in item.Actions) Actions.Add(new ActionButton(a.Label, a.Action, new RelayCommand(() => Pick(a.Action))));
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(HasPrivate));
+            HasSessionLog = _project.CanShowSessionLog && item.Private.Any(p => p.Name == "Session log" && p.Text.Contains("Kept in:", StringComparison.Ordinal));
             Status = item.Actions.Count == 0 ? "This item takes no action here." : "Your answer:";
         }
         catch (Exception e) when (e is EngineAwayException or RpcException or BadResponseException)
         {
             Status = $"The item couldn't be read: {e.Message}";
         }
+    }
+
+    /// <summary>F-032 FR-8: the kept session log, a page at a time; the first page replaces what was shown.</summary>
+    private async Task LoadLogAsync(long offset)
+    {
+        try
+        {
+            var page = await _project.SessionLogAsync(Id, offset);
+            var head = $"Entries {offset + 1} to {offset + page.Entries.Count} of {page.Total}";
+            var text = string.Join(Environment.NewLine + Environment.NewLine, page.Entries);
+            SessionLog = offset == 0 ? $"{head}{Environment.NewLine}{Environment.NewLine}{text}" : $"{SessionLog}{Environment.NewLine}{Environment.NewLine}{head}{Environment.NewLine}{Environment.NewLine}{text}";
+            _logNext = page.Next;
+            SessionLogVisible = true;
+        }
+        catch (Exception e) when (e is EngineAwayException or RpcException or BadResponseException)
+        {
+            SessionLog = $"The session log couldn't be read: {e.Message}";
+            SessionLogVisible = true;
+        }
+        MoreLogCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>

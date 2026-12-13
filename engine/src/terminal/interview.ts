@@ -195,7 +195,7 @@ const BUSY: Partial<Record<Operation, string>> = {
   open: "Opening the feature", approval: "Waiting for your approval on GitHub", code: "Checking the code", use_github: "Starting the GitHub sign-in", next: "Waiting for the analyst",
   reply: "Sending your reply", state: "Checking the item", close: "Closing the session",
   inbox_open: "Opening the inbox", inbox_list: "Getting the inbox", inbox_show: "Getting the item",
-  inbox_answer: "Sending your answer", inbox_confirm: "Sending the code", cancel: "Cancelling the feature",
+  inbox_answer: "Sending your answer", inbox_confirm: "Sending the code", inbox_log: "Getting the session log", cancel: "Cancelling the feature",
   links: "Getting the review links", delegation: "Asking about delegation",
 };
 
@@ -1150,9 +1150,18 @@ export class TerminalInterview {
       this.show(s);
       const actions = s.actions as Array<{ action: string; label: string }>;
       this.say("\nYour answer:");
-      const c = await this.choose([...actions.map((a) => ({ label: a.label, key: a.action })), { label: "Back, without answering", key: "" }, { label: "Stop", key: "stop" }]);
+      const c = await this.choose([
+        ...actions.map((a) => ({ label: a.label, key: a.action })),
+        // F-032 FR-8: the kept session log, read page by page before answering.
+        ...(s.has_session_log === true ? [{ label: "Read the session log", key: "log" }] : []),
+        { label: "Back, without answering", key: "" }, { label: "Stop", key: "stop" },
+      ]);
       if (!("key" in c) || c.key === "stop") return false;
       if (!c.key) return true;
+      if (c.key === "log") {
+        if (!(await this.readSessionLog(key, id))) return false;
+        continue;
+      }
       const req: Obj = { feature: key, item: id, rev: s.rev, action: c.key };
       if (c.key === "changes" || c.key === "research") {
         this.say(c.key === "changes" ? "What should change?" : "What should be researched?");
@@ -1208,6 +1217,20 @@ export class TerminalInterview {
       this.show(r);
       if (typeof r.action_display === "string") this.say(render(r.action_display, this.marker));
       return true;
+    }
+  }
+
+  /** F-032 FR-8: pages through an item's kept session log; false when the owner wants to stop. */
+  private async readSessionLog(key: string, id: string): Promise<boolean> {
+    let offset = 0;
+    for (;;) {
+      const r = await this.run("inbox_log", { feature: key, item: id, offset });
+      this.show(r);
+      if (r.ok !== true || typeof r.next !== "number") return true;
+      const c = await this.choose([{ label: "Next page", key: "next" }, { label: "Back to the item", key: "back" }, { label: "Stop", key: "stop" }]);
+      if (!("key" in c) || c.key === "stop") return false;
+      if (c.key === "back") return true;
+      offset = r.next;
     }
   }
 

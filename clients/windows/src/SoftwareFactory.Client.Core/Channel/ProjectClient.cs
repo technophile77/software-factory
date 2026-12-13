@@ -97,6 +97,17 @@ public sealed partial class ProjectClient(RpcConnection rpc) : IAsyncDisposable
     public async Task<AnswerResult> InboxConfirmAsync(string session, string item, long rev, string code, CancellationToken cancel = default) =>
         Answer(await rpc.CallAsync("inbox.confirm", new { session, item, rev, code }, CallTimeout, cancel).ConfigureAwait(false));
 
+    /// <summary><c>inbox.sessionLog</c> (channel v1.18, F-032 FR-8): one page of the session log an item keeps, as plain text.</summary>
+    public async Task<SessionLogPage> InboxSessionLogAsync(string session, string item, long offset, CancellationToken cancel = default)
+    {
+        var r = Read.Obj(await rpc.CallAsync("inbox.sessionLog", new { session, item, offset }, CallTimeout, cancel).ConfigureAwait(false), "session log");
+        var entries = Read.Array(r, "entries").Select(e => e.ValueKind == JsonValueKind.String
+            ? Text.EngineText.Clean(e.GetString())
+            : throw new BadResponseException("The engine sent an invalid session log entry.")).ToList();
+        long? next = Read.Has(r, "next") ? Read.Int(r, "next") : null;
+        return new SessionLogPage(entries, next, Read.Int(r, "total"));
+    }
+
     /// <summary><c>inbox.close</c>.</summary>
     public Task InboxCloseAsync(string session, CancellationToken cancel = default) =>
         rpc.CallAsync("inbox.close", new { session }, CallTimeout, cancel);

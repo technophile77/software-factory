@@ -24,7 +24,7 @@ import { clean, fence, isWellFormed, quotesReply } from "./text";
 type Obj = Record<string, unknown>;
 export type Operation =
   | "status" | "start" | "list" | "open" | "approval" | "next" | "reply" | "state" | "close"
-  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "transcript" | "cancel" | "links" | "delegation" | "calibrate" | "evaluate" | "use_model" | "evaluate_model"
+  | "inbox_open" | "inbox_list" | "inbox_show" | "inbox_answer" | "inbox_confirm" | "inbox_log" | "transcript" | "cancel" | "links" | "delegation" | "calibrate" | "evaluate" | "use_model" | "evaluate_model"
   | "code" | "use_github" | "twofa_status" | "twofa_begin" | "twofa_await" | "twofa_confirm";
 
 /**
@@ -51,6 +51,8 @@ export const FIELDS: Record<Operation, readonly string[]> = {
   inbox_show: ["feature", "item"],
   inbox_answer: ["feature", "item", "rev", "action", "note", "reply_id"],
   inbox_confirm: ["feature", "item", "rev", "code"],
+  // F-032 FR-8 (channel v1.18): a page of the session log a refused-call item keeps.
+  inbox_log: ["feature", "item", "offset"],
   transcript: ["feature", "after"],
   cancel: ["feature", "reason"],
   links: ["feature", "do", "target"],
@@ -163,7 +165,7 @@ export function validate(op: Operation, req: Obj): void {
     }
     if (req.issue !== undefined && !parseSourceIssue(req.issue)) throw new Refused("bad_request", "`issue` must be owner/repo#number.");
   }
-  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "transcript", "cancel", "links", "delegation", "calibrate", "evaluate", "use_model", "evaluate_model", "code", "use_github"].includes(op)) needId(req, "feature");
+  if (["open", "approval", "next", "reply", "state", "close", "inbox_list", "inbox_show", "inbox_answer", "inbox_confirm", "inbox_log", "transcript", "cancel", "links", "delegation", "calibrate", "evaluate", "use_model", "evaluate_model", "code", "use_github"].includes(op)) needId(req, "feature");
   if (op === "use_model" && (typeof req.target !== "string" || !/^[a-z0-9][a-z0-9-]{0,40}\/[A-Za-z0-9][A-Za-z0-9._:@/-]{0,149}$/.test(req.target))) throw new Refused("bad_request", "`target` must be <endpoint>/<model>, such as lan/qwen3.");
   if (op === "evaluate_model" && (typeof req.target !== "string" || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(req.target))) throw new Refused("bad_request", "`target` must be an endpoint name or claude.");
   if ((op === "use_model" || op === "evaluate_model") && req.roles !== undefined && (!Array.isArray(req.roles) || !req.roles.length || req.roles.some((r) => typeof r !== "string" || !ROLE_RE.test(r)))) {
@@ -182,7 +184,8 @@ export function validate(op: Operation, req: Obj): void {
     throw new Refused("bad_request", `\`reason\` must be text up to ${MAX_INBOX_NOTE} characters.`);
   }
   if (op === "transcript" && req.after !== undefined && (!isInt(req.after) || req.after < 0)) throw new Refused("bad_request", "`after` must be the `next` of the last transcript read.");
-  if (op === "inbox_show" || op === "inbox_answer" || op === "inbox_confirm") {
+  if (op === "inbox_log" && req.offset !== undefined && (!isInt(req.offset) || req.offset < 0)) throw new Refused("bad_request", "`offset` must be the `next` of the last page read.");
+  if (op === "inbox_show" || op === "inbox_answer" || op === "inbox_confirm" || op === "inbox_log") {
     if (typeof req.item !== "string" || !INBOX_ID_RE.test(req.item)) throw new Refused("bad_request", "`item` must be an inbox item id such as D-0007.");
   }
   if ((op === "inbox_answer" || op === "inbox_confirm") && (!isInt(req.rev) || req.rev < 1)) throw new Refused("bad_request", "`rev` must be the revision the owner was shown.");
@@ -352,6 +355,7 @@ export class Interview {
       case "inbox_show": return this.inboxShow(req, run);
       case "inbox_answer": return this.inboxAnswer(req, run, replyId!);
       case "inbox_confirm": return this.inboxConfirm(req, run);
+      case "inbox_log": return this.inboxLog(req, run);
       case "transcript": return this.transcript(req, run);
       case "cancel": return this.cancel(req, run);
       case "links": return this.links(req, run);
@@ -542,7 +546,20 @@ export class Interview {
       parts.push("Detail on this PC (never on GitHub):");
       for (const x of priv) parts.push(`${x.name}:`, fence(x.text || "None."));
     }
-    return { id: r.id, rev: r.rev, kind: r.kind, actions, has_private: priv.length > 0, display: parts.join("\n\n") };
+    // F-032 FR-8: a refused-call item that keeps its session's log offers to show it.
+    const hasLog = priv.some((x) => x.name === "Session log" && x.text.includes("Kept in:"));
+    return { id: r.id, rev: r.rev, kind: r.kind, actions, has_private: priv.length > 0, ...(hasLog ? { has_session_log: true } : {}), display: parts.join("\n\n") };
+  }
+
+  /** F-032 FR-8, SR-3: one page of a kept session log; every entry is the agent's or its tools' text, so all of it is fenced. */
+  private async inboxLog(req: Obj, run: Run): Promise<Obj> {
+    const r = result(await this.sessionCall(req, run, "inbox.sessionLog", { item: req.item, ...(req.offset !== undefined ? { offset: req.offset } : {}) }));
+    const entries = (Array.isArray(r.entries) ? r.entries : []).filter((e): e is string => typeof e === "string").map((e) => clean(e));
+    const next = isInt(r.next) && (r.next as number) >= 0 ? (r.next as number) : null;
+    const total = isInt(r.total) ? (r.total as number) : entries.length;
+    const from = isInt(req.offset) ? (req.offset as number) : 0;
+    const head = `Session log of ${String(req.item)}, entries ${from + 1} to ${from + entries.length} of ${total}:`;
+    return { next, total, display: [head, fence(entries.join("\n\n") || "Nothing more.")].join("\n\n") };
   }
 
   /** FR-5 to FR-7: what the engine did with the owner's pick, in checked values only. */

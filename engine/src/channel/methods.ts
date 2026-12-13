@@ -27,6 +27,8 @@ export interface ConsoleInbox {
   show(id: string): Promise<{ record: InboxRecord; rev: number; body: string; private: PrivateDetail | null; actions: Array<{ action: string; label: string }> } | null>;
   answer(a: { id: string; rev: number; action: string; note?: string; session: number; signedIn: boolean }): Promise<ConsoleResult>;
   confirm(a: { id: string; rev: number; code: string; session: number; signedIn: boolean }): Promise<ConsoleResult>;
+  /** F-032 FR-8 (channel v1.18): one page of the session log a refused-call item keeps; null when it keeps none. */
+  sessionLog?(id: string, offset: number): { entries: string[]; next: number | null; total: number } | null;
 }
 
 export interface ProjectChannel {
@@ -211,7 +213,7 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
 
   // The console finishes the sign-in of `inbox.open` with `interview.awaitApproval` and ends it with `interview.close`;
   // a held project opens no interview, so these reach only console sessions.
-  const HELD_METHODS = new Set(["engine.status", "inbox.open", "inbox.close", "inbox.list", "inbox.show", "inbox.answer", "inbox.confirm", "interview.awaitApproval", "interview.close"]);
+  const HELD_METHODS = new Set(["engine.status", "inbox.open", "inbox.close", "inbox.list", "inbox.show", "inbox.sessionLog", "inbox.answer", "inbox.confirm", "interview.awaitApproval", "interview.close"]);
   /** FR-18: a held project's console reaches only the hold item; any other id reads as unknown. */
   const heldShows = async (item: string): Promise<void> => {
     const h = project.held?.();
@@ -388,6 +390,18 @@ export function methods(project: ProjectChannel, engine: EngineControl, clock: C
           id: r.id, rev: shown.rev, kind: r.kind, title: r.title, status: r.status, ...(r.feature ? { feature: r.feature } : {}),
           sections: bodySections(shown.body), ...(shown.private ? { private: shown.private } : {}), actions: shown.actions,
         };
+      }
+      // Channel v1.18 (F-032 FR-8, H-0332): the session log a refused-call item keeps, page by page.
+      case "inbox.sessionLog": {
+        only(p, ["session", "item", "offset"]);
+        project.sessions.approved(p.session, pid);
+        const item = inboxItem(p.item);
+        await heldShows(item);
+        const offset = p.offset ?? 0;
+        if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) throw new RpcError(RPC.invalidParams, "offset must be a non-negative integer.");
+        const page = inbox().sessionLog?.(item, offset) ?? null;
+        if (!page) throw new RpcError(RPC.unknown, "This item keeps no session log.");
+        return page;
       }
       case "inbox.answer": {
         only(p, ["session", "item", "rev", "action", "note", "reply_id", "option", "revert"]);

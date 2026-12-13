@@ -1,8 +1,10 @@
 /**
- * F-021 FR-18 (channel v1.7, H-0265): what each running agent session says
+ * F-024 FR-13 (channel v1.7, H-0265): what each running agent session says
  * and does, kept in memory for `factory-engine inbox -v`. Never written to
- * disk, a repo or GitHub (SR-8). Tool calls are kept as the tool's name and
- * target only; tool output never reaches this buffer.
+ * disk, a repo or GitHub (SR-8), except the last 20 entries before a refused
+ * call, which F-032 copies into that item's private file (SR-4). Tool calls
+ * are kept as the tool's name and target only; tool output never reaches
+ * this buffer.
  */
 
 export type EntryKind = "text" | "tool";
@@ -33,6 +35,8 @@ interface RunBuffer {
   startedAt: string;
   entries: LiveEntry[];
   endedAt: number | null;
+  /** True once the run's buffer let go of an entry, so its earliest steps are gone. */
+  trimmed?: boolean;
 }
 
 /** A running (or just ended) agent session, for the console's Agents window (F-024 FR-6). */
@@ -99,7 +103,20 @@ export class LiveTranscript {
     this.begin(runId, who);
     const b = this.runs.get(runId)!;
     b.entries.push({ seq: ++this.seq, at: new Date(this.now()).toISOString(), run: runId, feature: who.feature, role: who.role, kind, text: text.slice(0, MAX_TEXT) });
-    if (b.entries.length > PER_RUN) this.drop(b.project, b.entries.splice(0, b.entries.length - PER_RUN));
+    if (b.entries.length > PER_RUN) {
+      this.drop(b.project, b.entries.splice(0, b.entries.length - PER_RUN));
+      b.trimmed = true;
+    }
+  }
+
+  /**
+   * F-032 FR-2: the run's newest `max` entries, oldest first, for the owner's item about a refused call.
+   * `dropped` says the run's buffer had already let go of earlier ones.
+   */
+  recent(runId: string, max: number): { steps: Array<{ at: string; kind: EntryKind; text: string }>; dropped: boolean } {
+    const b = this.runs.get(runId);
+    if (!b) return { steps: [], dropped: false };
+    return { steps: b.entries.slice(-max).map((e) => ({ at: e.at, kind: e.kind, text: e.text })), dropped: !!b.trimmed };
   }
 
   /** The run's sessions are over; its lines go after a short while. */

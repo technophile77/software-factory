@@ -7,7 +7,7 @@
   these type of decisions.")
 - **Spec version:** 1
 - **Depends on:** F-017 SR-12 (production attempt monitor), F-021 (inbox
-  private detail in the console), F-021 FR-18 (live transcript), F-030 (Windows
+  private detail in the console), F-024 FR-13 (live transcript), F-030 (Windows
   app item pane)
 
 ## 1. Objective and business purpose
@@ -41,7 +41,7 @@ the owner has answered. All of it stays on the owner's PC.
    session (its first turn), the role instructions it ran with (the system
    prompt as sent), and the last 20 steps of the session before the call
    (what the agent said and the tool calls it made, from the live
-   transcript).
+   transcript, F-024 FR-13).
 4. On the first refusal for a role and model in a run, the Security item is
    filed as today. Its GitHub issue names the role, model, tool and category,
    and says that the call and the agent's context are in the console. The
@@ -66,7 +66,7 @@ the owner has answered. All of it stays on the owner's PC.
 | Id | Requirement |
 |---|---|
 | FR-1 | On every refusal the attempt monitor records (F-017 SR-12), the engine captures a call detail record: tool, every input field (each string field up to 16 KB, longer values cut with a marker giving the full length), the gate's refusal reason, the category, role, model, run, feature, stage, worktree path, time, and the outside-content flag. |
-| FR-2 | With the first refusal it files for a role and model in a run, the engine captures the agent's context: the session's first turn text, the system prompt the session was started with, and the last 20 live-transcript entries of that run before the refusal (agent text and tool lines, as F-021 FR-18 keeps them). Each part is capped at 64 KB. |
+| FR-2 | With the first refusal it files for a role and model in a run, the engine captures the agent's context: the session's first turn text, the system prompt the session was started with, and the last 20 live-transcript entries of that run before the refusal (agent text and tool lines, as F-024 FR-13 keeps them). Each part is capped at 64 KB. |
 | FR-3 | Call detail and context are written as JSON (schema `f032.refusal-detail/1`, with a JSON Schema) to `<engine home>/runs/<run id>/refusals/<n>.json`, owner-only, next to the run's attempts file. |
 | FR-4 | The Security item filed for the first refusal carries the call detail and context as private detail sections, in the order in section 2 step 5. Later refusals in the same run add a line each to "Other refused calls in this run" (up to 20 lines; past that the section says how many more the run's attempts file holds). |
 | FR-5 | The item's issue body (GitHub) names the role, model, tool, category, run and outside-content flag, and says that the call and the agent's context are in the console's private detail. It contains no part of the call's input, the task, the steps or the prompt. |
@@ -143,7 +143,7 @@ F-017 (attempt monitor), F-021 (private detail, live transcript), F-030
 | SR-1 | The refusal files, private sections and kept session logs are owner-only files in the engine home, never in a worktree, so no agent session can read them (worktree and read rules already keep agents out of the engine home). | Analyst | Approved (owner, 2026-12-13 18:05Z) |
 | SR-2 | Every captured text passes the engine's secret scrub (`scrubPrivate`) before it is written; MCP secret values are masked as the live transcript does today. | Analyst | Approved (owner, 2026-12-13 18:05Z) |
 | SR-3 | The captured text is the agent's own output and may carry injected instructions. It is shown only to the owner, fenced as plain text; it is never fed to the orchestrator's decide session, the validation judge or any other agent. | Analyst | Approved (owner, 2026-12-13 18:05Z) |
-| SR-4 | The live transcript stays memory-only for every other use; F-032 copies the last 20 entries only into the private refusal file (an exception to F-021 FR-18's "never written to disk", limited to these items). | Analyst | Approved (owner, 2026-12-13 18:05Z) |
+| SR-4 | The live transcript stays memory-only for every other use; F-032 copies the last 20 entries only into the private refusal file (an exception to F-024 FR-13's memory-only rule, limited to these items). | Analyst | Approved (owner, 2026-12-13 18:05Z) |
 | SR-5 | GitHub issues for these items hold no part of the call, task, steps or prompt (owner decision 2026-12-13 18:03Z). | Owner | Approved (decision card) |
 
 ## 10. Interface requirements
@@ -162,7 +162,7 @@ F-017 (attempt monitor), F-021 (private detail, live transcript), F-030
 | Id | Change | Status |
 |---|---|---|
 | H-0332 | `docs/interface-contracts.md`: channel `session_log` request and `refusal_context` capability. | Approved (owner, 2026-12-13 18:05Z) |
-| H-0333 | `docs/features/F-021-console-decisions.md`: note the F-032 exception to FR-18's memory-only rule. | Approved (owner, 2026-12-13 18:05Z) |
+| H-0333 | `docs/features/F-024-windowed-console.md` FR-13 (the live transcript's memory-only rule; drafted as F-021 FR-18, which is where the code comment pointed): note the F-032 exception. | Approved (owner, 2026-12-13 18:05Z) |
 | H-0334 | `docs/features/F-017-model-isolation-evaluation.md` SR-12: the notice carries the call and context as private detail; the issue names the tool only. | Approved (owner, 2026-12-13 18:05Z) |
 
 ## 11. Readiness gate

@@ -16,6 +16,7 @@ import { owner2fa } from "./owner-2fa";
 import { calibrationResult, calibrationTask, replayRecord, roleHistory, runReview, transcriptSet, tuningMetrics } from "./tuning";
 import { webReaderAnswer } from "./web-reader-answer";
 import { ciChange } from "../ci/item";
+import { refusalDetail } from "../evaluation/refusal-detail";
 import { decisionDelegation } from "../delegation/policy";
 import { decisionPrecedents } from "../delegation/precedents";
 import { delegationPause } from "../delegation/pause";
@@ -56,6 +57,8 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "delegation-pause-1": delegationPause,
   "agent-report-1.orchestrator-decide": decideReport,
   "model-eval-1": modelEval,
+  // F-032 FR-3: one refused call, with the session's context for the first in a run.
+  "refusal-detail-1": refusalDetail,
   // Hand-edited YAML (FR-11): checked by the engine, published for reference.
   "factory-project-1": manifestFile,
   "factory-endpoints-1": endpointsFile,
