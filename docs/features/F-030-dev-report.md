@@ -20,6 +20,8 @@
 
 ## Deviations and limits
 
+Deviations 1 to 5 approved by the owner as built (decision card, 2026-12-13 05:17Z).
+
 1. **The engine index was not built before.** F-030 FR-1 reads the index of
    F-023 FR-12, which the owner approved on 2026-11-19 but which had never
    been built. It is built here as F-023 specified it; its contract text
