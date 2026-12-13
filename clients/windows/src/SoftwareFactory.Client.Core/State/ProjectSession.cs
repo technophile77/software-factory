@@ -304,8 +304,8 @@ public sealed class ProjectSession : IAsyncDisposable
         lock (_gate) _client = client;
 
         var status = await client.StatusAsync(stop).ConfigureAwait(false);
-        if (!EngineIndex.Supports(status.Version))
-            throw new ChannelCheckException($"The engine serves channel v{status.Version}; this app needs v{EngineIndex.MinimumChannel} or later. Update the engine.");
+        if (EngineIndex.Incompatibility(status.Version, status.Capabilities) is { } why)
+            throw new ChannelCheckException(why);
         _backoff.Reset();
         _log.Add(Name, _everConnected ? "Reconnected to the engine." : "Connected to the engine.");
         _everConnected = true;

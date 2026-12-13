@@ -177,12 +177,31 @@ public class EngineIndexTests
     public void Parse_RefusesAnythingOffTheSchema(string json) =>
         Assert.Throws<BadResponseException>(() => Parse(json));
 
+    // What engine/src/constants.ts CAPABILITIES lists today.
+    private static readonly string[] EngineCapabilities = ["document", "inbox", "transcript", "issue", "cancel", "held", "review_link", "delegation", "model_evaluation", "calibration", "project_evaluation", "model_use", "owner_codes"];
+
+    private static HashSet<string> Caps(params string[] c) => c.ToHashSet();
+
+    [Fact]
+    public void Incompatibility_AcceptsTheEngineAtChannel12WithItsFullCapabilityList() =>
+        Assert.Null(EngineIndex.Incompatibility("1.2", Caps(EngineCapabilities)));
+
+    [Fact]
+    public void Incompatibility_OptionalCapabilitiesStayOptional() =>
+        Assert.Null(EngineIndex.Incompatibility("1.2", Caps("inbox")));
+
+    [Fact]
+    public void Incompatibility_NamesTheMissingCapabilityAndTheEngineVersion()
+    {
+        var why = EngineIndex.Incompatibility("1.2", Caps(EngineCapabilities.Where(c => c != "inbox").ToArray()));
+        Assert.Equal("The engine serves channel v1.2 but lacks inbox. Update the engine.", why);
+    }
+
     [Theory]
-    [InlineData("1.16", true)]
-    [InlineData("1.12", true)]
-    [InlineData("1.9", false)]
-    [InlineData("x", false)]
-    public void Supports_NeedsChannel112(string v, bool ok) => Assert.Equal(ok, EngineIndex.Supports(v));
+    [InlineData("1.1")]
+    [InlineData("x")]
+    public void Incompatibility_RefusesAVersionBelowTheFloorEvenWithEveryCapability(string v) =>
+        Assert.Contains($"channel v{v}", EngineIndex.Incompatibility(v, Caps(EngineCapabilities)));
 }
 
 public class AnswerWordsTests
