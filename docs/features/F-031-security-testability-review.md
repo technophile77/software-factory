@@ -3,7 +3,7 @@
 - **Feature:** F-031 Sign in with an authenticator code, spec v4 with OQ-1
   to OQ-3 answered (owner, 2026-12-13) and SR-1 accepted until Beta
 - **Reviewer role:** security-reviewer, against `docs/security-standards.md`
-- **Date:** 2026-12-13
+- **Date:** 2026-12-13 (updated for OQ-4: the review link is out of scope)
 - **Maturity level:** Rapid prototype. Only Critical findings block there
   (`security-blocking.json`); Beta needs no open Critical or High.
 - **Result:** 7 findings: 0 Critical, 0 High, 2 Medium, 5 Low. Nothing
@@ -14,7 +14,7 @@
 | # | Criterion | Severity | Blocks? | Finding | Recommendation |
 |---|---|---|---|---|---|
 | 1 | S2.1 | Medium | No | Anything running as the owner can decrypt the DPAPI file and make codes, or change the engine. | Covered by SR-1 (accepted until Beta, owner, 2026-12-13). No change. |
-| 2 | S2.1, S8 | Medium | No | FR-8 doesn't say whether the console, the Windows app, interview sessions and the review link share one failure count. Separate counts would multiply the guesses allowed before the 100-failure stop. | SR-9: one failure count and one lockout for every path that takes a code, kept in `owner-2fa.json`. |
+| 2 | S2.1, S8 | Medium | No | FR-8 doesn't say whether the console, the Windows app, and interview sessions share one failure count. Separate counts would multiply the guesses allowed before the 100-failure stop. | SR-9: one failure count and one lockout for every path that takes a code, kept in `owner-2fa.json`. |
 | 3 | S2 | Low | No | Codes are not phishing-resistant (NIST SP 800-63B rev. 4 lists OTPs as not verifier-impersonation resistant). A program could show the owner a fake prompt and use the code first, within its 30 s step. | SR-10: setup, and every prompt, says "The factory asks for this code only in the console, the Windows app and the review page." Covered otherwise by SR-1. |
 | 4 | S6 | Low | No | The QR code and base32 secret stay in the terminal's scrollback after setup. | SR-11: after the confirming code, the setup command clears the screen and scrollback (ANSI `ESC[3J`, `ESC[2J`) and says it did. |
 | 5 | S5 | Low | No | Two new dependencies. | Covered by SR-7 (pinned, OSV check). `npm audit` on 2026-12-13: no advisories. |
@@ -24,7 +24,7 @@
 ## Threat model (S9.7)
 
 STRIDE over what this feature adds: the secret file, code entry on the
-control channel and the review link, and setup and reset.
+control channel, and setup and reset.
 
 | Threat | Where | Covered by |
 |---|---|---|
@@ -33,5 +33,5 @@ control channel and the review link, and setup and reset.
 | Session reuse | Token from a code-opened session used elsewhere | FR-6 / SR-6 bound to its connection |
 | Information disclosure | Secret in logs, scrollback or the repo | FR-3, SR-5, SR-11 |
 | Denial of service | Locking the owner out with wrong codes | GitHub sign-in stays offered on every prompt (FR-4) |
-| Repudiation | Which method signed in | FR-11 `method` and `code_checked` |
+| Repudiation | Which method signed in | FR-11 `method` |
 | Elevation | Code prompt as a path into the engine | Codes only reach FR-7's check; channel methods refused from agent processes (H-0326) |
