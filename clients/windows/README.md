@@ -98,6 +98,26 @@ app writes. Comments and trailing commas are allowed.
 | `EngineHome` | The engine's folder when it isn't the default. |
 | `Window` | The window's last position and size. |
 
+## Themes and readability
+
+The window follows the Windows app mode (light or dark) and switches live. In
+Windows high contrast mode it uses the system colours instead.
+
+Every colour is written once, in `SoftwareFactory.Client.Core/Theming/Palette.cs`
+(`Palette.Light`, `Palette.Dark`). `ThemeService` turns each palette role into a
+`Brush.<Role>` resource, and the styles and templates in `App.xaml` (buttons, tabs,
+combo boxes, check boxes, text boxes, lists, grids, scroll bars, tooltips) bind
+only to those brushes: the stock Windows templates are not used, because they
+hard-code light colours for their mouse-over, pressed and disabled states. The
+tray menu is a standard Windows menu and follows the system.
+
+`Palette.TextRolePairs` and `Palette.NonTextRolePairs` list every text-on-background
+and border-on-background pair the styles draw, states included. The tests
+(`Wcag`, `PaletteTests`, `ThemeXamlTests`) check, for both themes, that each text
+pair reaches WCAG 2.x contrast 4.5:1 (disabled text too) and each border pair 3:1,
+that every role is in some pair, and that no XAML file writes a colour literal.
+To add a colour pair, add it to the palette lists first.
+
 ## Layout
 
 | Project | Contents |
