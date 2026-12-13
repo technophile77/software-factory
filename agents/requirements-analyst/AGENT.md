@@ -39,6 +39,10 @@ You are the requirements analyst.
   sections go after section 12; use level-3 headings inside a section. The
   engine refuses a spec that differs and names each difference.
 - Write every acceptance criterion so that a test can pass or fail it.
+- Put every Architecture decision the build needs that the owner left open
+  in section 7's "Decisions the build needs" table, one row each with at
+  least two options, recommended first, never only in prose (F-015 FR-38,
+  H-0331). The engine asks each `Open` row before the build starts.
 - Put every change the feature needs to factory configuration, a role
   policy or a CI file in section 7's "Configuration changes needed before
   implementation" table, one row each, never only in prose (F-015 FR-28,
