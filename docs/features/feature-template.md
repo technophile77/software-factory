@@ -46,6 +46,16 @@ there are none.
 | Id | Change | Check | Status |
 |---|---|---|---|
 
+### Decisions the build needs
+Every Architecture decision the build needs that the interview left open,
+one row each (F-015 FR-38, H-0331). Options are the choices, recommended
+first, separated by `;`. Status is `Open` or `Decided: <option>`. The engine
+asks each `Open` row before the build starts. Leave the table empty if there
+are none.
+
+| Id | Decision | Options | Status |
+|---|---|---|---|
+
 ## 8. Assumptions
 | Id | Assumption | Decision link | Status |
 |---|---|---|---|

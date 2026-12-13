@@ -66,7 +66,7 @@ high-impact actions, which the click is; it does not ask for signatures.
 ## Owner setup for option A (not needed under B)
 - A fine-grained token of the owner's, limited to the factory's repos:
   Contents read and write, Pull requests read and write, Issues read and
-  write, Commit statuses and Checks read, Metadata read. No Workflows, no
+  write, Commit statuses read, Metadata read. No Workflows, no
   Administration. Stored in the engine's config outside Git; never committed.
 - The ruleset on `main`: require `factory/owner-approval` and the level's CI
   checks, no required review, no bypass list.

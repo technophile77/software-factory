@@ -1,6 +1,6 @@
 {
   "schema": "decision-delegation/1.0",
-  "version": 4,
+  "version": 5,
   "sources": [
     { "match": { "kind": "decision", "effect_type": "judgecall" }, "who": "owner", "rework": "none" },
     { "match": { "kind": "decision", "effect_type": "builddecision" }, "who": "delegable", "rework": "build" },
@@ -8,6 +8,7 @@
     { "match": { "kind": "decision", "effect_type": "depcancelled" }, "who": "delegable", "rework": "build" },
     { "match": { "kind": "decision", "effect_type": "breach" }, "who": "delegable", "rework": "build" },
     { "match": { "kind": "decision", "effect_type": "buildstop" }, "who": "delegable", "rework": "build" },
+    { "match": { "kind": "decision", "effect_type": "archopen" }, "who": "delegable", "rework": "build" },
     { "match": { "kind": "decision", "effect_type": "ask" }, "who": "delegable", "rework": "command" },
     { "match": { "kind": "decision", "category": "Product" }, "who": "delegable", "rework": "spec" },
     { "match": { "kind": "decision", "category": "Architecture" }, "who": "delegable", "rework": "spec" },
