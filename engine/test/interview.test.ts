@@ -96,7 +96,7 @@ describe("device approval (FR-7, AC-6)", () => {
     const { w, c, feature } = await setup();
     const open = await c.ok("interview.open", { feature });
     expect(open.session).toMatch(/^[0-9a-f]{32}$/);
-    expect(open.approval).toEqual({ user_code: "ABCD-1234", verification_uri: "https://github.com/login/device", expires_at: "2026-11-11T10:15:00Z" });
+    expect(open.approval).toEqual({ method: "github", user_code: "ABCD-1234", verification_uri: "https://github.com/login/device", expires_at: "2026-11-11T10:15:00Z" });
     expect(err(await c.call("interview.next", { session: open.session }))!.code).toBe(-32006);
     const waited = await Promise.all([c.call("interview.awaitApproval", { session: open.session, wait_s: 1 }), advanceSoon(w, 1000)]);
     expect(err(waited[0])!.code).toBe(-32006);

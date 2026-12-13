@@ -32,6 +32,7 @@ import { Poller, windowedIo } from "./terminal/windowed";
 import { pathToFileURL } from "node:url";
 import { Children } from "./proc";
 import { OsCredentialStore, SecretError, canonicalSecretName, isSecretName } from "./secrets";
+import { twofaCommand } from "./owner-codes/command";
 
 const USAGE = `factory-engine <command>
 
@@ -55,6 +56,11 @@ const USAGE = `factory-engine <command>
   mcp check <server> --project <name> [--master <path>] [--home <path>]
           Starts an approved server once and prints the tools it reports,
           marking new or changed ones, which agents don't get.
+  2fa setup|reset|status [--project <path>]
+          Sign-in codes from an authenticator app such as Authy (F-031).
+          setup shows a QR code after a GitHub sign-in as the owner; reset
+          turns codes off, also after a GitHub sign-in; status says whether
+          they are on. --project as for interview.
   interview [<feature id>] [--project <path>] [-v | --verbose] [--plain]
           Answers the requirements analyst's questions in this terminal (F-018).
           --project defaults to the current folder, inside the project's repo.
@@ -301,6 +307,82 @@ async function evaluateModel(args: string[]): Promise<number> {
   });
 }
 
+/** One line typed at the terminal; null when input ended. */
+function askLine(prompt: string): Promise<string | null> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 0 });
+  return new Promise((resolve) => {
+    let done = false;
+    rl.on("close", () => {
+      if (!done) resolve(null);
+    });
+    rl.question(prompt, (l) => {
+      done = true;
+      rl.close();
+      resolve(l);
+    });
+  });
+}
+
+/**
+ * The sign-in an open asked for (ADR 0014, F-031 FR-4): an authenticator
+ * code or G for GitHub when codes are set up, else GitHub's device sign-in.
+ * Returns the failed result, or null once signed in (or none was asked).
+ */
+async function cliSignIn(ops: Interview, open: Record<string, unknown>, key: string, say: (t: string) => void): Promise<Record<string, unknown> | null> {
+  if (typeof open.approval_display !== "string") return null;
+  say(open.approval_display);
+  if ((open.approval as { method?: string } | undefined)?.method === "totp") {
+    for (;;) {
+      const typed = await askLine("Code: ");
+      if (typed === null) return { display: "Stopped; no session was signed in." };
+      if (/^\s*g\s*$/i.test(typed)) {
+        const g = await ops.run("use_github", { feature: key });
+        if (g.ok !== true) return g;
+        say(String(g.approval_display));
+        break;
+      }
+      const c = await ops.run("code", { feature: key, code: typed.replace(/\s/g, "") });
+      if (c.ok === true && c.approved === true) return null;
+      const name = (c.error as { name?: string } | undefined)?.name;
+      if (name !== "code_invalid" && name !== "code_locked" && name !== "codes_off" && name !== "bad_request") return c;
+      process.stderr.write(`${typeof c.display === "string" ? c.display : "That code didn't work."}\n`);
+    }
+  }
+  for (;;) {
+    say("Waiting for your approval on GitHub...");
+    const a = await ops.run("approval", { feature: key, wait_s: 120 });
+    if (a.ok === true && a.approved === true) return null;
+    if (a.ok !== true && (a.error as { name?: string } | undefined)?.name === "approval_pending") continue;
+    return a;
+  }
+}
+
+/** F-031 FR-2, FR-10: parses `2fa` and runs it against the project's engine. */
+async function twofa(args: string[]): Promise<number> {
+  const [sub, ...rest] = args;
+  let f: Record<string, string>;
+  try {
+    f = flags(rest);
+  } catch {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  if ((sub !== "setup" && sub !== "reset" && sub !== "status") || Object.keys(f).some((k) => k !== "project")) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
+  // Checked before the engine is asked anything, so a piped setup never starts one (AC-2).
+  if (sub !== "status" && !tty) return twofaCommand(sub, { tty, out: () => undefined, err: (t) => void process.stderr.write(t), ask: askLine }, async () => ({ ok: false }));
+  const ops = new Interview({ os: realOsApi(), projectDir: path.resolve(f.project ?? process.cwd()) });
+  return twofaCommand(sub, {
+    tty,
+    out: (t) => void process.stdout.write(t),
+    err: (t) => void process.stderr.write(t),
+    ask: askLine,
+  }, (op, req) => ops.run(op, req));
+}
+
 /**
  * One request in a console session: opens it, waits for the GitHub approval
  * when one is asked, runs `body`, and closes it. `body` returns a refused
@@ -316,16 +398,8 @@ async function consoleCall(f: Record<string, string>, body: (ops: Interview, say
   const open = await ops.run("inbox_open", {});
   if (open.ok !== true) return fail(open);
   try {
-    if (typeof open.approval_display === "string") {
-      say(open.approval_display);
-      for (;;) {
-        say("Waiting for your approval on GitHub...");
-        const a = await ops.run("approval", { feature: CONSOLE_KEY, wait_s: 120 });
-        if (a.ok === true && a.approved === true) break;
-        if (a.ok !== true && (a.error as { name?: string } | undefined)?.name === "approval_pending") continue;
-        return fail(a);
-      }
-    }
+    const failed = await cliSignIn(ops, open, CONSOLE_KEY, say);
+    if (failed) return fail(failed);
     const refused = await body(ops, say);
     return refused ? fail(refused) : 0;
   } finally {
@@ -485,6 +559,7 @@ async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd === "interview") return interview(rest);
   if (cmd === "inbox") return interview(rest, "inbox");
+  if (cmd === "2fa") return twofa(rest);
   if (cmd === "calibrate") return calibrate(rest);
   if (cmd === "evaluate") return evaluate(rest);
   if (cmd === "use-model") return useModel(rest);

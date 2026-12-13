@@ -135,6 +135,52 @@ public sealed class StateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Code_SignsInAProjectAndAWrongCodeSaysWhyInTheAppsWords()
+    {
+        _acme.SignIn = true;
+        _acme.CodeSignIn = true;
+        _index.Current = FakeIndex.Of(("acme", _acmeEngine));
+        _state.Start();
+        await Until(() => Snap("acme")?.State == ProjectConnection.SignInNeeded);
+        Assert.True(Snap("acme")!.SignIn!.ByCode);
+        var acme = _state.Project("acme")!;
+
+        Assert.Equal("A code is the 6 digits your authenticator app shows.", await acme.SubmitCodeAsync("12ab"));
+        Assert.Empty(_acme.CodesSent);
+        Assert.Equal("That code didn't work. Try the next one the app shows.", await acme.SubmitCodeAsync("000000"));
+        Assert.Null(await acme.SubmitCodeAsync("123 456"));
+        await Until(() => Snap("acme")?.State == ProjectConnection.Connected);
+        Assert.Equal(["000000", "123456"], _acme.CodesSent.ToArray());
+    }
+
+    [Fact]
+    public async Task Code_ARefusedCodeSaysWhenThePcsClockIsOff()
+    {
+        _acme.SignIn = true;
+        _acme.CodeSignIn = true;
+        _acme.ClockOffS = -95;
+        _index.Current = FakeIndex.Of(("acme", _acmeEngine));
+        _state.Start();
+        await Until(() => Snap("acme")?.State == ProjectConnection.SignInNeeded);
+        Assert.Equal("That code didn't work. Try the next one the app shows. Your PC's clock is 95 s off; codes depend on it.",
+            await _state.Project("acme")!.SubmitCodeAsync("000000"));
+    }
+
+    [Fact]
+    public async Task Code_GitHubInsteadShowsItsDeviceCode()
+    {
+        _acme.SignIn = true;
+        _acme.CodeSignIn = true;
+        _index.Current = FakeIndex.Of(("acme", _acmeEngine));
+        _state.Start();
+        await Until(() => Snap("acme")?.State == ProjectConnection.SignInNeeded);
+        await _state.Project("acme")!.UseGitHubAsync();
+        await Until(() => Snap("acme")?.SignIn?.UserCode == "WXYZ-6789");
+        _acme.Approved = true;
+        await Until(() => Snap("acme")?.State == ProjectConnection.Connected);
+    }
+
+    [Fact]
     public async Task Answer_GoesThroughTheProjectsSessionAndIsLogged()
     {
         _acmeEngine.Handler = (m, p) => m == "inbox.answer" ? new { recorded = true } : _acme.Handle(m, p);

@@ -29,6 +29,7 @@ export const ERROR_NAMES: Record<number, string> = {
   [-32001]: "busy", [-32002]: "stale", [-32003]: "unknown", [-32004]: "session_expired",
   [-32005]: "kind_not_allowed", [-32006]: "approval_pending", [-32007]: "approval_failed",
   [-32008]: "refused", [-32009]: "document_refused", [-32010]: "project_held",
+  [-32011]: "code_invalid", [-32012]: "code_locked", [-32013]: "codes_off",
 };
 export const ERROR_TEXT: Record<string, string> = {
   busy: "Another session holds this feature.",
@@ -40,6 +41,9 @@ export const ERROR_TEXT: Record<string, string> = {
   approval_failed: "GitHub approval failed or expired, so the session was closed.",
   refused: "The engine refused this for a security reason; see the Security inbox.",
   document_refused: "The engine refused the document; nothing was stored.",
+  code_invalid: "That code didn't work.",
+  code_locked: "Too many wrong codes; codes are refused for now. You can sign in with GitHub instead.",
+  codes_off: "Authenticator codes are off; sign in with GitHub instead.",
   project_held: "This project is on hold until you confirm a change to its pinned keys. Run factory-engine inbox to answer the hold item, or factory-engine confirm.",
 };
 

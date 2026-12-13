@@ -68,6 +68,7 @@ public sealed class ProjectSession : IAsyncDisposable
     private int _pid;
     private ProjectClient? _client;
     private string? _session;
+    private PendingSignIn? _pending;
     private long? _transcriptAfter;
     private long _skipped;
     private bool _everConnected;
@@ -157,6 +158,38 @@ public sealed class ProjectSession : IAsyncDisposable
         _log.Add(Name, $"{item}: {Describe(r)}");
         Poke();
         return r;
+    }
+
+    /// <summary>A console sign-in waiting for the owner's code; done with null once signed in, or with GitHub's sign-in once the owner picks it.</summary>
+    private sealed record PendingSignIn(ProjectClient Client, string Session)
+    {
+        public TaskCompletionSource<SignIn?> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>
+    /// F-031 FR-12: sends the owner's code for this project's waiting sign-in. Returns null once
+    /// signed in, otherwise the app's own words for why not. The code is never kept.
+    /// </summary>
+    public async Task<string?> SubmitCodeAsync(string typed, CancellationToken cancel = default)
+    {
+        PendingSignIn? p;
+        lock (_gate) p = _pending;
+        if (p is null) return "This project isn't waiting for a sign-in.";
+        var code = new string((typed ?? string.Empty).Where(c => !char.IsWhiteSpace(c)).ToArray());
+        if (!SignIn.IsCode(code)) return "A code is the 6 digits your authenticator app shows.";
+        var failed = await SignInWords.SubmitAsync(() => p.Client.SubmitCodeAsync(p.Session, code, cancel)).ConfigureAwait(false);
+        if (failed is null) p.Done.TrySetResult(null);
+        return failed;
+    }
+
+    /// <summary>F-031 FR-4: the owner chose GitHub for this project's waiting sign-in.</summary>
+    public async Task UseGitHubAsync(CancellationToken cancel = default)
+    {
+        PendingSignIn? p;
+        lock (_gate) p = _pending;
+        if (p is null) return;
+        var gh = await p.Client.UseGitHubAsync(p.Session, cancel).ConfigureAwait(false);
+        p.Done.TrySetResult(gh);
     }
 
     /// <summary>The client of the current connection, for an interview; throws when the engine is away.</summary>
@@ -340,7 +373,29 @@ public sealed class ProjectSession : IAsyncDisposable
     {
         if (_session is not null) return;
         var opened = await client.InboxOpenAsync(stop).ConfigureAwait(false);
-        if (opened.SignIn is { } signIn)
+        var signIn = opened.SignIn;
+        if (signIn is { ByCode: true })
+        {
+            // F-031 FR-12: wait for the owner's code, or for the owner to pick GitHub instead.
+            var pending = new PendingSignIn(client, opened.Session);
+            lock (_gate) _pending = pending;
+            _log.Add(Name, "Waiting for your authenticator code (or GitHub).");
+            Update(s => s with { State = ProjectConnection.SignInNeeded, SignIn = signIn });
+            try
+            {
+                signIn = await pending.Done.Task.WaitAsync(stop).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate) _pending = null;
+            }
+            if (signIn is null)
+            {
+                _log.Add(Name, "Signed in with a code.");
+                Update(s => s with { State = s.Status?.HeldReason is null ? ProjectConnection.Connected : ProjectConnection.Held, SignIn = null });
+            }
+        }
+        if (signIn is { ByCode: false })
         {
             _log.Add(Name, "Waiting for your GitHub sign-in.");
             Update(s => s with { State = ProjectConnection.SignInNeeded, SignIn = signIn });

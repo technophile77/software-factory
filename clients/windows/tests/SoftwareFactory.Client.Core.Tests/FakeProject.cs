@@ -13,6 +13,12 @@ public sealed class FakeProject
     public string? Held { get; set; }
     public bool SignIn { get; set; }
     public bool Approved { get; set; }
+    /// <summary>F-031: sign-ins take a code (or GitHub); <see cref="RightCode"/> signs in.</summary>
+    public bool CodeSignIn { get; set; }
+    public string RightCode { get; set; } = "123456";
+    public ConcurrentQueue<string> CodesSent { get; } = new();
+    /// <summary>F-031 FR-13: sent as <c>clock_off_s</c> with a refused code when set.</summary>
+    public int? ClockOffS { get; set; }
     public int Opened;
 
     public object? Handle(string method, JsonElement p)
@@ -32,7 +38,16 @@ public sealed class FakeProject
             case "inbox.open":
                 var s = $"{Interlocked.Increment(ref Opened):x32}";
                 lock (Sessions) Sessions.Add(s);
+                if (SignIn && CodeSignIn) return new { session = s, approval = new { method = "totp", github = true } };
                 return SignIn ? new { session = s, approval = new { user_code = "ABCD-1234", verification_uri = SignIn_.DeviceUri } } : new { session = s };
+            case "session.submitCode":
+                var code = p.GetProperty("code").GetString()!;
+                CodesSent.Enqueue(code);
+                if (code != RightCode) throw new FakeError(ChannelErrors.CodeInvalid, "That code didn't work.", ClockOffS is int off ? new { attempts_left = 4, clock_off_s = off } : null);
+                Approved = true;
+                return new { approved = true };
+            case "session.useGitHub":
+                return new { approval = new { method = "github", user_code = "WXYZ-6789", verification_uri = SignIn_.DeviceUri, expires_at = "2026-12-13T05:00:00Z" } };
             case "interview.awaitApproval":
                 return new { approved = Approved };
             case "inbox.list":

@@ -80,6 +80,7 @@ export async function listenUnix(o: {
     });
     sock.on("error", () => sock.destroy());
     o.onConnection({
+      pid: pid as number,
       write: (d) => {
         if (!sock.destroyed) sock.write(d);
       },

@@ -192,7 +192,7 @@ const awayReason = (r?: Obj): string => {
 
 const BUSY: Partial<Record<Operation, string>> = {
   status: "Connecting to the engine", start: "Sending your request", list: "Getting the feature list",
-  open: "Opening the feature", approval: "Waiting for your approval on GitHub", next: "Waiting for the analyst",
+  open: "Opening the feature", approval: "Waiting for your approval on GitHub", code: "Checking the code", use_github: "Starting the GitHub sign-in", next: "Waiting for the analyst",
   reply: "Sending your reply", state: "Checking the item", close: "Closing the session",
   inbox_open: "Opening the inbox", inbox_list: "Getting the inbox", inbox_show: "Getting the item",
   inbox_answer: "Sending your answer", inbox_confirm: "Sending the code", cancel: "Cancelling the feature",
@@ -615,19 +615,53 @@ export class TerminalInterview {
     }
     this.feature = feature;
     if (r.advisor !== undefined) this.advisor = r.advisor === true;
-    if (typeof r.approval_display === "string") {
-      this.say("\n" + render(r.approval_display, this.marker));
-      for (;;) {
-        this.say("Waiting for your approval on GitHub...");
-        const a = await this.run("approval", { feature, wait_s: APPROVAL_WAIT_S });
-        if (a.ok === true && a.approved === true) break;
-        if (a.ok !== true && (a.error as Obj | undefined)?.name === "approval_pending") continue;
-        this.show(a);
-        this.feature = null;
-        return false;
-      }
-      this.say("Approved.");
+    if (!(await this.signIn(feature, r))) {
+      this.feature = null;
+      return false;
     }
+    return true;
+  }
+
+  /**
+   * The sign-in an open asked for, if any (ADR 0014, F-031 FR-4): with codes
+   * set up, a code or G for GitHub, either one; otherwise GitHub's device
+   * sign-in as before. `key` is the session's feature or the console key.
+   */
+  private async signIn(key: string, r: Obj): Promise<boolean> {
+    if (typeof r.approval_display !== "string") return true;
+    this.say("\n" + render(r.approval_display, this.marker));
+    if ((r.approval as Obj | undefined)?.method === "totp") {
+      for (;;) {
+        const typed = (await this.line("Code: ")).trim();
+        if (/^g$/i.test(typed)) {
+          const g = await this.run("use_github", { feature: key });
+          if (g.ok !== true || typeof g.approval_display !== "string") {
+            this.show(g);
+            return false;
+          }
+          this.say("\n" + render(g.approval_display, this.marker));
+          break;
+        }
+        const c = await this.run("code", { feature: key, code: typed.replace(/\s/g, "") });
+        if (c.ok === true && c.approved === true) {
+          this.say("Signed in.");
+          return true;
+        }
+        this.show(c);
+        const name = (c.error as Obj | undefined)?.name;
+        // A wrong, mistyped or locked-out code leaves the prompt open; anything else ends the sign-in.
+        if (name !== "code_invalid" && name !== "code_locked" && name !== "codes_off" && name !== "bad_request") return false;
+      }
+    }
+    for (;;) {
+      this.say("Waiting for your approval on GitHub...");
+      const a = await this.run("approval", { feature: key, wait_s: APPROVAL_WAIT_S });
+      if (a.ok === true && a.approved === true) break;
+      if (a.ok !== true && (a.error as Obj | undefined)?.name === "approval_pending") continue;
+      this.show(a);
+      return false;
+    }
+    this.say("Approved.");
     return true;
   }
 
@@ -1092,19 +1126,7 @@ export class TerminalInterview {
       return false;
     }
     this.consoleOpen = true;
-    if (typeof r.approval_display === "string") {
-      this.say("\n" + render(r.approval_display, this.marker));
-      for (;;) {
-        this.say("Waiting for your approval on GitHub...");
-        const a = await this.run("approval", { feature: CONSOLE_KEY, wait_s: APPROVAL_WAIT_S });
-        if (a.ok === true && a.approved === true) break;
-        if (a.ok !== true && (a.error as Obj | undefined)?.name === "approval_pending") continue;
-        this.show(a);
-        return false;
-      }
-      this.say("Approved.");
-    }
-    return true;
+    return this.signIn(CONSOLE_KEY, r);
   }
 
   /**

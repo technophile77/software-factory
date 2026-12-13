@@ -57,7 +57,7 @@ export async function listenPipe(o: {
   // client may ever come, and an open first instance keeps the name taken (the factory lock).
   let waiting: Handle | null = null;
 
-  const serveClient = (h: Handle) => {
+  const serveClient = (h: Handle, pid: number) => {
     let alive = true;
     const closers: Array<() => void> = [];
     const shut = () => {
@@ -86,6 +86,7 @@ export async function listenPipe(o: {
     }, POLL_MS);
     open.add(shut);
     o.onConnection({
+      pid,
       write: (d) => {
         if (!alive) return;
         try {
@@ -128,8 +129,9 @@ export async function listenPipe(o: {
         closed = true;
         return;
       }
+      let pid: number;
       try {
-        const pid = o.os.pipeClientPid(h);
+        pid = o.os.pipeClientPid(h);
         const clientSid = o.os.processUserSid(pid);
         if (clientSid !== sid) throw new ChannelRefused("the client isn't the owner");
         if (o.children.startedByEngine(pid)) throw new ChannelRefused(`client ${pid} is a process the engine started (it, then its parents: ${o.children.lastChain.join(", ")})`);
@@ -138,7 +140,7 @@ export async function listenPipe(o: {
         o.os.closePipe(h);
         continue;
       }
-      serveClient(h);
+      serveClient(h, pid);
     }
   };
   void loop();

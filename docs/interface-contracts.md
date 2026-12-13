@@ -382,7 +382,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
 
 ---
 
-## Engine control channel — v1.16
+## Engine control channel — v1.17
 
 - Status: Approved
 - Owner decision: follows ADR 0003; v1.1 by the owner, 2026-11-10 (H-0022, F-005); amendment
@@ -394,7 +394,7 @@ proposing role, and lists the new ids in its own report's `items_filed`.
   (F-006, the advisor) approved by the owner, 2026-11-10 (H-0063 and
   amendment H-0075: advisor fields stated exactly, call limits, budget flag,
   advice revision and hash; decision card, as drafted; renumbered from v1.2
-  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card); v1.14 (F-002 v19 A-24, `model.calibrate` and the `calibration` capability) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.15 (F-002 v22 A-32, `project.evaluate` and the `project_evaluation` capability) approved by the owner, 2026-12-01 07:24Z (decision card, as drafted); v1.16 (F-029 FR-5, FR-6, `model.use` and the `model_use` capability) approved by the owner, 2026-12-02 00:23Z (decision card, F-029 spec v1); its `model.evaluate` `background` option approved 2026-12-02 02:27Z (decision card)
+  when merged with main); v1.4 (F-009, H-0105) approved by the owner, 2026-11-12 (decision card, as drafted); v1.4 capability list approved by the owner, 2026-11-12 (decision card); v1.5 (F-016 H-0183, `waiting_on`) approved by the owner, 2026-11-13 (decision card); v1.6 (F-021 H-0245, inbox answers in the console) approved by the owner, 2026-11-14 (decision card); v1.7 (F-024 H-0265, `engine.transcript`) approved by the owner, 2026-11-20 (decision card, F-024 spec v1); v1.8 (F-015 FR-26, `feature.start` `issue` and the `issue` capability) approved by the owner, 2026-11-21 (decision card, F-015 spec v27); v1.9 (F-015 FR-27, `feature.cancel`, the `cancel` capability and the `cancelled` activity; `closed` now means the PR merged and `merged` is retired) approved by the owner, 2026-11-21 (decision card, F-015 spec v28); v1.10 (F-021 FR-18, H-0277, held projects); v1.11 (F-028 H-0303, `review_link.*` and the `review_link` capability) approved by the owner, 2026-11-28 19:11Z (decision card, drafted as v1.10, numbered v1.11 at build because H-0277 holds v1.10); v1.12 (F-027 H-0294, review actions, the delegation pause and precedents) approved by the owner, 2026-11-29 03:35Z (decision card); v1.13 (F-017 H-0211, `model.evaluate` and the `model_evaluation` capability) approved by the owner, 2026-11-14 (decision card); v1.14 (F-002 v19 A-24, `model.calibrate` and the `calibration` capability) approved by the owner, 2026-12-01 05:40Z (decision card, as drafted); v1.15 (F-002 v22 A-32, `project.evaluate` and the `project_evaluation` capability) approved by the owner, 2026-12-01 07:24Z (decision card, as drafted); v1.16 (F-029 FR-5, FR-6, `model.use` and the `model_use` capability) approved by the owner, 2026-12-02 00:23Z (decision card, F-029 spec v1); its `model.evaluate` `background` option approved 2026-12-02 02:27Z (decision card); v1.17 (F-031 H-0326, owner sign-in codes, ADR 0043) approved by the owner, 2026-12-13 07:17Z (decision card, as drafted); method names, pid binding and `clock_off_s` approved as built 2026-12-13 09:00Z (decision card, see the F-031 dev report)
 - Used by: VS Code extension, engine, `spec-interview` skill (F-005), `factory-engine inbox` and `interview` consoles (F-021, F-024), Windows app (F-030, H-0323; no method changes)
 - Compatibility: adding a method is non-breaking; changing a method's
   parameters or result is breaking.
@@ -502,6 +502,33 @@ taken, they return -32003. `url` (`http://127.0.0.1:<port>/r/<token>`) is
 the only place the token leaves the engine besides the line on the sign-off
 issue (Inbox item v4.2). `engine.json` capabilities list `"review_link"`.
 The console reaches these from its "Review links" menu.
+
+**Owner sign-in codes (v1.17, F-031 H-0326, ADR 0043).** When the owner
+has set up an authenticator (`factory-engine 2fa setup`), a sign-in that
+`settings.interview_sign_in` asks for returns `approval: { method: "totp",
+github: true }` with no device code: the owner may type a code or switch to
+GitHub. Every GitHub `approval` gains `method: "github"`. Held projects
+never offer codes (F-031 FR-4). Clients must not log codes.
+
+| Method | Params | Result |
+|---|---|---|
+| `session.submitCode` | `{ session, code }` (six digits) | `{ approved: true }`; or -32011 `code_invalid { attempts_left, clock_off_s? }`, -32012 `code_locked { until, clock_off_s? }`, -32013 `codes_off`. `clock_off_s` is how many seconds this PC's clock differs from GitHub's `Date` header, given only past 30 (F-031 FR-13) |
+| `session.useGitHub` | `{ session }` | `{ approval: { method: "github", user_code, verification_uri, expires_at } }`; the client then calls `interview.awaitApproval` |
+| `twofa.status` | none | `{ on, since?, locked_until?, stopped? }`; never the secret |
+| `twofa.begin` | `{ action: "setup" \| "reset" }` | `{ op, approval: { method: "github", ... } }`: a GitHub device sign-in as the pinned owner, which must be the same account in every project |
+| `twofa.await` | `{ op, wait_s? }` (at most 900) | once GitHub confirms the owner: for `reset`, `{ reset: true }`; for `setup`, `{ uri, secret, expires_at }` once (the `otpauth://` URI and base32 secret; a second call is -32602) |
+| `twofa.confirm` | `{ op, code }` | `{ on: true }` once a right code from the new secret is typed; else -32011 |
+
+A session signed in with a code is bound to the client process (the peer
+pid the channel already checks), not the connection, because the console
+opens a connection per call: its token is refused from another process.
+Under `engine_start` or `hours`, a code sign-in covers later sessions of the
+same process only; a GitHub sign-in covers any, as before. Failures and
+lockouts are counted once across all projects (F-031 FR-8). `twofa.*`
+operations started by one process can't be continued by another; they end
+after 20 minutes. `engine.json` capabilities list `"owner_codes"`. Older
+clients that ignore `method` still see `user_code` on GitHub approvals; on a
+`totp` approval they can call `session.useGitHub`. Non-breaking.
 
 `Item` (v1.1) is `{ id, revision, kind: "question" | "assumption", text, why,
 suggested?, options?: [string], findings?: [{ text, source }], status }`.
@@ -651,6 +678,9 @@ Error -32009 `document_refused` (v1.4): `data` is `{ reason: "invalid" |
 scanner's rule id; neither ever carries document text. Clients may show
 `data` after checking its shape.
 
+Errors -32011 `code_invalid` (`data: { attempts_left, clock_off_s? }`), -32012
+`code_locked` (`data: { until, clock_off_s? }`) and -32013 `codes_off` (v1.17, F-031).
+
 **Notifications** (engine to client): `feature.stageChanged`,
 `inbox.itemFiled`, `agent.started`, `agent.finished`, and from v1.1
 `interview.itemReady { feature, item: id }` when `more_info` research finishes,
@@ -658,7 +688,7 @@ for long-lived clients; a per-call client uses `interview.next` with `wait_s`.
 
 ---
 
-## Role policy — v2.15
+## Role policy — v2.16
 
 - Status: Approved (v2.2); v2.3 draft, awaiting owner approval (H-0040);
   v2.4 approved (H-0061, H-0076); v2.5 approved (H-0083); v2.7 approved
@@ -672,7 +702,8 @@ for long-lived clients; a per-call client uses `interview.next` with `wait_s`.
   approved (shell file edits refused at once, PR #182; owner, 2026-11-27,
   decision card, and in thread 2026-11-30); v2.15
   approved (F-027 H-0294 SR-6 and H-0305; owner, 2026-11-29 03:35Z, decision
-  card; numbered v2.15 because the engine's shell-edit refusal already names v2.14)
+  card; numbered v2.15 because the engine's shell-edit refusal already names v2.14); v2.16
+  approved (F-031 H-0330, FR-14; owner, 2026-12-13 07:17Z, decision card)
 - Owner decision: follows ADR 0004; v2.0 and v2.1 by the owner, 2026-11-10
   (H-0008); the widenings in v2.2 approved in substance by the owner,
   2026-11-10 (F-005 OQ-2, OQ-4) and as drafted (H-0023, decision card);
@@ -793,6 +824,13 @@ don't apply to them.
 precedent file (`precedents.json`), the delegation pause state
 (`delegation-pause.json`) and `engine/src/policy/decision-delegation.json`;
 only engine code writes them.
+
+**Owner sign-in secret (v2.16, F-031 FR-14).** The engine adds
+`**/owner-2fa.json` and `**/private/owner-2fa.json` to every role's read
+deny, and refuses any shell command that names `owner-2fa` (the file and the
+credential store item). No manifest has to change. Agents still run as the
+owner until Beta, so this keeps them from wandering there; it is not a
+boundary (F-031 SR-1).
 
 **Owner asked before credentialed programs (v2.7, H-0201).** Until Beta,
 before any role runs a command that names a program on the ask list, the
@@ -1969,3 +2007,40 @@ request's token is compared in constant time. `item`, `version`, `commit`
 and `spec_path` are null before the first sign-off is attached; while
 `state` is `updating`, `item` is the item just answered, so the page can say
 how it was answered. `outcome` and `closed_at` are set when a link closes.
+
+---
+
+## Owner sign-in codes file — v1.0
+
+- Status: Approved (F-031 H-0328, owner, decision card, 2026-12-13 07:17Z; the secret moved from the file to the OS credential store at build, approved as built 2026-12-13 09:00Z, decision card; see the F-031 dev report)
+- Owner decision: ADR 0043
+- Used by: engine only (`factory-engine 2fa`, code sign-ins)
+- Compatibility: adding an optional field is non-breaking; renaming or
+  removing one, or tightening a rule, is breaking.
+
+**Location:** `<engine home>/private/owner-2fa.json`, written with mode
+0600 where the OS has modes; never in any repo. Agents can't read it (Role
+policy v2.16). JSON Schema in `engine/src/schemas/owner-2fa.ts`
+(`docs/schemas/owner-2fa-1.schema.json`).
+
+```json
+{
+  "schema": "owner-2fa/1.0",
+  "created_at": "<ISO 8601>",
+  "owner_id": 12345,
+  "last_step": 58712345,
+  "failures": 0,
+  "locked_until": null,
+  "stopped": false
+}
+```
+
+The file holds only the check's state. The TOTP secret (160 bits, base32)
+is in the OS credential store item `owner-2fa`, which Windows encrypts with
+DPAPI for the owner's login (F-031 FR-3); it is never written here, to
+logs, transcripts or inbox records. `owner_id` is the GitHub id that set
+codes up; setup and reset need a GitHub sign-in as that owner. `last_step`
+is the last 30-second step a code was accepted for, so each code works once.
+`failures` counts wrong codes in a row across every project and resets on a
+right one; `locked_until` is set at each fifth failure; `stopped` is set at
+100 and stays until `factory-engine 2fa reset`.

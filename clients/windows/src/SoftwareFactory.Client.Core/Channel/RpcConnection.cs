@@ -6,13 +6,16 @@ using System.Text.Json;
 namespace SoftwareFactory.Client.Core.Channel;
 
 /// <summary>An error the engine returned for a call (Engine control channel error codes).</summary>
-public sealed class RpcException(int code, string message, string? startedAt = null) : Exception(message)
+public sealed class RpcException(int code, string message, string? startedAt = null, int? clockOffS = null) : Exception(message)
 {
     /// <summary>The JSON-RPC error code, for example -32004 for an unknown or expired session.</summary>
     public int Code { get; } = code;
 
     /// <summary><c>data.started_at</c> of a <c>busy</c> error, checked as an ISO 8601 time; otherwise null.</summary>
     public string? StartedAt { get; } = startedAt;
+
+    /// <summary>F-031 FR-13: <c>data.clock_off_s</c> of a refused code, when the PC's clock is far enough off to matter.</summary>
+    public int? ClockOffS { get; } = clockOffS;
 }
 
 /// <summary>The engine can't be reached: the connection dropped, timed out or never opened.</summary>
@@ -148,7 +151,13 @@ public sealed class RpcConnection : IAsyncDisposable
             {
                 startedAt = sa.GetString();
             }
-            tcs.TrySetException(new RpcException(code, Text.EngineText.Clean(message, singleLine: true), startedAt));
+            int? clockOffS = null;
+            if ((code == ChannelErrors.CodeInvalid || code == ChannelErrors.CodeLocked) && err.TryGetProperty("data", out var cd) && cd.ValueKind == JsonValueKind.Object
+                && cd.TryGetProperty("clock_off_s", out var off) && off.ValueKind == JsonValueKind.Number && off.TryGetInt32(out var offS))
+            {
+                clockOffS = offS;
+            }
+            tcs.TrySetException(new RpcException(code, Text.EngineText.Clean(message, singleLine: true), startedAt, clockOffS));
             return;
         }
         if (!root.TryGetProperty("result", out var result)) throw new BadResponseException("The engine sent an answer with neither result nor error.");
@@ -195,6 +204,12 @@ public static class ChannelErrors
     public const int Refused = -32008;
     /// <summary>The project is held for a pinned-key change.</summary>
     public const int ProjectHeld = -32010;
+    /// <summary>A wrong authenticator code (channel v1.17, F-031).</summary>
+    public const int CodeInvalid = -32011;
+    /// <summary>Too many wrong codes; codes are refused for a while.</summary>
+    public const int CodeLocked = -32012;
+    /// <summary>Codes aren't set up or were stopped; sign in with GitHub.</summary>
+    public const int CodesOff = -32013;
 }
 
 /// <summary>JSON options for the channel: snake_case names, no nulls sent.</summary>

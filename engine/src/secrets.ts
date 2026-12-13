@@ -1,5 +1,6 @@
 import { CREDENTIAL_SERVICE } from "./constants";
 import type { CredentialApi } from "./os/ffi";
+import type { SecretSlot } from "./owner-codes/codes";
 
 /**
  * Secrets live in the OS credential store under the factory's own service
@@ -154,4 +155,65 @@ export class MemoryCredentialStore implements CredentialStore {
     check(name);
     return this.values.delete(name);
   }
+}
+
+/**
+ * F-031 FR-3: the owner's authenticator secret, one fixed item of the OS
+ * store (DPAPI-encrypted to the owner's login on Windows). Deliberately not
+ * an `isSecretName` name, so `secret set` can't plant a secret someone else
+ * knows (SR-2): only setup, after the owner's GitHub sign-in, writes it.
+ */
+export const OWNER_2FA_CREDENTIAL = "owner-2fa";
+const BASE32_RE = /^[A-Z2-7]{32}$/;
+
+export function ownerCodeSlot(api: () => CredentialApi): SecretSlot {
+  return {
+    async read() {
+      let raw: Buffer | null;
+      try {
+        raw = api().read(CREDENTIAL_SERVICE, OWNER_2FA_CREDENTIAL);
+      } catch {
+        throw new SecretError("The OS credential store couldn't be read.");
+      }
+      if (raw === null) return null;
+      const v = raw.toString("utf8");
+      raw.fill(0);
+      return BASE32_RE.test(v) ? v : null;
+    },
+    async write(base32) {
+      if (!BASE32_RE.test(base32)) throw new SecretError("Not an authenticator secret.");
+      const buf = Buffer.from(base32, "utf8");
+      try {
+        api().write(CREDENTIAL_SERVICE, OWNER_2FA_CREDENTIAL, buf);
+      } catch {
+        throw new SecretError("The OS credential store refused the secret.");
+      } finally {
+        buf.fill(0);
+      }
+    },
+    async remove() {
+      try {
+        api().remove(CREDENTIAL_SERVICE, OWNER_2FA_CREDENTIAL);
+      } catch {
+        throw new SecretError("The OS credential store couldn't remove the secret.");
+      }
+    },
+  };
+}
+
+/** For tests: the same slot in memory. */
+export function memoryCodeSlot(): SecretSlot & { value: string | null } {
+  const slot = {
+    value: null as string | null,
+    async read() {
+      return slot.value;
+    },
+    async write(v: string) {
+      slot.value = v;
+    },
+    async remove() {
+      slot.value = null;
+    },
+  };
+  return slot;
 }
