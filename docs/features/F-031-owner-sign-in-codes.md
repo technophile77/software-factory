@@ -4,7 +4,7 @@
 - **Status:** Draft (requirements interview in progress)
 - **Requested by / date:** Alex, 2026-12-13 ("Can the factory use 2FA like
   authy for sign-ins from the factory owner?")
-- **Spec version:** 4
+- **Spec version:** 5
 - **Depends on:** F-018 FR-15 (`settings.interview_sign_in`), F-021 FR-13
   and FR-18 (console sign-in, held projects), F-023 (one engine per PC),
   F-028 (review link), F-030 (Windows app; its part only, increment 2)
@@ -82,6 +82,8 @@ sign-in can stay on.
 | AC-9 | Given codes on, when the review page posts `approve` without a code or with a wrong one, then nothing is recorded; with a right code it is recorded with `code_checked: true`. `changes` works without a code. | FR-9 |
 | AC-10 | Given a held project, then its console session asks for GitHub sign-in, not a code. | FR-4 |
 | AC-11 | Given `2fa reset` with a passing GitHub sign-in, then the file is gone and the next sign-in uses GitHub. | FR-10 |
+| AC-13 | Given 3 wrong codes in the console and 2 on the review link, then the next code anywhere is locked for 30 s. | FR-8, SR-9 |
+| AC-14 | Given setup completes, then the command has written the clear-screen and clear-scrollback sequences after the confirming code. | SR-11 |
 | AC-12 | Given any test run, then no log, transcript, record or console line written contains the secret or a submitted code. | FR-3, FR-11 |
 
 ## 5. Constraints
@@ -146,6 +148,9 @@ increment 2 and starts after F-030's pull request merges.
 | SR-6 | A code-opened session is bound to its connection (FR-6), closing proposal 0016's "session token readable by same-user agents" risk for these sessions. | Analyst; proposal 0016 option D | Pending |
 | SR-7 | `otpauth` and `uqr` pinned, in the engine's OSV check; no other new dependency. | Analyst (S5) | Pending |
 | SR-8 | Agents are refused reads of the engine's private folder by policy (CC-1). This is a guard against an agent wandering there, not a boundary (SR-1). | Analyst | Pending |
+| SR-9 | One failure count and one lockout for every path that takes a code (console, Windows app, interview sessions, review link), kept in `owner-2fa.json`. | Security and Testability Review #2 | Pending |
+| SR-10 | Setup and every code prompt say "The factory asks for this code only in the console, the Windows app and the review page." (codes are not phishing-resistant, NIST SP 800-63B rev. 4) | Security and Testability Review #3 | Pending |
+| SR-11 | After the confirming code, `2fa setup` clears the screen and scrollback and says so, so the QR code and secret don't stay in the terminal. | Security and Testability Review #4 | Pending |
 
 ## 10. Interface requirements
 
@@ -164,7 +169,7 @@ increment 2 and starts after F-030's pull request merges.
 - [ ] Acceptance criteria testable
 - [ ] Constraints documented
 - [ ] Assumptions explicit
-- [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-4, SR-1 to SR-8, H-0326 to H-0330
+- [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-4, SR-1 to SR-11, H-0326 to H-0330
 
 ## 12. Change log
 
@@ -174,6 +179,7 @@ increment 2 and starts after F-030's pull request merges.
 | 2 | 2026-12-13 | OQ-1 decided: Authy code and GitHub are the two sign-in options, side by side (FR-4, section 2 step 2) | Owner, 2026-12-13 04:49Z (in words) |
 | 3 | 2026-12-13 | OQ-2 decided: codes don't change how often sign-in is asked; the per-project setting decides (FR-5) | Owner, 2026-12-13 04:52Z (decision card) |
 | 4 | 2026-12-13 | OQ-3 decided: DPAPI-encrypted file (FR-3); SR-1 accepted until Beta | Owner, 2026-12-13 04:53Z (decision card) |
+| 5 | 2026-12-13 | Security and Testability Review filed ([F-031-security-testability-review.md](F-031-security-testability-review.md)): 0 Critical, 0 High, 2 Medium, 5 Low; SR-9 to SR-11, AC-13, AC-14 proposed | — |
 
 ## 13. Open questions for the owner
 
