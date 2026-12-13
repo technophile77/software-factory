@@ -55,7 +55,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Command="{Binding Command}" ToolTip="{Binding Label}">
-                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxWidth="420" Foreground="{DynamicResource Brush.Text}" />
+                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxWidth="420" />
                                 </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -114,7 +114,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Command="{Binding Command}" HorizontalAlignment="Left" HorizontalContentAlignment="Left">
-                                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" MaxWidth="560" Foreground="{DynamicResource Brush.Text}" />
+                                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" MaxWidth="560" />
                                 </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -142,7 +142,7 @@
                         <ComboBox x:Name="ProjectFilterBox" ItemsSource="{Binding ProjectFilters}" SelectedItem="{Binding ProjectFilter}" MinWidth="160"
                                   AutomationProperties.Name="Project filter" />
                         <CheckBox Content="Transcript" IsChecked="{Binding TranscriptOn}" VerticalAlignment="Center" Margin="12,0,0,0"
-                                  Foreground="{DynamicResource Brush.Text}" ToolTip="Ctrl+T" />
+                                  ToolTip="Ctrl+T" />
                     </StackPanel>
                     <WrapPanel>
                         <TextBlock Text="{Binding EngineLine}" FontWeight="SemiBold" Margin="0,0,16,0" />

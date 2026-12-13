@@ -5,7 +5,10 @@ using SoftwareFactory.Client.Core.Theming;
 
 namespace SoftwareFactory.Client.App;
 
-/// <summary>Follows the Windows app theme, light or dark, and switches live (FR-13).</summary>
+/// <summary>
+/// Follows the Windows app theme, light or dark, and switches live (FR-13). In Windows high
+/// contrast mode the palette is taken from the system colours the user chose.
+/// </summary>
 public sealed class ThemeService : IDisposable
 {
     private readonly Application _app;
@@ -24,22 +27,37 @@ public sealed class ThemeService : IDisposable
         return key?.GetValue("AppsUseLightTheme") is not int v || v != 0;
     }
 
-    public void Apply()
+    /// <summary>
+    /// The palette for the current Windows settings: the system colours in high contrast mode,
+    /// otherwise light or dark by the app mode.
+    /// </summary>
+    public static Palette CurrentPalette() =>
+        SystemParameters.HighContrast ? HighContrastPalette() : AppsUseLight() ? Palette.Light : Palette.Dark;
+
+    /// <summary>
+    /// Maps each role to the Windows system colour that high contrast themes guarantee readable for
+    /// that use (window text on the window, control text on controls, highlight text on highlight).
+    /// </summary>
+    public static Palette HighContrastPalette() => new(
+        Background: Hex(SystemColors.WindowColor), Surface: Hex(SystemColors.ControlColor), Text: Hex(SystemColors.WindowTextColor),
+        Muted: Hex(SystemColors.GrayTextColor), Accent: Hex(SystemColors.HotTrackColor), AccentText: Hex(SystemColors.WindowColor),
+        Border: Hex(SystemColors.WindowTextColor), EngineTextBackground: Hex(SystemColors.WindowColor), EngineTextBorder: Hex(SystemColors.HotTrackColor),
+        Danger: Hex(SystemColors.WindowTextColor), Selection: Hex(SystemColors.HighlightColor), SelectionText: Hex(SystemColors.HighlightTextColor),
+        Hover: Hex(SystemColors.HighlightColor), Pressed: Hex(SystemColors.HighlightColor), HoverText: Hex(SystemColors.HighlightTextColor),
+        DisabledText: Hex(SystemColors.GrayTextColor));
+
+    /// <summary>Sets every <c>Brush.&lt;Role&gt;</c> resource from the palette for the current Windows settings.</summary>
+    public void Apply() => Apply(CurrentPalette());
+
+    /// <summary>Sets every <c>Brush.&lt;Role&gt;</c> resource from a palette; the window's styles pick the change up live.</summary>
+    public void Apply(Palette palette)
     {
-        var p = AppsUseLight() ? Palette.Light : Palette.Dark;
-        Set("Brush.Background", p.Background);
-        Set("Brush.Surface", p.Surface);
-        Set("Brush.Text", p.Text);
-        Set("Brush.Muted", p.Muted);
-        Set("Brush.Accent", p.Accent);
-        Set("Brush.AccentText", p.AccentText);
-        Set("Brush.Border", p.Border);
-        Set("Brush.EngineTextBackground", p.EngineTextBackground);
-        Set("Brush.EngineTextBorder", p.EngineTextBorder);
-        Set("Brush.Danger", p.Danger);
-        Set("Brush.Selection", p.Selection);
-        Set("Brush.SelectionText", p.SelectionText);
+        ArgumentNullException.ThrowIfNull(palette);
+        foreach (var role in Palette.RoleNames)
+            Set($"Brush.{role}", palette[role]);
     }
+
+    private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     private void Set(string key, string hex)
     {
@@ -50,8 +68,8 @@ public sealed class ThemeService : IDisposable
 
     private void OnPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
-        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle)
-            _app.Dispatcher.BeginInvoke(Apply);
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle or UserPreferenceCategory.Accessibility)
+            _app.Dispatcher.BeginInvoke(() => Apply());
     }
 
     public void Dispose() => SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
