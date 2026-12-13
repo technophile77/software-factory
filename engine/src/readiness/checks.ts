@@ -168,3 +168,51 @@ export function failedConfigChecks(spec: string, rulesOf: (role: string) => Rule
   }
   return out;
 }
+
+/** F-015 FR-38: one row of section 7's "Decisions the build needs" table. */
+export interface BuildDecision {
+  id: string;
+  decision: string;
+  /** The choices in the spec's order, recommended first. */
+  options: string[];
+  open: boolean;
+  /** Why the row can't be read, if it can't. */
+  bad?: string;
+}
+
+const DECISIONS_HEADING = /^###\s+Decisions the build needs\s*$/i;
+// A Decision item holds four options, and FR-38 adds the spec-back option to the row's own.
+const MAX_ROW_OPTIONS = 3;
+const OPTION_LABEL_MAX = 200;
+
+/** The table's rows, or none when the spec has no such table (specs from before H-0331). */
+export function buildDecisions(spec: string): BuildDecision[] {
+  const body = section(spec, 7) ?? [];
+  const start = body.findIndex((l) => DECISIONS_HEADING.test(l.trim()));
+  if (start < 0) return [];
+  const lines: string[] = [];
+  for (const l of body.slice(start + 1)) {
+    if (/^#{1,3}\s/.test(l.trim())) break;
+    lines.push(l);
+  }
+  return tableRows(lines).map((c, i) => {
+    const [id = "", decision = "", rawOptions = "", status = ""] = c;
+    const name = id || `row ${i + 1}`;
+    const options = rawOptions.split(";").map((x) => x.trim()).filter(Boolean);
+    const open = /^open$/i.test(status);
+    const why = !/^[A-Za-z][A-Za-z0-9-]{0,20}$/.test(id) ? `${name} has no readable Id`
+      : !decision ? `${name} has no Decision`
+      : options.length < 2 ? `${name} has fewer than two Options`
+      : options.length > MAX_ROW_OPTIONS ? `${name} has more than ${MAX_ROW_OPTIONS} Options`
+      : options.some((x) => x.length > OPTION_LABEL_MAX) ? `${name} has an Option over ${OPTION_LABEL_MAX} characters`
+      : !open && !/^decided:\s*\S/i.test(status) ? `${name}'s Status isn't "Open" or "Decided: <option>"`
+      : undefined;
+    return { id, decision, options, open, ...(why ? { bad: why } : {}) };
+  });
+}
+
+/** F-015 FR-38 (1): an Open row doesn't block the spec; a row the engine can't read does. */
+export function buildDecisionsCheck(spec: string): Check {
+  const why = buildDecisions(spec).flatMap((r) => (r.bad ? [r.bad] : []));
+  return { name: "build_decisions_table", passed: !why.length, evidence: why.length ? `${why.join("; ")}.` : "Every row of the decisions the build needs can be read." };
+}

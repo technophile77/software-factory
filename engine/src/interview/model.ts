@@ -212,6 +212,8 @@ export class InterviewState {
   readonly stReview: StReviewState = { runs: 0, findings: [], pending: false, blocked: null, riskFiled: [], reportAt: null, itemsAtReport: 0, decided: new Map(), accepted: new Map(), extraRuns: 0, unresolvedSent: 0, unresolvedRounds: 0 };
   /** F-015 FR-32: owner choices the Security and Testability Review only recorded, asked during the build, by finding number. */
   readonly lateChoices = new Map<number, { item: string; option?: string; label?: string }>();
+  /** F-015 FR-38: the spec's open Architecture decisions asked before the build, by row id; `choice` once answered. */
+  readonly archDecisions = new Map<string, { item: string; decision: string; choice?: string }>();
   readonly readiness: ReadinessState = { last: null, runs: 0, signoff: null, signedOff: null };
   returns: Return[] = [];
   /** F-002 A-18: times the readiness gate sent the spec back; unlike `returns`, a passing spec doesn't clear it. */
@@ -324,6 +326,15 @@ export class InterviewState {
       case "late_choice_decided":
         this.lateChoices.set(e.finding as number, { item: e.item as string, option: e.option as string, label: e.label as string });
         break;
+      case "arch_asked":
+        this.archDecisions.set(e.row as string, { item: e.item as string, decision: e.decision as string });
+        break;
+      case "arch_unanswered":
+        if (this.archDecisions.get(e.row as string)?.item === e.item) this.archDecisions.delete(e.row as string);
+        break;
+      case "arch_decided":
+        this.archDecisions.set(e.row as string, { item: e.item as string, decision: e.decision as string, choice: e.choice as string });
+        break;
       case "late_choice_withdrawn":
         // FR-32: answered without an option, so the engine asks again.
         this.lateChoices.delete(e.finding as number);
@@ -382,6 +393,8 @@ export class InterviewState {
         if (e.respec) {
           this.readiness.signedOff = null;
           this.readiness.signoff = null;
+          // F-015 FR-38: the revised spec's table says what is still open; its rows may mean something else now.
+          this.archDecisions.clear();
         }
         break;
       case "st_review_run":
