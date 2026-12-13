@@ -4,7 +4,7 @@
 - **Status:** Draft (requirements interview in progress)
 - **Requested by / date:** Alex, 2026-12-13 ("Can the factory use 2FA like
   authy for sign-ins from the factory owner?")
-- **Spec version:** 5
+- **Spec version:** 6
 - **Depends on:** F-018 FR-15 (`settings.interview_sign_in`), F-021 FR-13
   and FR-18 (console sign-in, held projects), F-023 (one engine per PC),
   F-028 (review link), F-030 (Windows app; its part only, increment 2)
@@ -180,6 +180,7 @@ increment 2 and starts after F-030's pull request merges.
 | 3 | 2026-12-13 | OQ-2 decided: codes don't change how often sign-in is asked; the per-project setting decides (FR-5) | Owner, 2026-12-13 04:52Z (decision card) |
 | 4 | 2026-12-13 | OQ-3 decided: DPAPI-encrypted file (FR-3); SR-1 accepted until Beta | Owner, 2026-12-13 04:53Z (decision card) |
 | 5 | 2026-12-13 | Security and Testability Review filed ([F-031-security-testability-review.md](F-031-security-testability-review.md)): 0 Critical, 0 High, 2 Medium, 5 Low; SR-9 to SR-11, AC-13, AC-14 proposed | — |
+| 6 | 2026-12-13 | OQ-5 raised from the owner's question and decided: a code is asked once per sign-in, never per approval, at every level | Owner, 2026-12-13 05:06Z (decision card) |
 
 ## 13. Open questions for the owner
 
@@ -189,4 +190,4 @@ increment 2 and starts after F-030's pull request merges.
 | OQ-2 | Should codes change how often sign-in is asked? (a) **No; the per-project `interview_sign_in` setting decides, and the owner raises it from `never`** (recommended). (b) Turning codes on sets every project to once per engine start. (c) Turning codes on sets every session. | Security | Decided (owner, 2026-12-13 04:52Z, decision card): (a) |
 | OQ-3 | Where is the secret kept, and is SR-1 accepted? (a) **DPAPI file in the engine's private folder; accept SR-1 until Beta** (recommended: no setup cost, and nothing local stops an agent that runs as the owner anyway). (b) A small verifier running as a separate Windows service account holds the secret, so agents can't read it (one admin prompt; still bypassable by an agent that changes the engine). | Security | Decided (owner, 2026-12-13 04:53Z, decision card): (a), SR-1 accepted until Beta |
 | OQ-4 | Review link: which buttons need a code? (a) **Approve and Reject** (recommended). (b) All three. (c) None; the link stays as F-028 has it. | Security | Open |
-| OQ-5 | Do risky approvals (the risky actions of F-011 FR-11 and F-021 FR-6: Security decisions, spec sign-off, merge confirms and the rest of that list) ask for a fresh code even inside a signed-in session? (a) No, once per sign-in. (b) **Yes, from Alpha up** (recommended). (c) Yes, at every level. Raised by the owner's question, 2026-12-13 05:05Z ("at which level does this require 2fa on every approval?"). | Security | Open |
+| OQ-5 | Do risky approvals (the risky actions of F-011 FR-11 and F-021 FR-6: Security decisions, spec sign-off, merge confirms and the rest of that list) ask for a fresh code even inside a signed-in session? (a) No, once per sign-in. (b) **Yes, from Alpha up** (recommended). (c) Yes, at every level. Raised by the owner's question, 2026-12-13 05:05Z ("at which level does this require 2fa on every approval?"). | Security | Decided (owner, 2026-12-13 05:06Z, decision card): (a), once per sign-in at every level |
