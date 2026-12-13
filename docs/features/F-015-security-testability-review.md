@@ -149,12 +149,12 @@ code repos sit under an organization needs a token for it anyway.
 - (a) **One token per project and resource owner**, "Only select
   repositories" = that project's config repo and code repos; permissions
   exactly Metadata read, Contents read/write, Pull requests read/write,
-  Issues read/write, Checks read, Commit statuses read, Actions read; no
+  Issues read/write, Commit statuses read, Actions read; no
   Workflows, no Administration, no other permission. Simple; Issues write
   reaches code repos needlessly.
 - (b) Two tokens: the inbox token as F-011 SR-13 (config repo) and a build
-  token for code repos only (Contents, Pull requests, Checks, Commit
-  statuses, Actions read; no Issues). Narrower, but both sit in the same
+  token for code repos only (Contents, Pull requests, Commit statuses,
+  Actions read; no Issues). Narrower, but both sit in the same
   credential store, which SR-1 code can read, so the gain is mainly against
   engine bugs; two expiries to manage.
 - (c) `machine_account` mode for code repos (ADR 0006/0017 option C).
@@ -168,7 +168,7 @@ revisit with containers at Beta.
 acts on code repos only as the S9.1 table in section 9 lists. It uses a
 fine-grained owner token limited to the project's selected repos, with
 Metadata read, Contents read/write, Pull requests read/write, Issues
-read/write, Checks read, Commit statuses read and Actions read, and no
+read/write, Commit statuses read and Actions read, and no
 Workflows or Administration permission; at most 90 days' expiry (F-011
 SR-13). At start the engine checks that the token reaches no repo outside
 the project and that a write to `.github/workflows/` is refused; otherwise
