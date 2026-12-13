@@ -1,7 +1,7 @@
 # Feature: Windows app for the factory
 
 - **Id:** F-030
-- **Status:** Draft
+- **Status:** Approved v1 (owner, 2026-12-13 04:48Z, decision card, as drafted)
 - **Requested by / date:** Alex, 2026-12-12 ("I want to have a windows app
   for the factory client, similar to my headroom project built using C# and
   the dotnetsdk")
@@ -159,37 +159,37 @@ Ctrl+Q ends it.
 
 | Id | Change | Check | Status |
 |---|---|---|---|
-| CC-1 | `.github/workflows/windows-client.yml` (new): on `windows-latest`, `dotnet build` and `dotnet test` for `clients/windows/`, actions pinned by SHA, read-only token, run on changes under `clients/windows/` (H-0324). | — | Pending |
-| CC-2 | Role policy: the developer and test engineer may write `clients/windows/**` and may run `dotnet build`, `dotnet test` and `dotnet restore` (H-0325). | developer may write clients/windows/README.md | Pending |
+| CC-1 | `.github/workflows/windows-client.yml` (new): on `windows-latest`, `dotnet build` and `dotnet test` for `clients/windows/`, actions pinned by SHA, read-only token, run on changes under `clients/windows/` (H-0324). | — | Applied |
+| CC-2 | Role policy: the developer and test engineer may write `clients/windows/**` and may run `dotnet build`, `dotnet test` and `dotnet restore` (H-0325). | developer may write clients/windows/README.md | Not applicable: the factory repo has no config repo or Role policy of its own; it is built in owner-approved Claude threads. Applies when a factory project builds this app. |
 
 ## 8. Assumptions
 
 | Id | Assumption | Decision link | Status |
 |---|---|---|---|
-| A-1 | The app's stack copies headroom's: .NET 10 LTS, WPF, CommunityToolkit.Mvvm, xUnit, App / Core / Native / Tests split. Recorded as ADR 0042 (H-0322). | Owner, 2026-12-12 ("similar to my headroom project") | Pending |
+| A-1 | The app's stack copies headroom's: .NET 10 LTS, WPF, CommunityToolkit.Mvvm, xUnit, App / Core / Native / Tests split. Recorded as ADR 0042 (H-0322). | Owner, 2026-12-12 ("similar to my headroom project") | Approved (owner, 2026-12-13 04:48Z, sign-off) |
 | A-2 | Delivery: the deploy builds a framework-dependent exe; the owner runs it (FR-16). | Owner, 2026-12-13 00:05Z (decision card) | Approved |
 | A-3 | One window shows every project the engine serves (FR-2). | Owner, 2026-12-13 00:05Z (decision card) | Approved |
 | A-4 | The app has a tray icon and Windows notifications for new blocking items and interview questions (FR-17). | Owner, 2026-12-13 00:05Z (decision card) | Approved |
-| A-6 | The tray icon and notifications use the Windows Forms `NotifyIcon` that ships with .NET (no new library), rather than `H.NotifyIcon.Wpf` or the Windows App SDK notification API; its notifications can't carry buttons, so the owner answers in the window. | Owner's rule: prefer existing tools | Pending |
-| A-5 | The JSON-RPC client is `StreamJsonRpc` if it passes S4.1 and handles one-message-per-line framing; otherwise our own reader on `System.Text.Json` (prefer an existing library). | Owner's rule: prefer existing tools | Pending |
+| A-6 | The tray icon and notifications use the Windows Forms `NotifyIcon` that ships with .NET (no new library), rather than `H.NotifyIcon.Wpf` or the Windows App SDK notification API; its notifications can't carry buttons, so the owner answers in the window. | Owner's rule: prefer existing tools | Approved (owner, 2026-12-13 04:48Z, sign-off) |
+| A-5 | The JSON-RPC client is `StreamJsonRpc` if it passes S4.1 and handles one-message-per-line framing; otherwise our own reader on `System.Text.Json` (prefer an existing library). | Owner's rule: prefer existing tools | Approved (owner, 2026-12-13 04:48Z, sign-off) |
 
 ## 9. Security considerations
 
 | Id | Requirement | Source | Status |
 |---|---|---|---|
-| SR-1 | All engine and agent text is shown as plain text only (`TextBlock`/`TextBox` `Text`, never parsed as XAML, Markdown or a hyperlink), with control characters, ANSI and OSC sequences and bidirectional override characters removed or shown visibly, inside an area marked as engine text. Buttons, the header and confirm prompts are drawn only from the app's own words and checked ids (as F-018 SR-1, SR-2 and F-024 SR-1). The only link the app opens is a sign-in `verification_uri` that is `https://github.com/` and only when the owner clicks it. | analyst | Pending |
-| SR-2 | The app applies every client check of Engine control channel v1.1 Access and F-023 SR-5: owner-only index and `engine.json` (checked through the file's ACL), local `\\.\pipe\` path only, pipe opened with `SECURITY_SQOS_PRESENT \| SECURITY_IDENTIFICATION` (`TokenImpersonationLevel.Identification`), server SID equals the owner's, listener pid equals the file's. It refuses otherwise. | analyst | Pending |
-| SR-3 | The app writes only its settings file (FR-13). Item text, private detail, transcripts and the log stay in memory and are never written to disk, a crash dump the app makes, or the settings file. A notification holds only the project name, item kind, id and title (cleaned as SR-1), never section text or private detail, because Windows keeps notifications in its notification centre. | analyst | Pending |
-| SR-4 | New libraries are pinned exactly in the project files with NuGet lock files (`RestorePackagesWithLockFile`), restored only from nuget.org (`NuGet.config` with `<clear />`), and pass the S4.1 review and CVE check (`dotnet list package --vulnerable` in CI) before they are added. | analyst | Pending |
+| SR-1 | All engine and agent text is shown as plain text only (`TextBlock`/`TextBox` `Text`, never parsed as XAML, Markdown or a hyperlink), with control characters, ANSI and OSC sequences and bidirectional override characters removed or shown visibly, inside an area marked as engine text. Buttons, the header and confirm prompts are drawn only from the app's own words and checked ids (as F-018 SR-1, SR-2 and F-024 SR-1). The only link the app opens is a sign-in `verification_uri` that is `https://github.com/` and only when the owner clicks it. | analyst | Approved (owner, 2026-12-13 04:48Z, sign-off) |
+| SR-2 | The app applies every client check of Engine control channel v1.1 Access and F-023 SR-5: owner-only index and `engine.json` (checked through the file's ACL), local `\\.\pipe\` path only, pipe opened with `SECURITY_SQOS_PRESENT \| SECURITY_IDENTIFICATION` (`TokenImpersonationLevel.Identification`), server SID equals the owner's, listener pid equals the file's. It refuses otherwise. | analyst | Approved (owner, 2026-12-13 04:48Z, sign-off) |
+| SR-3 | The app writes only its settings file (FR-13). Item text, private detail, transcripts and the log stay in memory and are never written to disk, a crash dump the app makes, or the settings file. A notification holds only the project name, item kind, id and title (cleaned as SR-1), never section text or private detail, because Windows keeps notifications in its notification centre. | analyst | Approved (owner, 2026-12-13 04:48Z, sign-off) |
+| SR-4 | New libraries are pinned exactly in the project files with NuGet lock files (`RestorePackagesWithLockFile`), restored only from nuget.org (`NuGet.config` with `<clear />`), and pass the S4.1 review and CVE check (`dotnet list package --vulnerable` in CI) before they are added. | analyst | Approved (owner, 2026-12-13 04:48Z, sign-off) |
 
 ## 10. Interface requirements
 
 | Id | Where | Change | Status |
 |---|---|---|---|
-| H-0322 | `docs/adr/0042-windows-app-stack.md` (new), `docs/adr/README.md`, `docs/architecture.md` | Record the app's stack (A-1) and its place: a second client of the control channel beside the console, Windows only. | Pending |
-| H-0323 | `docs/interface-contracts.md` (Engine control channel) | "Used by" gains "Windows app (F-030)". No method changes. | Pending |
-| H-0324 | `.github/workflows/windows-client.yml` | CC-1. | Pending |
-| H-0325 | Role policy | CC-2. | Pending |
+| H-0322 | `docs/adr/0042-windows-app-stack.md` (new), `docs/adr/README.md`, `docs/architecture.md` | Record the app's stack (A-1) and its place: a second client of the control channel beside the console, Windows only. | Approved (owner, 2026-12-13 04:48Z); applied |
+| H-0323 | `docs/interface-contracts.md` (Engine control channel) | "Used by" gains "Windows app (F-030)". No method changes. | Approved (owner, 2026-12-13 04:48Z); applied |
+| H-0324 | `.github/workflows/windows-client.yml` | CC-1. | Approved (owner, 2026-12-13 04:48Z); applied |
+| H-0325 | Role policy | CC-2. | Approved (owner, 2026-12-13 04:48Z); not applicable (see CC-2) |
 
 ## 11. Readiness gate
 
@@ -198,10 +198,10 @@ Ctrl+Q ends it.
 - [x] Acceptance criteria testable
 - [x] Constraints documented
 - [x] Assumptions explicit
-- [ ] Blocking decisions resolved (approved, not deferred): sign-off of A-1, A-5, A-6, SR-1 to SR-4 and H-0322 to H-0325
+- [x] Blocking decisions resolved (approved, not deferred)
 
 ## 12. Change log
 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
-| 1 | 2026-12-13 | Draft from the owner's request 2026-12-12 23:59Z and his answers 2026-12-13 00:02Z (first version does everything the console does; code lives in the factory repo) and 00:05Z (deploy builds the exe; all projects in one window; tray icon and notifications). | — |
+| 1 | 2026-12-13 | Draft from the owner's request 2026-12-12 23:59Z and his answers 2026-12-13 00:02Z (first version does everything the console does; code lives in the factory repo) and 00:05Z (deploy builds the exe; all projects in one window; tray icon and notifications). | Owner, 2026-12-13 04:48Z (decision card, approved as drafted, incl. A-1, A-5, A-6, SR-1 to SR-4, H-0322 to H-0325) |

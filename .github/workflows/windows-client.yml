@@ -1,0 +1,42 @@
+name: windows-client
+on:
+  pull_request:
+    paths: ["clients/windows/**", ".github/workflows/windows-client.yml"]
+  push:
+    branches: [main]
+    paths: ["clients/windows/**", ".github/workflows/windows-client.yml"]
+  # Weekly, so a CVE published after a merge is still found (S4.4).
+  schedule:
+    - cron: "0 6 * * 1"
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: clients/windows
+    # Steps after checkout are skipped until the solution exists on the branch,
+    # so this workflow can land before the app does (F-030 CC-1).
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        if: hashFiles('clients/windows/SoftwareFactory.Client.slnx') != ''
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet restore --locked-mode
+        if: hashFiles('clients/windows/SoftwareFactory.Client.slnx') != ''
+      # All packages, transitive included (F-030 SR-4).
+      - name: Fail on vulnerable packages
+        if: hashFiles('clients/windows/SoftwareFactory.Client.slnx') != ''
+        shell: pwsh
+        run: |
+          $out = dotnet list package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Output $out
+          if ($out -match 'has the following vulnerable packages') { exit 1 }
+      - run: dotnet build --no-restore -c Release
+        if: hashFiles('clients/windows/SoftwareFactory.Client.slnx') != ''
+      - run: dotnet test --no-build -c Release
+        if: hashFiles('clients/windows/SoftwareFactory.Client.slnx') != ''
