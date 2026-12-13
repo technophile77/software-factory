@@ -6,6 +6,9 @@
 - **Amended:** 2026-11-14, F-018 FR-13 and FR-15: how often a session
   needs approval follows the project's `settings.interview_sign_in`
   (never only at Rapid prototype); accepted risk F-018 SR-8.
+- **Amended:** 2026-12-13, ADR 0043 (F-031): an authenticator code may be
+  used instead of this device sign-in, except for setting up or resetting
+  codes and for held-project confirms.
 - **Decision item:** F-005 SR-5; write-up in `docs/proposals/0016-stop-agents-acting-as-owner.md`
 
 ## Problem

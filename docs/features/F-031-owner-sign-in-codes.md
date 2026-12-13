@@ -1,10 +1,10 @@
 # Feature: Sign in with an authenticator code
 
 - **Id:** F-031
-- **Status:** Draft (requirements interview in progress)
+- **Status:** In review (readiness gate passed; awaiting the owner's sign-off)
 - **Requested by / date:** Alex, 2026-12-13 ("Can the factory use 2FA like
   authy for sign-ins from the factory owner?")
-- **Spec version:** 7
+- **Spec version:** 8
 - **Depends on:** F-018 FR-15 (`settings.interview_sign_in`), F-021 FR-13
   and FR-18 (console sign-in, held projects), F-023 (one engine per PC),
   F-030 (Windows app; its part only, increment 2)
@@ -64,6 +64,7 @@ sign-in can stay on.
 | FR-11 | **Records.** Every sign-in record gains `method: "totp" \| "github"`. Setup, reset, lockouts and the 100-failure stop are console event lines and engine log entries with no code or secret in them. |
 | FR-12 | **Windows app (increment 2, after F-030 is built).** When `approval.method` is `totp`, the app shows a six-digit code box in place of the GitHub user code, with "Sign in with GitHub instead". It never stores the code. |
 | FR-13 | **Clock.** When a code is refused and the PC's clock differs from GitHub's `Date` header (read during any GitHub call the engine already makes) by more than 30 seconds, the prompt adds "Your PC's clock is <n> s off; codes depend on it." |
+| FR-14 | **Agents kept out of the secret (H-0330, was CC-1).** The engine adds `<engine home>/private/**` and `**/owner-2fa.json` to every role's read deny when it builds a role's policy, as it adds `ENGINE_WRITE_DENIES` to write deny today (`engine/src/policy/role-policy.ts`), so no project manifest has to change. Role policy minor version bump. |
 
 ## 4. Acceptance criteria
 
@@ -123,49 +124,52 @@ increment 2 and starts after F-030's pull request merges.
 
 ### Configuration changes needed before implementation
 
+None. The read rule approved as CC-1 is engine code, FR-14 (v8).
+
 | Id | Change | Check | Status |
 |---|---|---|---|
-| CC-1 | Role policy: every role is refused reads of `<engine home>/private/**` by path, in both file tools and shell commands (H-0330). | — | Pending |
 
 ## 8. Assumptions
 
 | Id | Assumption | Decision link | Status |
 |---|---|---|---|
-| A-1 | The owner's phone runs an authenticator app (Authy today). | Owner, 2026-12-13 request | Pending |
+| A-1 | The owner's phone runs an authenticator app (Authy today). | Owner, 2026-12-13 request | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
 
 ## 9. Security considerations
 
 | Id | Requirement | Source (analyst / Security and Testability Review) | Status |
 |---|---|---|---|
 | SR-1 | **Accepted risk until Beta (owner, 2026-12-13 04:53Z, OQ-3), stated plainly:** agents run as the owner on the PC with a shell until Beta (ADR 0026). Anything running as the owner can ask DPAPI to decrypt the secret and then make valid codes; it can also change or attach to the engine itself. So codes do **not** stop an agent that sets out to act as the owner. They do stop: a program that only reaches the engine's pipe (today's F-018 SR-8 / F-021 SR-4 gap), a copy of the engine folder or a backup (DPAPI ties the file to the owner's Windows login), and any other Windows user. This is the same limit proposal 0016 gave for option D; what changes is that the factory has since chosen to run agents on the host anyway, so GitHub's device flow has the same engine-tampering limit. It ends when agents leave the owner's account (containers at Beta, ADR 0026). | Analyst; proposal 0016 option D; ADR 0014 Implications | Accepted risk (owner, 2026-12-13 04:53Z, decision card) |
-| SR-2 | Setup and reset need a GitHub device sign-in as the pinned owner (FR-2, FR-10), so no program can enrol or remove a secret without the owner's phone. | Analyst (S2.1) | Pending |
-| SR-3 | One use per code, window ±1 step, constant-time compare (FR-7). | RFC 6238 §5.2; NIST SP 800-63B rev. 4 (OTP verifiers accept a given code only once) | Pending |
-| SR-4 | Throttling as FR-8, never more than 100 consecutive failures. | NIST SP 800-63B rev. 4, rate limiting; RFC 4226 §7.3 | Pending |
-| SR-5 | The secret and codes never leave the engine except the URI once, on the setup connection; never in logs, transcripts, records or repos (FR-3, FR-11); the repo is public. | Analyst (S6) | Pending |
-| SR-6 | A code-opened session is bound to its connection (FR-6), closing proposal 0016's "session token readable by same-user agents" risk for these sessions. | Analyst; proposal 0016 option D | Pending |
-| SR-7 | `otpauth` and `uqr` pinned, in the engine's OSV check; no other new dependency. | Analyst (S5) | Pending |
-| SR-8 | Agents are refused reads of the engine's private folder by policy (CC-1). This is a guard against an agent wandering there, not a boundary (SR-1). | Analyst | Pending |
-| SR-9 | One failure count and one lockout for every path that takes a code (console, Windows app, interview sessions), kept in `owner-2fa.json`. | Security and Testability Review #2 | Pending |
-| SR-10 | Setup and every code prompt say "The factory asks for this code only in the console and the Windows app." (codes are not phishing-resistant, NIST SP 800-63B rev. 4) | Security and Testability Review #3 | Pending |
-| SR-11 | After the confirming code, `2fa setup` clears the screen and scrollback and says so, so the QR code and secret don't stay in the terminal. | Security and Testability Review #4 | Pending |
+| SR-2 | Setup and reset need a GitHub device sign-in as the pinned owner (FR-2, FR-10), so no program can enrol or remove a secret without the owner's phone. | Analyst (S2.1) | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-3 | One use per code, window ±1 step, constant-time compare (FR-7). | RFC 6238 §5.2; NIST SP 800-63B rev. 4 (OTP verifiers accept a given code only once) | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-4 | Throttling as FR-8, never more than 100 consecutive failures. | NIST SP 800-63B rev. 4, rate limiting; RFC 4226 §7.3 | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-5 | The secret and codes never leave the engine except the URI once, on the setup connection; never in logs, transcripts, records or repos (FR-3, FR-11); the repo is public. | Analyst (S6) | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-6 | A code-opened session is bound to its connection (FR-6), closing proposal 0016's "session token readable by same-user agents" risk for these sessions. | Analyst; proposal 0016 option D | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-7 | `otpauth` and `uqr` pinned, in the engine's OSV check; no other new dependency. | Analyst (S5) | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-8 | Agents are refused reads of the engine's private folder by policy (FR-14). This is a guard against an agent wandering there, not a boundary (SR-1). | Analyst | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-9 | One failure count and one lockout for every path that takes a code (console, Windows app, interview sessions), kept in `owner-2fa.json`. | Security and Testability Review #2 | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-10 | Setup and every code prompt say "The factory asks for this code only in the console and the Windows app." (codes are not phishing-resistant, NIST SP 800-63B rev. 4) | Security and Testability Review #3 | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
+| SR-11 | After the confirming code, `2fa setup` clears the screen and scrollback and says so, so the QR code and secret don't stay in the terminal. | Security and Testability Review #4 | Approved (owner, 2026-12-13 07:17Z, decision card, as drafted) |
 
 ## 10. Interface requirements
+
+H-0326 and H-0328 to H-0330 approved (owner, 2026-12-13 07:17Z, decision card, as drafted). H-0329 is applied in v8; the build applies the rest.
 
 | Id | Contract | Change |
 |---|---|---|
 | H-0326 | Engine control channel (next version, v1.17 when drafted) | `approval` gains `method: "github" \| "totp"`; for `totp` it has no `user_code`. New `session.submitCode { session, code }` → `{ approved: true }` or errors `code_invalid { attempts_left }`, `code_locked { until }`, `codes_off`. New `session.useGitHub { session }` switches a pending sign-in to the device flow. New `twofa.setup`, `twofa.confirm { code }`, `twofa.reset`, `twofa.status`, refused from agent processes (F-005 SR-14). Code-opened sessions bound to their connection (FR-6). |
 | H-0328 | New file format `owner-2fa/1.0` with JSON Schema | `{ schema, secret_dpapi, created, last_step, failures, locked_until, stopped }` |
-| H-0329 | ADR 0014 amendment line; new ADR 0043 "Authenticator codes for owner sign-in" | Records the choice and SR-1. |
-| H-0330 | Role policy | CC-1. |
+| H-0329 | ADR 0014 amendment line; new ADR 0043 "Authenticator codes for owner sign-in" | Records the choice and SR-1. Applied in v8. |
+| H-0330 | Role policy | FR-14 (engine-added read deny). |
 
 ## 11. Readiness gate
 
-- [ ] Clear objective
-- [ ] Expected behavior defined
-- [ ] Acceptance criteria testable
-- [ ] Constraints documented
-- [ ] Assumptions explicit
-- [ ] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-5, SR-1 to SR-11, H-0326 to H-0330
+- [x] Clear objective
+- [x] Expected behavior defined
+- [x] Acceptance criteria testable
+- [x] Constraints documented
+- [x] Assumptions explicit
+- [x] Blocking decisions resolved (approved, not deferred): OQ-1 to OQ-5, SR-1 to SR-11, H-0326 to H-0330
 
 ## 12. Change log
 
@@ -178,6 +182,7 @@ increment 2 and starts after F-030's pull request merges.
 | 5 | 2026-12-13 | Security and Testability Review filed ([F-031-security-testability-review.md](F-031-security-testability-review.md)): 0 Critical, 0 High, 2 Medium, 5 Low; SR-9 to SR-11, AC-13, AC-14 proposed | — |
 | 6 | 2026-12-13 | OQ-5 raised from the owner's question and decided: a code is asked once per sign-in, never per approval, at every level | Owner, 2026-12-13 05:06Z (decision card) |
 | 7 | 2026-12-13 | OQ-4 decided: the review link needs no code; FR-9, AC-9 and H-0327 removed (ids not reused) | Owner, 2026-12-13 06:52Z (decision card) |
+| 8 | 2026-12-13 | SR-2 to SR-11, A-1, H-0326, H-0328 to H-0330 approved as drafted; CC-1 written as engine code (FR-14) since agents' policy globs can't name the engine home; ADR 0043 written and ADR 0014 amended (H-0329); readiness gate passed | Owner, 2026-12-13 07:17Z (decision card) |
 
 ## 13. Open questions for the owner
 
