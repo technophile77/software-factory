@@ -181,6 +181,45 @@ describe("F-023 FR-4: live pick-up", () => {
   });
 });
 
+describe("F-023 FR-12, SR-5: engine index", () => {
+  const indexOf = (w: World) => JSON.parse(fs.readFileSync(path.join(w.root, "run", "engine.json"), "utf8")) as {
+    schema: string; pid: number; projects: Array<{ name: string; config_repo: string; channel: string; version: string; capabilities: string[] }>;
+  };
+
+  it("lists each served project with its channel, follows added and removed projects, and goes at stop", async () => {
+    const w = makeWorld();
+    const e = await boot(w, { projectPollMs: 5000 });
+    let idx = indexOf(w);
+    expect(idx.schema).toBe("engine-index/1.0");
+    expect(idx.pid).toBe(process.pid);
+    expect(idx.projects.map((p) => p.name)).toEqual(["acme"]);
+    expect(idx.projects[0]!.channel).toBe(engineJson(w).path);
+    expect(idx.projects[0]!.capabilities).toContain("transcript");
+    const c = await RpcClient.connect(idx.projects[0]!.channel);
+    clients.push(c);
+    expect(await c.ok("engine.status")).toMatchObject({ features: [] });
+
+    const other = beta(w);
+    addProjectFile(w.master, "beta", other);
+    await until(w, () => indexOf(w).projects.length === 2);
+    idx = indexOf(w);
+    expect(idx.projects.find((p) => p.name === "beta")!.channel).toBe(engineJson({ ...w, config: other } as World).path);
+
+    fs.rmSync(path.join(w.master, "projects", "beta.yaml"));
+    await until(w, () => indexOf(w).projects.length === 1);
+    expect(indexOf(w).projects.map((p) => p.name)).toEqual(["acme"]);
+
+    await e.stop();
+    expect(fs.existsSync(path.join(w.root, "run", "engine.json"))).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("is owner-only (0600)", async () => {
+    const w = makeWorld();
+    await boot(w);
+    expect(fs.statSync(path.join(w.root, "run", "engine.json")).mode & 0o777).toBe(0o600);
+  });
+});
+
 describe("F-023 FR-5: setup steps", () => {
   it("AC-3: without a token the project needs setup with the secret command and nothing is written for it; once stored, the confirm step shows", async () => {
     const w = makeWorld();

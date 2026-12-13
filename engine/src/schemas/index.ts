@@ -3,6 +3,7 @@ import { ladderSchema } from "../config/ladder";
 import { endpointsFile, engineFile, limitsFile, manifestFile, modelsFile, projectFile, projectsFile } from "./config";
 import { ROLE_BODIES, modelReport, storedReport } from "./agent-report";
 import { advisorAnswer } from "./advisor-answer";
+import { engineIndex } from "./engine-index";
 import { factoryLease } from "./factory-lease";
 import { filedAlerts } from "./filed-alerts";
 import { inboxRecord } from "./inbox-record";
@@ -32,6 +33,7 @@ export const SCHEMAS: Record<string, z.ZodType> = {
   "pr-record-1": prRecord,
   "filed-alerts-1": filedAlerts,
   "factory-lease-1": factoryLease,
+  "engine-index-1": engineIndex,
   "agent-report-1": storedReport,
   ...Object.fromEntries(Object.keys(ROLE_BODIES).map((r) => [`agent-report-1.${r}`, modelReport(r as keyof typeof ROLE_BODIES)])),
   "run-review-1": runReview,

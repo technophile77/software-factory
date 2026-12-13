@@ -428,6 +428,18 @@ processes it started. Agents running as the owner's user can still connect;
 from v1.2 an interview session accepts replies only after the owner approves
 it through GitHub (ADR 0014), and the residual risk is recorded in F-005 SR-5.
 
+**Engine index (`engine-index/1.0`, F-023 FR-12, H-0257; built with F-030).**
+The engine also writes `<engine home>/run/engine.json`, owner-only (mode
+0600; on Windows it inherits the engine folder's per-user ACL), never
+committed: `{ "schema": "engine-index/1.0", "pid": <int>, "projects": [{
+"name", "config_repo", "version", "capabilities": [...], "channel",
+"held"?: true }] }`, one entry per project whose channel is served
+(`held` for a project serving only its hold item, F-021 FR-18). It is
+rewritten whenever a project's channel comes or goes and removed at stop.
+Clients apply the `engine.json` checks above to it and still check each
+channel's server and pid (F-023 SR-5). JSON Schema:
+`docs/schemas/engine-index-1.schema.json`.
+
 | Method | Params | Result |
 |---|---|---|
 | `engine.status` | none | `{ version, capabilities?, uptime_s, features: [{ id, stage, active_agents, waiting_on?, activity? }] }` (`capabilities` from v1.4; `waiting_on` from v1.5: the ids of the inbox items the feature waits on, left out when there are none; `activity` from F-018: one of `analyst_reviewing`, `analyst_researching`, `analyst_writing_spec`, `security_reviewing`, `readiness_check`, `advisor_working`, `waiting_for_owner`, `paused`, `idle`, and from v1.6 `waiting_for_decision` (the feature waits on the inbox items in `waiting_on` and no agent runs for it); from F-021 v7 (H-0251) the build codes `waiting_on_dependency`, `developer_working`, `test_engineer_working`, `merging`, `resolving_conflicts`, `tests_running`, `classifying_failures`, `code_reviewing`, `validating`, `opening_pr`, `waiting_for_ci`, `pr_ready`, `build_stopped`, `merged`, `closed`, so a building feature never reports `idle`; from v1.9 (F-015 FR-27) `closed` means only that the feature's PR merged, `merged` is no longer sent, and `cancelled` marks a feature the owner cancelled or whose PR was closed without merging; `idle` only when nothing waits on the owner and no job is running or queued; clients ignore codes they don't know and treat a missing one as unknown) |
