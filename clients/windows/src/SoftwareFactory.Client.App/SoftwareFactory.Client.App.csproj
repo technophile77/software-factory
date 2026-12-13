@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- The tray icon and its notifications use Windows Forms' NotifyIcon, which ships with .NET (A-6). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>SoftwareFactory</AssemblyName>
+    <RootNamespace>SoftwareFactory.Client.App</RootNamespace>
+    <!-- Framework-dependent win-x64 exe (F-030 FR-16); set here so `dotnet publish` needs no -r, which would change the other projects' lock files. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <!-- Generated WPF code and XAML code-behind have no XML docs. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SoftwareFactory.Client.Core\SoftwareFactory.Client.Core.csproj" />
+    <ProjectReference Include="..\SoftwareFactory.Client.Native\SoftwareFactory.Client.Native.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WPF and Windows Forms share type names; only the tray uses Windows Forms, by its own usings. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SoftwareFactory.Client.Windows.Tests" />
+  </ItemGroup>
+
+</Project>

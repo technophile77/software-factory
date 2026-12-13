@@ -1,0 +1,96 @@
+using System.Collections.ObjectModel;
+using SoftwareFactory.Client.App;
+using SoftwareFactory.Client.Core.State;
+using SoftwareFactory.Client.Core.Tests;
+
+namespace SoftwareFactory.Client.Windows.Tests;
+
+public sealed class ViewModelTests : IAsyncLifetime
+{
+    private readonly FakeProject _p = new();
+    private readonly FakeProject _q = new();
+    private FakeEngine _pe = null!;
+    private FakeEngine _qe = null!;
+    private readonly FakeIndex _index = new();
+    private FactoryState _state = null!;
+
+    public Task InitializeAsync()
+    {
+        _pe = new FakeEngine(_p.Handle);
+        _qe = new FakeEngine(_q.Handle);
+        _state = new FactoryState(_index, new TcpOpener(), TimeProvider.System, new LogBook(TimeProvider.System),
+            new SessionTimings(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), 1), TimeSpan.FromMilliseconds(50));
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _state.DisposeAsync();
+        await _pe.DisposeAsync();
+        await _qe.DisposeAsync();
+    }
+
+    private static async Task Until(Func<bool> cond)
+    {
+        var end = DateTime.UtcNow.AddSeconds(10);
+        while (!cond())
+        {
+            if (DateTime.UtcNow > end) throw new TimeoutException();
+            await Task.Delay(20);
+        }
+    }
+
+    [Fact]
+    public async Task AllProjects_ListedWithTheirProjectAndTheFilterNarrowsEveryTab()
+    {
+        _p.Items["D-0001"] = ("decision", "Pick", true);
+        _q.Items["D-0001"] = ("decision", "Other pick", true);
+        _q.Activities["F-002"] = "waiting_for_owner";
+        _index.Current = FakeIndex.Of(("P", _pe), ("Q", _qe));
+        _state.Start();
+        var vm = new MainViewModel(_state, TimeProvider.System, null, false);
+        await Until(() => { vm.Refresh(); return vm.Inbox.Count == 3; });
+
+        Assert.Equal(["P", "Q", "Q"], vm.Inbox.Select(r => r.Project).Order());
+        Assert.Contains(vm.Inbox, r => r.IsQuestion && r.Id == "F-002");
+        Assert.Equal("Inbox (3)", vm.InboxHeader);
+        Assert.StartsWith("2 projects, 1 feature running, 3 items waiting", vm.Summary, StringComparison.Ordinal);
+
+        vm.ProjectFilter = "P";
+        Assert.Equal(["P"], vm.Inbox.Select(r => r.Project));
+        Assert.Empty(vm.Status);
+        Assert.Equal("P", vm.ProjectFilterSetting);
+    }
+
+    [Fact]
+    public async Task TranscriptTab_IsShownOnlyWhenSwitchedOnAndSetsTheReadSpeed()
+    {
+        _index.Current = FakeIndex.Of(("P", _pe));
+        var vm = new MainViewModel(_state, TimeProvider.System, null, false);
+        vm.SelectedTab = MainViewModel.TranscriptTab;
+        Assert.NotEqual(MainViewModel.TranscriptTab, vm.SelectedTab);
+        vm.SelectedTab = MainViewModel.AgentsTab;
+        Assert.False(_state.TranscriptFast);
+        vm.TranscriptOn = true;
+        Assert.True(_state.TranscriptFast);
+        vm.SelectedTab = MainViewModel.TranscriptTab;
+        Assert.Equal(MainViewModel.TranscriptTab, vm.SelectedTab);
+        vm.TranscriptOn = false;
+        Assert.Equal(MainViewModel.AgentsTab, vm.SelectedTab);
+        Assert.False(_state.TranscriptFast);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void Sync_AppendsWithoutClearingWhenOnlyNewLinesArrive()
+    {
+        var target = new ObservableCollection<string> { "a", "b" };
+        var resets = 0;
+        target.CollectionChanged += (_, e) => { if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset) resets++; };
+        MainViewModel.Sync(target, ["a", "b", "c"], x => x);
+        Assert.Equal(["a", "b", "c"], target);
+        Assert.Equal(0, resets);
+        MainViewModel.Sync(target, ["x"], x => x);
+        Assert.Equal(["x"], target);
+    }
+}

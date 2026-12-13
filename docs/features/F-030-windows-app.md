@@ -1,7 +1,7 @@
 # Feature: Windows app for the factory
 
 - **Id:** F-030
-- **Status:** Approved v1 (owner, 2026-12-13 04:48Z, decision card, as drafted)
+- **Status:** In development (approved v1: owner, 2026-12-13 04:48Z, decision card, as drafted; build in `docs/features/F-030-dev-report.md`)
 - **Requested by / date:** Alex, 2026-12-12 ("I want to have a windows app
   for the factory client, similar to my headroom project built using C# and
   the dotnetsdk")

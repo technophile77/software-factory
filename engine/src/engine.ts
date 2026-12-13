@@ -90,6 +90,7 @@ import { type Sample, buildMetrics } from "./tuning/metrics";
 import { type RoleHistory, addToHistory, answerSuggestion, buildRunReview, emptyHistory, recordSuggestion, triggers } from "./tuning/review";
 import { calibrationResult, replayRecord, roleHistory, runReview, transcriptSet, tuningMetrics as tuningMetricsSchema } from "./schemas/tuning";
 import { jsonFileContent, parseJsonFile } from "./schemas/json-file";
+import { ENGINE_INDEX_SCHEMA, engineIndex } from "./schemas/engine-index";
 
 /** F-002 FR-17 (Role history v1.0), on factory/state. */
 const HISTORY_FILE = "tuning/history.json";
@@ -3308,6 +3309,32 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     log.info(`${p.manifest.name}: serving channel v${SERVED_CHANNEL_VERSION}${held ? " for its hold item only" : ""}`);
   }
 
+  /**
+   * F-023 FR-12: the engine index, rewritten whenever a project's channel
+   * comes or goes, so a client outside every repo finds each project's channel
+   * (the Windows app, F-030 FR-1). A failed write is logged, never fatal: each
+   * project's own engine.json still works.
+   */
+  const indexFile = path.join(runtimeDir, ENGINE_JSON);
+  function writeIndex(): void {
+    if (dead || shuttingDown) return;
+    try {
+      ensureOwnerDir(runtimeDir);
+      const served = projects.filter((p) => p.listener && p.channel && p.name && p.real);
+      const value = {
+        schema: ENGINE_INDEX_SCHEMA,
+        pid: process.pid,
+        projects: served.map((p) => ({
+          name: p.name!, config_repo: p.real!, version: SERVED_CHANNEL_VERSION, capabilities: [...CAPABILITIES], channel: p.channel!,
+          ...(p.state !== "running" ? { held: true } : {}),
+        })),
+      };
+      writeFileAtomic(indexFile, jsonFileContent(indexFile, value, engineIndex));
+    } catch (e) {
+      log.warn(`The engine index ${indexFile} couldn't be written (${(e as Error).message}); clients can still use each project's engine.json.`);
+    }
+  }
+
   // Phase 3 for every project: a channel that can't be served stops the engine.
   try {
     for (const p of projects) {
@@ -3318,6 +3345,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     for (const p of projects) await p.listener?.close();
     throw new StartError(`The control channel couldn't be served: ${(e as Error).message}`);
   }
+  writeIndex();
 
   // -- Owner answers and the readiness gate (F-016) -----------------------------
 
@@ -7660,6 +7688,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     }
     // Listed only now, so status never shows it running before its channel is served.
     projects.push(p);
+    writeIndex();
     if (p.state === "running") log.info(`${p.name}: running`);
     if (shuttingDown) return;
     await resumeProject(p);
@@ -7690,6 +7719,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
     p.state = "stopped";
     p.reason = why;
     projects.splice(projects.indexOf(p), 1);
+    writeIndex();
     if (wasRunning) p.life.act("stopped");
     log.info(`${p.name ?? p.path}: stopped: ${why}`);
     tell(p);
@@ -7856,6 +7886,7 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
           await p.listener?.close().catch(() => undefined);
           if (p.state_repo) fs.rmSync(path.join(p.state_repo.factoryDir, ENGINE_JSON), { force: true });
         }
+        fs.rmSync(indexFile, { force: true });
         await git.closeReaders();
         // A notification still showing runs in the engine folder, and Windows can't remove a folder a process works
         // in; it is ended rather than waited for, since a hung one would hold the stop for its whole time limit.

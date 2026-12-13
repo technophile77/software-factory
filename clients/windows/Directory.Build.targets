@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- In a .targets file so TargetFramework is already set: Windows projects are x64 only (ADR 0042),
+       and their lock files always carry win-x64, so a locked restore and `dotnet publish -r win-x64` agree. -->
+  <PropertyGroup Condition="$(TargetFramework.EndsWith('-windows'))">
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+</Project>
