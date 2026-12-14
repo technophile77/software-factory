@@ -17,5 +17,6 @@
 # pinned upstream image carries its fix.
 FROM ghcr.io/berriai/litellm-non_root@sha256:49164609b06c4c579ea2f277177061a3339c10f26268ec7baf27ce104c1bce13
 USER root
+RUN apk info -v | sort; for f in $(find / -name "filelock-*.dist-info" -o -name "METADATA" -path "*filelock*" 2>/dev/null); do echo "PYPKG $f"; done; command -v pip pip3 python3 uv || true; ls /app/.venv/bin 2>/dev/null | head -20 || true
 RUN apk add --no-cache "glibc-2.44=2.44-r20" "glibc-2.44-locale-posix=2.44-r20" "ld-linux-2.44=2.44-r20" "libcrypt1-2.44=2.44-r20" "libexpat1=2.11.0-r0"
 USER 65534
