@@ -12,11 +12,15 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _tick;
     private bool _quitting;
 
-    public MainWindow(MainViewModel vm, WindowPlacement? placement)
+    /// <param name="vm">The window's state; its pane sizes are restored by the caller before this runs.</param>
+    /// <param name="placement">Where the window was last, or null for the default.</param>
+    /// <param name="columnWidths">Saved DataGrid column widths by <see cref="ColumnLayout"/> id, or null for the XAML widths.</param>
+    public MainWindow(MainViewModel vm, WindowPlacement? placement, IReadOnlyDictionary<string, SizeSetting>? columnWidths = null)
     {
         InitializeComponent();
         _vm = vm;
         DataContext = vm;
+        ColumnLayout.Apply(this, columnWidths);
         if (placement is { Width: >= 720, Height: >= 420 } p && OnScreen(p))
         {
             Left = p.Left;
@@ -53,6 +57,9 @@ public partial class MainWindow : Window
     /// <summary>The window's placement for the settings file.</summary>
     public WindowPlacement Placement =>
         new(RestoreBounds.Left, RestoreBounds.Top, RestoreBounds.Width, RestoreBounds.Height, WindowState == WindowState.Maximized);
+
+    /// <summary>The DataGrid column widths for the settings file.</summary>
+    public Dictionary<string, SizeSetting> ColumnWidths => ColumnLayout.Capture(this);
 
     /// <summary>Closes for real, from Quit.</summary>
     public void CloseForQuit()

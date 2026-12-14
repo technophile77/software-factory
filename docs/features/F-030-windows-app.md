@@ -5,7 +5,7 @@
 - **Requested by / date:** Alex, 2026-12-12 ("I want to have a windows app
   for the factory client, similar to my headroom project built using C# and
   the dotnetsdk")
-- **Spec version:** 1
+- **Spec version:** 2
 - **Depends on:** F-021 (console answers, reconnect FR-16, held projects
   FR-18), F-023 (one engine for all projects, engine index FR-12), F-024
   (windowed console, `engine.transcript`), F-027 (Review items)
@@ -69,7 +69,7 @@ Ctrl+Q ends it.
 | FR-10 | **Held project.** When a project's `engine.status` reports `held`, the header shows "<project>: on hold: <reason>" and the Inbox shows only that project's hold item, answered as F-021 FR-18, which always needs the GitHub device sign-in. |
 | FR-11 | **Sign-in.** When a project's `inbox.open` or `interview.open` returns `approval`, the project's rows say "Sign in to see this project" and, the app shows the user code and the verification address, opens the address in the default browser only when the owner clicks it, and waits with `interview.awaitApproval`, as the console does. The app asks for one sign-in at a time. |
 | FR-12 | **Keys.** Every action has a key: Ctrl+1 to Ctrl+5 switch tabs, Enter opens the selected row, Escape closes the details pane, Ctrl+T switches the Transcript, Ctrl+P focuses the project filter, F5 refreshes now, Ctrl+Q quits. The app is fully usable with the keyboard alone. |
-| FR-13 | **Window and settings.** Follows the Windows app theme (light or dark) and switches live. Window position and size, the project filter, whether the Transcript is shown and whether closing keeps the app in the tray are saved to `%APPDATA%\SoftwareFactory\settings.json` and restored at start. Nothing else is written to disk. |
+| FR-13 | **Window and settings.** Follows the Windows app theme (light or dark) and switches live. Window position and size, the pane sizes set with the splitters, the column widths, the project filter, whether the Transcript is shown and whether closing keeps the app in the tray are saved to `%APPDATA%\SoftwareFactory\settings.json` and restored at start. Nothing else is written to disk. |
 | FR-14 | **Leaving.** Closing the window hides it to the tray (FR-17) while "Keep running in the tray" is on (default on); otherwise it quits. Quitting (Ctrl+Q, the tray menu's Quit, or closing with the setting off) closes every console and interview session (`inbox.close`, `interview.close`) and exits with code 0. |
 | FR-15 | **Documentation.** `clients/windows/README.md` says how to build, test and run the app; the root README points to it. |
 | FR-16 | **Delivery (A-2).** The factory deploy on the PC (update and build) also runs `dotnet publish clients/windows/src/App -c Release -r win-x64 --self-contained false` into `clients/windows/publish/`, which is ignored by git. The owner runs `clients\windows\publish\SoftwareFactory.exe`. It needs the .NET 10 Desktop Runtime, which the .NET 10 SDK includes. A deploy that runs while the app is open stops only if the exe is locked; it then says "Close the Factory app and deploy again" and builds nothing else differently. |
@@ -205,3 +205,4 @@ Ctrl+Q ends it.
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 1 | 2026-12-13 | Draft from the owner's request 2026-12-12 23:59Z and his answers 2026-12-13 00:02Z (first version does everything the console does; code lives in the factory repo) and 00:05Z (deploy builds the exe; all projects in one window; tray icon and notifications). | Owner, 2026-12-13 04:48Z (decision card, approved as drafted, incl. A-1, A-5, A-6, SR-1 to SR-4, H-0322 to H-0325) |
+| 2 | 2026-12-14 | FR-13: the pane sizes set with the splitters and the column widths are also saved to settings.json and restored at start (owner's request 2026-12-13 to resize every pane and column). | Owner, 2026-12-14 02:36Z (decision card, "Remember them") |

@@ -4,6 +4,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SoftwareFactory.Client.Core.Channel;
+using SoftwareFactory.Client.Core.Settings;
 using SoftwareFactory.Client.Core.State;
 using SoftwareFactory.Client.Core.Text;
 
@@ -215,8 +216,7 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>
     /// Height of the Inbox list above the splitter. The splitter writes it back when dragged; it is kept
-    /// here, not in the window, so that remembering it later needs only a read and a write of this value.
-    /// Not saved today (F-030 FR-13: nothing else is written to disk).
+    /// here, not in the window, so that <see cref="Panes"/> can save and restore it (F-030 FR-13).
     /// </summary>
     public GridLength InboxListHeight { get => _inboxListHeight; set => SetProperty(ref _inboxListHeight, value); }
 
@@ -231,6 +231,43 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Height of the side pane's Agents list; see <see cref="InboxListHeight"/>.</summary>
     public GridLength SideAgentsHeight { get => _sideAgentsHeight; set => SetProperty(ref _sideAgentsHeight, value); }
+
+    /// <summary>
+    /// The five splitter-set sizes as the settings file keeps them. Setting it applies every size that is
+    /// present and leaves the others as they are; Auto sizes are not saved.
+    /// </summary>
+    /// <example>After <c>vm.Panes = new PaneSizes { SidePane = new SizeSetting(320, false) }</c>, <c>vm.SidePaneWidth</c> is 320 pixels.</example>
+    public PaneSizes Panes
+    {
+        get => new()
+        {
+            InboxList = ToSetting(InboxListHeight),
+            Decision = ToSetting(DecisionHeight),
+            SidePane = ToSetting(SidePaneWidth),
+            SideFeatures = ToSetting(SideFeaturesHeight),
+            SideAgents = ToSetting(SideAgentsHeight),
+        };
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            var v = value.Sanitized();
+            if (ToLength(v.InboxList) is { } a) InboxListHeight = a;
+            if (ToLength(v.Decision) is { } b) DecisionHeight = b;
+            if (ToLength(v.SidePane) is { } c) SidePaneWidth = c;
+            if (ToLength(v.SideFeatures) is { } d) SideFeaturesHeight = d;
+            if (ToLength(v.SideAgents) is { } e) SideAgentsHeight = e;
+        }
+    }
+
+    private static SizeSetting? ToSetting(GridLength l) => l.GridUnitType switch
+    {
+        GridUnitType.Star => new SizeSetting(l.Value, true),
+        GridUnitType.Pixel => new SizeSetting(l.Value, false),
+        _ => null,
+    };
+
+    private static GridLength? ToLength(SizeSetting? s) =>
+        s is null ? null : new GridLength(s.Value, s.Star ? GridUnitType.Star : GridUnitType.Pixel);
 
     /// <summary>The open item or interview, or null when the details pane is closed.</summary>
     public object? Details

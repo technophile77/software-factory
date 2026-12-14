@@ -30,7 +30,8 @@ public partial class App : Application
         var log = new LogBook(TimeProvider.System);
         _state = new FactoryState(new IndexFile(IndexFile.DefaultPath(_settings.EngineHome)), new PipeOpener(), TimeProvider.System, log);
         _vm = new MainViewModel(_state, TimeProvider.System, _settings.ProjectFilter, _settings.TranscriptOn);
-        _window = new MainWindow(_vm, _settings.Window) { KeepInTray = _settings.KeepInTray };
+        if (_settings.Panes is { } panes) _vm.Panes = panes;
+        _window = new MainWindow(_vm, _settings.Window, _settings.ColumnWidths) { KeepInTray = _settings.KeepInTray };
         _window.QuitRequested += Quit;
         _tray = new TrayService(ShowWindow, w => { ShowWindow(); _vm.Open(w.Project, w.Id, w.Kind == "question"); }, Quit,
             () => _window.IsVisible && _window.IsActive);
@@ -84,6 +85,8 @@ public partial class App : Application
                 TranscriptOn = _vm.TranscriptOn,
                 KeepInTray = _window!.KeepInTray,
                 Window = _window.Placement,
+                Panes = _vm.Panes,
+                ColumnWidths = _window.ColumnWidths,
             }).Save(_settingsPath);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
