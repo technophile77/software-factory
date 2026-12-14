@@ -572,5 +572,38 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+
+        <!--
+            GridSplitter: a 6-pixel strip on Surface with a 2-pixel Border grip (Border on Surface); the grip turns
+            Accent on mouse-over, while dragging and with keyboard focus (Accent on Surface, 3:1). The grip runs
+            along the strip, so the margin differs for a splitter that moves rows.
+        -->
+        <ControlTemplate x:Key="Template.GridSplitter" TargetType="GridSplitter">
+            <Border Background="{TemplateBinding Background}">
+                <Rectangle x:Name="Grip" Fill="{DynamicResource Brush.Border}" Margin="2,0" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="ResizeDirection" Value="Rows">
+                    <Setter TargetName="Grip" Property="Margin" Value="0,2" />
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Grip" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                </Trigger>
+                <Trigger Property="IsDragging" Value="True">
+                    <Setter TargetName="Grip" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Grip" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style TargetType="GridSplitter">
+            <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="Focusable" Value="True" />
+            <Setter Property="KeyboardIncrement" Value="10" />
+            <Setter Property="DragIncrement" Value="1" />
+            <Setter Property="ShowsPreview" Value="False" />
+            <Setter Property="Template" Value="{StaticResource Template.GridSplitter}" />
+        </Style>
     </Application.Resources>
 </Application>

@@ -177,60 +177,70 @@
             </StackPanel>
         </Border>
 
-        <!-- Side pane: running features and agents, always visible (F-024 FR-15). -->
-        <Border DockPanel.Dock="Right" Width="260" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0" Padding="8">
-            <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="Features" FontWeight="SemiBold" />
-                <ListBox DockPanel.Dock="Top" ItemsSource="{Binding SideFeatures}" MaxHeight="260" Focusable="False" BorderThickness="0" />
-                <TextBlock DockPanel.Dock="Top" Text="Agents" FontWeight="SemiBold" Margin="0,8,0,0" />
-                <ListBox ItemsSource="{Binding SideAgents}" Focusable="False" BorderThickness="0" />
-            </DockPanel>
-        </Border>
+        <!-- Below the header: the tabs on the left, a splitter, and the side pane on the right (F-024 FR-15). -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="{Binding SidePaneWidth, Mode=TwoWay}" MinWidth="140" />
+            </Grid.ColumnDefinitions>
 
-        <!-- Details pane: the open item or interview. -->
-        <Border DockPanel.Dock="Right" Width="460" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0"
-                Visibility="{Binding Details, Converter={x:Static local:NotNullToVisible.Instance}}">
-            <DockPanel>
-                <Button DockPanel.Dock="Top" Content="Close (Esc)" Command="{Binding CloseDetailsCommand}" HorizontalAlignment="Right" Margin="6,6,6,0" />
-                <ContentControl Content="{Binding Details}" Focusable="False" />
-            </DockPanel>
-        </Border>
-
-        <TabControl SelectedIndex="{Binding SelectedTab}" Background="{DynamicResource Brush.Background}" BorderBrush="{DynamicResource Brush.Border}" Margin="6">
+        <TabControl Grid.Column="0" SelectedIndex="{Binding SelectedTab}" Background="{DynamicResource Brush.Background}" BorderBrush="{DynamicResource Brush.Border}" Margin="6">
             <TabItem Header="Status">
-                <DataGrid ItemsSource="{Binding Status}" AutomationProperties.Name="Status">
+                <DataGrid CanUserResizeColumns="True" ItemsSource="{Binding Status}" AutomationProperties.Name="Status">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Project" Binding="{Binding Project}" Width="150" />
-                        <DataGridTextColumn Header="Feature" Binding="{Binding Feature}" Width="90" />
-                        <DataGridTextColumn Header="Stage" Binding="{Binding Stage}" Width="140" />
-                        <DataGridTextColumn Header="Activity" Binding="{Binding Activity}" Width="*" />
-                        <DataGridTextColumn Header="Agents" Binding="{Binding Agents}" Width="70" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="150" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="90" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Stage" Binding="{Binding Stage}" Width="140" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Activity" Binding="{Binding Activity}" Width="*" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Agents" Binding="{Binding Agents}" Width="70" />
                     </DataGrid.Columns>
                 </DataGrid>
             </TabItem>
             <TabItem Header="{Binding InboxHeader}">
-                <DataGrid x:Name="InboxGrid" ItemsSource="{Binding Inbox}" SelectedItem="{Binding SelectedInbox}" AutomationProperties.Name="Inbox"
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="{Binding InboxListHeight, Mode=TwoWay}" MinHeight="90" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="{Binding DecisionHeight, Mode=TwoWay}" MinHeight="120" />
+                    </Grid.RowDefinitions>
+                <DataGrid CanUserResizeColumns="True" x:Name="InboxGrid" Grid.Row="0" ItemsSource="{Binding Inbox}" SelectedItem="{Binding SelectedInbox}" AutomationProperties.Name="Inbox"
                           MouseDoubleClick="InboxGrid_MouseDoubleClick" PreviewKeyDown="InboxGrid_PreviewKeyDown">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Project" Binding="{Binding Project}" Width="130" />
-                        <DataGridTextColumn Header="Id" Binding="{Binding Id}" Width="80" />
-                        <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="90" />
-                        <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" />
-                        <DataGridTextColumn Header="Feature" Binding="{Binding Feature}" Width="80" />
-                        <DataGridTextColumn Header="Priority" Binding="{Binding Priority}" Width="80" />
-                        <DataGridTextColumn Header="" Binding="{Binding BlockingText}" Width="80" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Id" Binding="{Binding Id}" Width="80" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Kind" Binding="{Binding Kind}" Width="90" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Title" Binding="{Binding Title}" Width="*" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="80" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Priority" Binding="{Binding Priority}" Width="80" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="" Binding="{Binding BlockingText}" Width="80" />
                     </DataGrid.Columns>
                 </DataGrid>
+                    <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows"
+                                  ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize the inbox list and the decision" />
+
+                    <!-- The selected item or interview; empty until a row is selected. -->
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                        <Grid>
+                            <TextBlock Text="Select an item above to see it here." Foreground="{DynamicResource Brush.Muted}" Margin="12"
+                                       Visibility="{Binding Details, Converter={x:Static local:NullToVisible.Instance}}" />
+                            <DockPanel Visibility="{Binding Details, Converter={x:Static local:NotNullToVisible.Instance}}">
+                                <Button DockPanel.Dock="Top" Content="Close (Esc)" Command="{Binding CloseDetailsCommand}" HorizontalAlignment="Right" Margin="6,6,6,0" />
+                                <ContentControl Content="{Binding Details}" Focusable="False" />
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
             </TabItem>
             <TabItem Header="{Binding AgentsHeader}">
-                <DataGrid ItemsSource="{Binding Agents}" SelectedItem="{Binding SelectedAgent}" AutomationProperties.Name="Agents">
+                <DataGrid CanUserResizeColumns="True" ItemsSource="{Binding Agents}" SelectedItem="{Binding SelectedAgent}" AutomationProperties.Name="Agents">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Project" Binding="{Binding Project}" Width="130" />
-                        <DataGridTextColumn Header="Feature" Binding="{Binding Feature}" Width="90" />
-                        <DataGridTextColumn Header="Role" Binding="{Binding Role}" Width="*" />
-                        <DataGridTextColumn Header="Run time" Binding="{Binding RunTime}" Width="90" />
-                        <DataGridTextColumn Header="Spend" Binding="{Binding Spend}" Width="80" />
-                        <DataGridTextColumn Header="State" Binding="{Binding State}" Width="80" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="90" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Role" Binding="{Binding Role}" Width="*" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Run time" Binding="{Binding RunTime}" Width="90" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Spend" Binding="{Binding Spend}" Width="80" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="State" Binding="{Binding State}" Width="80" />
                     </DataGrid.Columns>
                 </DataGrid>
             </TabItem>
@@ -253,14 +263,39 @@
                 </DockPanel>
             </TabItem>
             <TabItem Header="{Binding LogHeader}">
-                <DataGrid x:Name="LogGrid" ItemsSource="{Binding Log}" AutomationProperties.Name="Log">
+                <DataGrid CanUserResizeColumns="True" x:Name="LogGrid" ItemsSource="{Binding Log}" AutomationProperties.Name="Log">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="80" />
-                        <DataGridTextColumn Header="Project" Binding="{Binding Project}" Width="130" />
-                        <DataGridTextColumn Header="What happened" Binding="{Binding Text}" Width="*" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Time" Binding="{Binding Time}" Width="80" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
+                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="What happened" Binding="{Binding Text}" Width="*" />
                     </DataGrid.Columns>
                 </DataGrid>
             </TabItem>
         </TabControl>
+
+        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center" VerticalAlignment="Stretch" ResizeDirection="Columns"
+                      ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize the side pane" />
+
+        <!-- Side pane: running features and agents, always visible; the two lists share it through a splitter. -->
+        <Border Grid.Column="2" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0" Padding="8">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="{Binding SideFeaturesHeight, Mode=TwoWay}" MinHeight="60" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="{Binding SideAgentsHeight, Mode=TwoWay}" MinHeight="60" />
+                </Grid.RowDefinitions>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Features" FontWeight="SemiBold" />
+                    <ListBox ItemsSource="{Binding SideFeatures}" Focusable="False" BorderThickness="0" />
+                </DockPanel>
+                <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows"
+                              ResizeBehavior="PreviousAndNext" AutomationProperties.Name="Resize the features and agents lists" />
+                <DockPanel Grid.Row="2">
+                    <TextBlock DockPanel.Dock="Top" Text="Agents" FontWeight="SemiBold" />
+                    <ListBox ItemsSource="{Binding SideAgents}" Focusable="False" BorderThickness="0" />
+                </DockPanel>
+            </Grid>
+        </Border>
+        </Grid>
     </DockPanel>
 </Window>

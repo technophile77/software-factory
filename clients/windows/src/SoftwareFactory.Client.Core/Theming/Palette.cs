@@ -63,13 +63,15 @@ public sealed record Palette(
 
     /// <summary>
     /// The non-text pairs, each needing 3:1: input and check-box outlines on the window and header
-    /// colours, the scroll thumb on its track (it is drawn in Border on Surface), and the engine-text marker.
+    /// colours, the scroll thumb on its track (it is drawn in Border on Surface), the engine-text marker,
+    /// and the splitter grip on its strip (Border on Surface at rest, Accent on Surface when hovered, dragged or focused).
     /// </summary>
     public static readonly IReadOnlyList<RolePair> NonTextRolePairs =
     [
         new(nameof(Border), nameof(Background)),
         new(nameof(Border), nameof(Surface)),
         new(nameof(EngineTextBorder), nameof(Background)),
+        new(nameof(Accent), nameof(Surface)),
     ];
 
     /// <summary>Light mode.</summary>

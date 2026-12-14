@@ -116,8 +116,32 @@ public class ThemeTemplateTests
                 Assert.Equal(ColourOf(p.Surface), ((SolidColorBrush)tip.Background).Color);
                 Assert.Equal(ColourOf(p.Text), ((SolidColorBrush)tip.Foreground).Color);
                 window.Content = null;
+                CheckSplitter(p);
             }
         });
+    }
+
+    private static Color GripOf(GridSplitter splitter) =>
+        ((SolidColorBrush)((System.Windows.Shapes.Rectangle)splitter.Template.FindName("Grip", splitter)).Fill).Color;
+
+    /// <summary>A splitter between two columns is focusable, moves by key, and draws a Border grip on a Surface strip.</summary>
+    private static void CheckSplitter(Palette p)
+    {
+        var splitter = new GridSplitter { Width = 6, ResizeDirection = GridResizeDirection.Columns };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(splitter, 1);
+        grid.Children.Add(splitter);
+        var window = new Window { Content = grid };
+        Layout(grid);
+
+        Assert.True(splitter.Focusable);
+        Assert.True(splitter.KeyboardIncrement > 0);
+        Assert.Equal(ColourOf(p.Surface), ((SolidColorBrush)splitter.Background).Color);
+        Assert.Equal(ColourOf(p.Border), GripOf(splitter));
+        window.Content = null;
     }
 
     [Fact]
