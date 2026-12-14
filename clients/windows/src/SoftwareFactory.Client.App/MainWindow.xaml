@@ -183,11 +183,11 @@
             <TabItem Header="Status">
                 <DataGrid CanUserResizeColumns="True" ItemsSource="{Binding Status}" AutomationProperties.Name="Status">
                     <DataGrid.Columns>
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="150" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="90" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Stage" Binding="{Binding Stage}" Width="140" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Activity" Binding="{Binding Activity}" Width="*" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Agents" Binding="{Binding Agents}" Width="70" />
+                        <DataGridTextColumn local:ColumnLayout.Id="status.project" MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="150" />
+                        <DataGridTextColumn local:ColumnLayout.Id="status.feature" MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="90" />
+                        <DataGridTextColumn local:ColumnLayout.Id="status.stage" MinWidth="50" CanUserResize="True" Header="Stage" Binding="{Binding Stage}" Width="140" />
+                        <DataGridTextColumn local:ColumnLayout.Id="status.activity" MinWidth="50" CanUserResize="True" Header="Activity" Binding="{Binding Activity}" Width="*" />
+                        <DataGridTextColumn local:ColumnLayout.Id="status.agents" MinWidth="50" CanUserResize="True" Header="Agents" Binding="{Binding Agents}" Width="70" />
                     </DataGrid.Columns>
                 </DataGrid>
             </TabItem>
@@ -201,13 +201,13 @@
                 <DataGrid CanUserResizeColumns="True" x:Name="InboxGrid" Grid.Row="0" ItemsSource="{Binding Inbox}" SelectedItem="{Binding SelectedInbox}" AutomationProperties.Name="Inbox"
                           MouseDoubleClick="InboxGrid_MouseDoubleClick" PreviewKeyDown="InboxGrid_PreviewKeyDown">
                     <DataGrid.Columns>
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Id" Binding="{Binding Id}" Width="80" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Kind" Binding="{Binding Kind}" Width="90" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Title" Binding="{Binding Title}" Width="*" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="80" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Priority" Binding="{Binding Priority}" Width="80" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="" Binding="{Binding BlockingText}" Width="80" />
+                        <DataGridTextColumn local:ColumnLayout.Id="inbox.project" MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
+                        <DataGridTextColumn local:ColumnLayout.Id="inbox.id" MinWidth="50" CanUserResize="True" Header="Id" Binding="{Binding Id}" Width="80" />
+                        <DataGridTextColumn local:ColumnLayout.Id="inbox.kind" MinWidth="50" CanUserResize="True" Header="Kind" Binding="{Binding Kind}" Width="90" />
+                        <DataGridTextColumn local:ColumnLayout.Id="inbox.title" MinWidth="50" CanUserResize="True" Header="Title" Binding="{Binding Title}" Width="*" />
+                        <DataGridTextColumn local:ColumnLayout.Id="inbox.feature" MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="80" />
+                        <DataGridTextColumn local:ColumnLayout.Id="inbox.priority" MinWidth="50" CanUserResize="True" Header="Priority" Binding="{Binding Priority}" Width="80" />
+                        <DataGridTextColumn local:ColumnLayout.Id="inbox.blocking" MinWidth="50" CanUserResize="True" Header="" Binding="{Binding BlockingText}" Width="80" />
                     </DataGrid.Columns>
                 </DataGrid>
                     <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows"
@@ -229,12 +229,12 @@
             <TabItem Header="{Binding AgentsHeader}">
                 <DataGrid CanUserResizeColumns="True" ItemsSource="{Binding Agents}" SelectedItem="{Binding SelectedAgent}" AutomationProperties.Name="Agents">
                     <DataGrid.Columns>
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="90" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Role" Binding="{Binding Role}" Width="*" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Run time" Binding="{Binding RunTime}" Width="90" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Spend" Binding="{Binding Spend}" Width="80" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="State" Binding="{Binding State}" Width="80" />
+                        <DataGridTextColumn local:ColumnLayout.Id="agents.project" MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
+                        <DataGridTextColumn local:ColumnLayout.Id="agents.feature" MinWidth="50" CanUserResize="True" Header="Feature" Binding="{Binding Feature}" Width="90" />
+                        <DataGridTextColumn local:ColumnLayout.Id="agents.role" MinWidth="50" CanUserResize="True" Header="Role" Binding="{Binding Role}" Width="*" />
+                        <DataGridTextColumn local:ColumnLayout.Id="agents.runtime" MinWidth="50" CanUserResize="True" Header="Run time" Binding="{Binding RunTime}" Width="90" />
+                        <DataGridTextColumn local:ColumnLayout.Id="agents.spend" MinWidth="50" CanUserResize="True" Header="Spend" Binding="{Binding Spend}" Width="80" />
+                        <DataGridTextColumn local:ColumnLayout.Id="agents.state" MinWidth="50" CanUserResize="True" Header="State" Binding="{Binding State}" Width="80" />
                     </DataGrid.Columns>
                 </DataGrid>
             </TabItem>
@@ -259,9 +259,9 @@
             <TabItem Header="{Binding LogHeader}">
                 <DataGrid CanUserResizeColumns="True" x:Name="LogGrid" ItemsSource="{Binding Log}" AutomationProperties.Name="Log">
                     <DataGrid.Columns>
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Time" Binding="{Binding Time}" Width="80" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
-                        <DataGridTextColumn MinWidth="50" CanUserResize="True" Header="What happened" Binding="{Binding Text}" Width="*" />
+                        <DataGridTextColumn local:ColumnLayout.Id="log.time" MinWidth="50" CanUserResize="True" Header="Time" Binding="{Binding Time}" Width="80" />
+                        <DataGridTextColumn local:ColumnLayout.Id="log.project" MinWidth="50" CanUserResize="True" Header="Project" Binding="{Binding Project}" Width="130" />
+                        <DataGridTextColumn local:ColumnLayout.Id="log.text" MinWidth="50" CanUserResize="True" Header="What happened" Binding="{Binding Text}" Width="*" />
                     </DataGrid.Columns>
                 </DataGrid>
             </TabItem>

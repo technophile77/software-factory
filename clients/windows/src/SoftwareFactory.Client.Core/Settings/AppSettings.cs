@@ -27,6 +27,32 @@ public sealed record AppSettings
     /// <summary>The window's last position and size.</summary>
     public WindowPlacement? Window { get; init; }
 
+    /// <summary>The splitter-set pane sizes; null when none was ever saved (older files).</summary>
+    public PaneSizes? Panes { get; init; }
+
+    /// <summary>
+    /// DataGrid column widths by stable id (for example <c>inbox.title</c>), never by header text;
+    /// null when none was ever saved (older files).
+    /// </summary>
+    public Dictionary<string, SizeSetting>? ColumnWidths { get; init; }
+
+    /// <summary>Smallest width a column may be restored to; the grids' <c>MinWidth</c>.</summary>
+    public const double MinColumnPixels = 50;
+
+    /// <summary>
+    /// The same settings with unusable pane sizes and column widths dropped (so the defaults apply) and
+    /// the rest clamped. <see cref="Load"/> applies it, so a hand-edited file never breaks the layout.
+    /// </summary>
+    public AppSettings Sanitized() => this with
+    {
+        Panes = Panes?.Sanitized(),
+        ColumnWidths = ColumnWidths?
+            .Where(c => !string.IsNullOrWhiteSpace(c.Key) && c.Value is not null)
+            .Select(c => (c.Key, Size: c.Value.Sanitized(MinColumnPixels)))
+            .Where(c => c.Size is not null)
+            .ToDictionary(c => c.Key, c => c.Size!),
+    };
+
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
@@ -47,7 +73,7 @@ public sealed record AppSettings
         try
         {
             if (!File.Exists(path)) return new AppSettings();
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new AppSettings();
+            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json)?.Sanitized() ?? new AppSettings();
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {

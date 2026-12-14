@@ -228,4 +228,103 @@ public class SettingsTests
             File.Delete(path);
         }
     }
+
+    private static AppSettings LoadText(string json)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"sf-layout-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, json);
+        try { return AppSettings.Load(path); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void SaveThenLoad_KeepsThePaneSizesAndColumnWidths()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"sf-layout-{Guid.NewGuid():N}", "settings.json");
+        try
+        {
+            new AppSettings
+            {
+                Panes = new PaneSizes { InboxList = new(2.5, true), SidePane = new(333, false), SideAgents = new(0.75, true) },
+                ColumnWidths = new() { ["inbox.title"] = new(1.5, true), ["log.time"] = new(120, false) },
+            }.Save(path);
+
+            var text = File.ReadAllText(path);
+            Assert.Contains("\"inbox.title\"", text, StringComparison.Ordinal);
+
+            var loaded = AppSettings.Load(path);
+            Assert.Equal(new SizeSetting(2.5, true), loaded.Panes!.InboxList);
+            Assert.Equal(new SizeSetting(333, false), loaded.Panes.SidePane);
+            Assert.Equal(new SizeSetting(0.75, true), loaded.Panes.SideAgents);
+            Assert.Null(loaded.Panes.Decision);
+            Assert.Equal(2, loaded.ColumnWidths!.Count);
+            Assert.Equal(new SizeSetting(1.5, true), loaded.ColumnWidths["inbox.title"]);
+            Assert.Equal(new SizeSetting(120, false), loaded.ColumnWidths["log.time"]);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Load_AnOlderFileWithoutTheLayoutFieldsKeepsTheDefaults()
+    {
+        var s = LoadText("{ \"TranscriptOn\": true, \"Window\": { \"Left\": 1, \"Top\": 2, \"Width\": 800, \"Height\": 600, \"Maximized\": false } }");
+        Assert.True(s.TranscriptOn);
+        Assert.Null(s.Panes);
+        Assert.Null(s.ColumnWidths);
+    }
+
+    [Fact]
+    public void Load_BadSizesFallBackToTheDefaultAndOthersAreClamped()
+    {
+        var s = LoadText("""
+            { "Panes": { "InboxList": { "Value": -4, "Star": true }, "Decision": { "Value": 0, "Star": true },
+                         "SidePane": { "Value": 99999999, "Star": false }, "SideFeatures": { "Value": 3, "Star": false },
+                         "SideAgents": { "Value": 2, "Star": true } },
+              "ColumnWidths": { "inbox.id": { "Value": 10, "Star": false }, "inbox.kind": { "Value": -1, "Star": false },
+                                "inbox.title": { "Value": 1e9, "Star": true }, "": { "Value": 80, "Star": false },
+                                "log.time": null, "log.text": { "Value": 200, "Star": false } } }
+            """);
+        Assert.Null(s.Panes!.InboxList);
+        Assert.Null(s.Panes.Decision);
+        Assert.Equal(new SizeSetting(SizeSetting.MaxPixels, false), s.Panes.SidePane);
+        Assert.Equal(new SizeSetting(PaneSizes.MinPanePixels, false), s.Panes.SideFeatures);
+        Assert.Equal(new SizeSetting(2, true), s.Panes.SideAgents);
+        Assert.Equal(["inbox.id", "inbox.title", "log.text"], s.ColumnWidths!.Keys.Order());
+        Assert.Equal(new SizeSetting(50, false), s.ColumnWidths["inbox.id"]);
+        Assert.Equal(new SizeSetting(SizeSetting.MaxStar, true), s.ColumnWidths["inbox.title"]);
+        Assert.Equal(new SizeSetting(200, false), s.ColumnWidths["log.text"]);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(0)]
+    [InlineData(-0.5)]
+    public void Sanitized_RejectsNonPositiveAndNonFiniteSizes(double value)
+    {
+        Assert.Null(new SizeSetting(value, false).Sanitized(50));
+        Assert.Null(new SizeSetting(value, true).Sanitized(50));
+    }
+
+    [Fact]
+    public void Sanitized_ClampsRandomSizesIntoTheAllowedRange()
+    {
+        var rng = new Random(7);
+        for (var i = 0; i < 1000; i++)
+        {
+            var star = rng.Next(2) == 0;
+            var value = (rng.NextDouble() - 0.2) * Math.Pow(10, rng.Next(-3, 9));
+            var result = new SizeSetting(value, star).Sanitized(50);
+            if (value <= 0) { Assert.Null(result); continue; }
+            Assert.NotNull(result);
+            Assert.Equal(star, result.Star);
+            if (star) Assert.InRange(result.Value, SizeSetting.MinStar, SizeSetting.MaxStar);
+            else Assert.InRange(result.Value, 50, SizeSetting.MaxPixels);
+            if (value >= 50 && value <= SizeSetting.MaxStar && !star) Assert.Equal(value, result.Value);
+        }
+    }
 }

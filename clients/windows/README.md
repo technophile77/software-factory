@@ -21,7 +21,8 @@ every project the engine serves, in one window:
 - **Resizing**: drag the bar between the Inbox list and the decision, between
   the tabs and the side pane, or between the side pane's two lists; or focus a
   bar (Tab) and press the arrow keys. Every table column can be dragged by its
-  header edge. Sizes are not saved: they start even each time (F-030 FR-13).
+  header edge. The pane sizes and column widths are saved when the app quits
+  and restored at start (F-030 FR-13).
 - **Tray icon**: closing the window keeps the app in the tray. A new
   blocking item or interview question shows a Windows notification with
   the project, the item's kind, id and title (never its text); clicking it
@@ -103,6 +104,8 @@ app writes. Comments and trailing commas are allowed.
 | `KeepInTray` | Whether closing the window keeps the app in the tray (default `true`). |
 | `EngineHome` | The engine's folder when it isn't the default. |
 | `Window` | The window's last position and size. |
+| `Panes` | The splitter-set sizes: `InboxList`, `Decision`, `SidePane`, `SideFeatures`, `SideAgents`, each `{ "Value": 2, "Star": true }` (a share) or `{ "Value": 320, "Star": false }` (pixels). A missing or unusable entry keeps the built-in size. |
+| `ColumnWidths` | Table column widths by stable id (`inbox.title`, `agents.role`, ...), same `Value`/`Star` form; widths under 50 are raised to 50. An unknown id is ignored. |
 
 ## Themes and readability
 

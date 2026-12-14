@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using SoftwareFactory.Client.App;
+using SoftwareFactory.Client.Core.Settings;
 using SoftwareFactory.Client.Core.State;
 using SoftwareFactory.Client.Core.Tests;
 
@@ -163,5 +164,27 @@ public sealed class ViewModelTests : IAsyncLifetime
         vm.SidePaneWidth = new System.Windows.GridLength(320);
         Assert.Equal(320, vm.SidePaneWidth.Value);
         Assert.Equal([nameof(MainViewModel.SidePaneWidth)], raised);
+    }
+
+    [Fact]
+    public void ThePanes_RoundTripGridLengthsFaithfully_AndBadValuesKeepTheCurrentSize()
+    {
+        var vm = new MainViewModel(_state, TimeProvider.System, null, false)
+        {
+            InboxListHeight = new System.Windows.GridLength(3, System.Windows.GridUnitType.Star),
+            SidePaneWidth = new System.Windows.GridLength(410),
+        };
+        var saved = vm.Panes;
+        Assert.Equal(new SizeSetting(3, true), saved.InboxList);
+        Assert.Equal(new SizeSetting(410, false), saved.SidePane);
+
+        var fresh = new MainViewModel(_state, TimeProvider.System, null, false) { Panes = saved };
+        Assert.Equal(new System.Windows.GridLength(3, System.Windows.GridUnitType.Star), fresh.InboxListHeight);
+        Assert.Equal(new System.Windows.GridLength(410), fresh.SidePaneWidth);
+        Assert.Equal(new System.Windows.GridLength(1, System.Windows.GridUnitType.Star), fresh.DecisionHeight);
+
+        fresh.Panes = new PaneSizes { SidePane = new SizeSetting(double.NaN, false), InboxList = new SizeSetting(-2, true) };
+        Assert.Equal(new System.Windows.GridLength(410), fresh.SidePaneWidth);
+        Assert.Equal(new System.Windows.GridLength(3, System.Windows.GridUnitType.Star), fresh.InboxListHeight);
     }
 }
