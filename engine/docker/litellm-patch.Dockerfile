@@ -23,11 +23,6 @@
 # apk package is pinned to an exact version: the engine and CI refuse a build
 # whose `apk info -v` doesn't show these. Drop each package from this list
 # once the pinned upstream image carries its fix.
-FROM digest must equal the digest of LITELLM_PIN in
-# engine/src/docker/litellm-image.ts (a test fails if they drift). Every
-# package is pinned to an exact version: the engine and CI refuse a build whose
-# `apk info -v` doesn't show these. Drop each package from this list once the
-# pinned upstream image carries its fix.
 FROM ghcr.io/berriai/litellm-non_root@sha256:49164609b06c4c579ea2f277177061a3339c10f26268ec7baf27ce104c1bce13
 USER root
 RUN apk add --no-cache "glibc-2.44=2.44-r30" "glibc-2.44-locale-posix=2.44-r30" "ld-linux-2.44=2.44-r30" "libcrypt1-2.44=2.44-r30" "libexpat1=2.11.0-r0" "nodejs-26=26.15.0-r0" "openssl-4.0=4.0.4-r0" "openssl-4.0-libcrypto=4.0.4-r0" "openssl-4.0-libssl=4.0.4-r0" "sqlite-libs=3.55.0-r0"
