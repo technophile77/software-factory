@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SoftwareFactory.Client.Core.Channel;
@@ -26,6 +27,13 @@ public sealed class MainViewModel : ObservableObject
     private AgentRow? _selectedAgent;
     private InboxRow? _selectedInbox;
     private object? _details;
+    private string? _openKey;
+    private bool _refreshing;
+    private GridLength _inboxListHeight = new(1, GridUnitType.Star);
+    private GridLength _decisionHeight = new(1, GridUnitType.Star);
+    private GridLength _sidePaneWidth = new(260);
+    private GridLength _sideFeaturesHeight = new(1, GridUnitType.Star);
+    private GridLength _sideAgentsHeight = new(1, GridUnitType.Star);
     private string _skippedLine = string.Empty;
     private string _inboxHeader = "Inbox";
     private string _agentsHeader = "Agents";
@@ -189,7 +197,40 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public InboxRow? SelectedInbox { get => _selectedInbox; set => SetProperty(ref _selectedInbox, value); }
+    /// <summary>
+    /// The highlighted Inbox row. Choosing a different row (click or arrow keys) shows it in the decision
+    /// pane at once, as Enter does; the refresh that re-selects the same row, or that briefly clears the
+    /// selection while rows are replaced, never reopens or closes anything.
+    /// </summary>
+    public InboxRow? SelectedInbox
+    {
+        get => _selectedInbox;
+        set
+        {
+            var old = _selectedInbox;
+            if (!SetProperty(ref _selectedInbox, value)) return;
+            if (!_refreshing && value is not null && value.Key != old?.Key && value.Key != _openKey) OpenSelected();
+        }
+    }
+
+    /// <summary>
+    /// Height of the Inbox list above the splitter. The splitter writes it back when dragged; it is kept
+    /// here, not in the window, so that remembering it later needs only a read and a write of this value.
+    /// Not saved today (F-030 FR-13: nothing else is written to disk).
+    /// </summary>
+    public GridLength InboxListHeight { get => _inboxListHeight; set => SetProperty(ref _inboxListHeight, value); }
+
+    /// <summary>Height of the decision pane below the Inbox list; see <see cref="InboxListHeight"/>.</summary>
+    public GridLength DecisionHeight { get => _decisionHeight; set => SetProperty(ref _decisionHeight, value); }
+
+    /// <summary>Width of the side pane (Features and Agents) on the right; see <see cref="InboxListHeight"/>.</summary>
+    public GridLength SidePaneWidth { get => _sidePaneWidth; set => SetProperty(ref _sidePaneWidth, value); }
+
+    /// <summary>Height of the side pane's Features list; see <see cref="InboxListHeight"/>.</summary>
+    public GridLength SideFeaturesHeight { get => _sideFeaturesHeight; set => SetProperty(ref _sideFeaturesHeight, value); }
+
+    /// <summary>Height of the side pane's Agents list; see <see cref="InboxListHeight"/>.</summary>
+    public GridLength SideAgentsHeight { get => _sideAgentsHeight; set => SetProperty(ref _sideAgentsHeight, value); }
 
     /// <summary>The open item or interview, or null when the details pane is closed.</summary>
     public object? Details
@@ -215,10 +256,16 @@ public sealed class MainViewModel : ObservableObject
         var session = _state.Project(project);
         if (session is null) return;
         SelectedTab = InboxTab;
+        _openKey = $"{project}\0{id}";
         Details = isQuestion ? new InterviewViewModel(session, id) : new ItemViewModel(session, id);
     }
 
-    private void CloseDetails() => Details = null;
+    /// <summary>Empties the decision pane (Escape or its Close button); the Inbox selection stays so Enter can open it again.</summary>
+    private void CloseDetails()
+    {
+        _openKey = null;
+        Details = null;
+    }
 
     private void UpdateTranscriptSpeed() =>
         _state.TranscriptFast = TranscriptOn && SelectedTab is AgentsTab or TranscriptTab;
@@ -260,8 +307,13 @@ public sealed class MainViewModel : ObservableObject
             .OrderByDescending(r => r.Blocking).ThenByDescending(r => r.Kind == "review").ThenBy(r => r.Project, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var selectedInbox = SelectedInbox?.Key;
-        Sync(Inbox, inbox, r => $"{r.Key}\0{r.Rev}\0{r.Title}");
-        if (selectedInbox is not null) SelectedInbox = Inbox.FirstOrDefault(r => r.Key == selectedInbox);
+        _refreshing = true;
+        try
+        {
+            Sync(Inbox, inbox, r => $"{r.Key}\0{r.Rev}\0{r.Title}");
+            if (selectedInbox is not null) SelectedInbox = Inbox.FirstOrDefault(r => r.Key == selectedInbox);
+        }
+        finally { _refreshing = false; }
         InboxHeader = inbox.Count == 0 ? "Inbox" : $"Inbox ({inbox.Count})";
         WaitingCount = snaps.Sum(s => FactoryState.WaitingOf(s).Count());
 

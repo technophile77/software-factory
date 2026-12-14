@@ -10,12 +10,18 @@ every project the engine serves, in one window:
 - **Tabs**: Status, Inbox, Agents, Transcript (when switched on) and Log.
   Every row names its project.
 - **Side pane**: the running features with their stage and the running
-  agents with their role, always visible.
-- **Details pane**: an inbox item shown whole (its sections, then private
+  agents with their role, always visible on the right.
+- **Decision pane**: in the Inbox tab, the list of items is on top and the
+  selected one is shown whole below it (its sections, then private
   detail, then its actions as buttons), or a feature's interview question
-  with its choices. Answers go through the same channel calls as the
-  console, so what is recorded is the same; whichever answer comes first
-  (GitHub, console, app or review link) counts.
+  with its choices. Selecting a row, or Enter, shows it; Escape empties
+  the pane and puts focus back on the list. Answers go through the same
+  channel calls as the console, so what is recorded is the same;
+  whichever answer comes first (GitHub, console, app or review link) counts.
+- **Resizing**: drag the bar between the Inbox list and the decision, between
+  the tabs and the side pane, or between the side pane's two lists; or focus a
+  bar (Tab) and press the arrow keys. Every table column can be dragged by its
+  header edge. Sizes are not saved: they start even each time (F-030 FR-13).
 - **Tray icon**: closing the window keeps the app in the tray. A new
   blocking item or interview question shows a Windows notification with
   the project, the item's kind, id and title (never its text); clicking it
@@ -63,7 +69,7 @@ window's view models) run only on Windows; CI runs both on `windows-latest`.
 |---|---|
 | Ctrl+1 to Ctrl+5 | Status, Inbox, Agents, Transcript, Log |
 | Enter (in Inbox) | Open the selected item |
-| Escape | Close the details pane |
+| Escape | Empty the decision pane (focus returns to the Inbox list) |
 | Ctrl+T | Show or hide the Transcript |
 | Ctrl+P | Go to the project filter |
 | F5 | Read everything again now |

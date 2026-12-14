@@ -93,4 +93,75 @@ public sealed class ViewModelTests : IAsyncLifetime
         MainViewModel.Sync(target, ["x"], x => x);
         Assert.Equal(["x"], target);
     }
+
+    private async Task<MainViewModel> TwoItemInbox()
+    {
+        _p.Items["D-0001"] = ("decision", "First", true);
+        _p.Items["D-0002"] = ("decision", "Second", true);
+        _index.Current = FakeIndex.Of(("P", _pe));
+        _state.Start();
+        var vm = new MainViewModel(_state, TimeProvider.System, null, false);
+        await Until(() => { vm.Refresh(); return vm.Inbox.Count == 2; });
+        return vm;
+    }
+
+    [Fact]
+    public async Task SelectingAnInboxRow_ShowsItInTheDecisionPane()
+    {
+        var vm = await TwoItemInbox();
+        Assert.Null(vm.Details);
+
+        vm.SelectedInbox = vm.Inbox.Single(r => r.Id == "D-0002");
+        Assert.Equal("D-0002", Assert.IsType<ItemViewModel>(vm.Details).Id);
+
+        vm.SelectedInbox = vm.Inbox.Single(r => r.Id == "D-0001");
+        Assert.Equal("D-0001", Assert.IsType<ItemViewModel>(vm.Details).Id);
+    }
+
+    [Fact]
+    public async Task Escape_EmptiesTheDecisionPaneAndKeepsTheSelection_AndARefreshDoesNotReopenIt()
+    {
+        var vm = await TwoItemInbox();
+        var row = vm.Inbox.Single(r => r.Id == "D-0001");
+        vm.SelectedInbox = row;
+        Assert.NotNull(vm.Details);
+
+        vm.CloseDetailsCommand.Execute(null);
+        Assert.Null(vm.Details);
+        Assert.Equal(row.Key, vm.SelectedInbox?.Key);
+
+        vm.Refresh();
+        Assert.Null(vm.Details);
+
+        vm.OpenSelected();
+        Assert.Equal("D-0001", Assert.IsType<ItemViewModel>(vm.Details).Id);
+    }
+
+    [Fact]
+    public async Task ARefresh_KeepsTheOpenDecisionWhenTheSameRowIsSelectedAgain()
+    {
+        var vm = await TwoItemInbox();
+        vm.SelectedInbox = vm.Inbox.Single(r => r.Id == "D-0001");
+        var open = vm.Details;
+
+        vm.Refresh();
+        vm.SelectedInbox = vm.Inbox.Single(r => r.Id == "D-0001");
+
+        Assert.Same(open, vm.Details);
+    }
+
+    [Fact]
+    public async Task ThePaneSizes_StartEvenAndHoldWhatTheSplittersWrite()
+    {
+        var vm = await TwoItemInbox();
+        Assert.Equal(new System.Windows.GridLength(1, System.Windows.GridUnitType.Star), vm.InboxListHeight);
+        Assert.Equal(new System.Windows.GridLength(1, System.Windows.GridUnitType.Star), vm.DecisionHeight);
+        Assert.Equal(new System.Windows.GridLength(260), vm.SidePaneWidth);
+
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        vm.SidePaneWidth = new System.Windows.GridLength(320);
+        Assert.Equal(320, vm.SidePaneWidth.Value);
+        Assert.Equal([nameof(MainViewModel.SidePaneWidth)], raised);
+    }
 }
