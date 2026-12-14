@@ -142,6 +142,13 @@ public sealed class ProjectSession : IAsyncDisposable
     public Task<InboxItem> ShowAsync(string item, CancellationToken cancel = default) =>
         WithSession((c, s) => c.InboxShowAsync(s, item, cancel));
 
+    /// <summary><c>inbox.sessionLog</c> on the current console session (F-032 FR-8).</summary>
+    public Task<SessionLogPage> SessionLogAsync(string item, long offset, CancellationToken cancel = default) =>
+        WithSession((c, s) => c.InboxSessionLogAsync(s, item, offset, cancel));
+
+    /// <summary>Whether the engine serves kept session logs (capability <c>refusal_context</c>, F-032).</summary>
+    public bool CanShowSessionLog => Snapshot.Status?.Capabilities.Contains("refusal_context") ?? false;
+
     /// <summary><c>inbox.answer</c>; keep <paramref name="replyId"/> to resend after a lost answer.</summary>
     public async Task<AnswerResult> AnswerAsync(string item, long rev, string action, string? note, string replyId, CancellationToken cancel = default)
     {

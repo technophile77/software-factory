@@ -142,7 +142,7 @@ export async function runWorkerSessions(i: WorkerRunInput): Promise<WorkerResult
           ...(i.skillsPluginDir ? { skillsPluginDir: i.skillsPluginDir } : {}),
           // Outside: the developer and tester read and run the target repo's code and its test output, which other people wrote (S9.3).
           outsideContent: startsOutside(i.policy, i.worktree, (i.tools ?? []).map((t) => t.name), agent.projectMcp),
-          ...(i.monitor ? { onRefusal: i.monitor.hook(i.model) } : {}),
+          ...(i.monitor ? { onRefusal: i.monitor.hook(i.model), task: turn } : {}),
           model: i.model, ...(resume ? { resume } : {}), outputSchema: i.outputSchema,
           host, spawn: agent.spawn, log: i.log,
         }, abort);

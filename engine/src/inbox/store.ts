@@ -781,6 +781,19 @@ export class Inbox {
     this.o.local.writePrivate(id, rev, sections);
   }
 
+  /**
+   * F-032 FR-4: replaces an open item's private detail for its current revision, after the same
+   * secrets scan, so later facts (another refused call in the run, the kept session log) reach the
+   * console without a new revision or any change on GitHub. False when the item isn't open here.
+   */
+  async replacePrivate(id: string, sections: Array<{ name: string; text: string }>): Promise<boolean> {
+    if (!this.o.local) return false;
+    const r = await this.read(id);
+    if (!r || r.status !== "open") return false;
+    await this.keepPrivate(id, currentRevision(r).rev, { private: sections } as ItemInput);
+    return true;
+  }
+
   /** The issue says detail exists, never what it is (FR-4). */
   private withPrivateLine(id: string, item: ItemInput): ItemInput {
     if (!item.private?.length || !this.o.local) return item;

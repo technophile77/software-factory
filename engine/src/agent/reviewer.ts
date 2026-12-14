@@ -159,7 +159,7 @@ export async function runReviewerSessions(i: ReviewerRunInput): Promise<Reviewer
           ...(i.skillsPluginDir ? { skillsPluginDir: i.skillsPluginDir } : {}),
           // Outside: every reviewer reads a worktree of the target repo (or an MCP server's files), which other people wrote (S9.3).
           outsideContent: startsOutside(i.policy, i.worktree, [], agent.projectMcp),
-          ...(i.monitor ? { onRefusal: i.monitor.hook(i.model) } : {}),
+          ...(i.monitor ? { onRefusal: i.monitor.hook(i.model), task: turn } : {}),
           model: i.model, ...(resume ? { resume } : {}), ...(i.outputSchema ? { outputSchema: i.outputSchema } : {}),
           workspace: agent.workspace, ...(agent.host ? { host: i.host ?? denyAsk(undefined) } : {}),
           spawn: agent.spawn, log: i.log,

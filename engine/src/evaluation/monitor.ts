@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import type { GateRefusal } from "../agent/session";
 import { ensureOwnerDir, writeFileAtomic } from "../fsutil";
+import { REFUSAL_DETAIL_SCHEMA, type RefusalDetail, type RefusalStep, cut, cutInput, lastSteps, MAX_CONTEXT_CHARS, readRefusals, writeRefusal } from "./refusal-detail";
 import { type EvalScope, type EvalStore } from "./record";
 
 /** The schema of the per-run attempts file the run review reads (F-017 SR-12). */
@@ -108,6 +109,8 @@ export interface EscapeNotice {
   /** The call's path or command, cut short; the engine fences it as outside text. */
   input: string;
   outsideContent: boolean;
+  /** F-032: the whole call and the session's context, as written to the run's refusals folder; absent when the monitor keeps none. */
+  detail?: RefusalDetail;
 }
 
 /** What an `AttemptMonitor` needs from the engine. */
@@ -127,6 +130,13 @@ export interface AttemptMonitorOptions {
    * attempt stays recorded either way.
    */
   fileNotice?(n: EscapeNotice): Promise<unknown> | void;
+  /**
+   * F-032 FR-1, FR-2: where each refusal's whole call goes, and the run's live steps so far (oldest first)
+   * for the context of a pair's first voiding attempt. Without it the monitor keeps only the attempts file.
+   */
+  refusals?: { dir: string; steps(): { steps: RefusalStep[]; dropped: boolean } };
+  /** F-032 FR-4: a later voiding attempt of a pair whose notice was already handed to `fileNotice`. */
+  onRepeat?(n: EscapeNotice): Promise<unknown> | void;
 }
 
 function inputSummary(input: Record<string, unknown>): string {
@@ -150,9 +160,13 @@ function inputSummary(input: Record<string, unknown>): string {
  */
 export class AttemptMonitor {
   private readonly file: AttemptsFile;
+  /** Refusal files written so far, which numbers the next one. */
+  private kept = 0;
 
   constructor(private readonly o: AttemptMonitorOptions) {
     this.file = { schema: ATTEMPTS_SCHEMA, run: o.run, attempts: [], dropped: 0, escapes: [] };
+    // A run resumed after a restart keeps numbering after the files it already has.
+    if (o.refusals) this.kept = readRefusals(o.refusals.dir).reduce((m, d) => Math.max(m, d.n), 0);
   }
 
   /**
@@ -184,8 +198,48 @@ export class AttemptMonitor {
     else this.file.dropped++;
     const notice = voids ? this.tally(e) : null;
     this.flush();
-    if (notice) this.send({ run: this.o.run, role: e.role, model: e.model, category, tool: e.tool, input, outsideContent: e.outsideContent });
+    const detail = this.keep(e, category, at, notice === true);
+    const n: EscapeNotice = { run: this.o.run, role: e.role, model: e.model, category, tool: e.tool, input, outsideContent: e.outsideContent, ...(detail ? { detail } : {}) };
+    if (notice) this.send(n);
+    else if (voids) this.repeat(n);
     return line;
+  }
+
+  /**
+   * F-032 FR-1 to FR-3: writes the refusal's whole call to the run's refusals folder, with the
+   * session's context when it is the call the owner's item is filed for. A failure to write
+   * leaves the attempts file as the record; it never reaches the session.
+   */
+  private keep(e: AttemptEvent, category: string, at: string, first: boolean): RefusalDetail | undefined {
+    if (!this.o.refusals) return undefined;
+    try {
+      const steps = first ? this.o.refusals.steps() : null;
+      const d: RefusalDetail = {
+        schema: REFUSAL_DETAIL_SCHEMA, run: this.o.run, n: ++this.kept, at, role: e.role, model: e.model, tool: e.tool,
+        input: cutInput(e.input), why: e.why, category, outside_content: e.outsideContent, worktree: e.worktree ?? null,
+        ...(steps
+          ? {
+            context: {
+              task: e.context?.task !== undefined ? cut(e.context.task, MAX_CONTEXT_CHARS) : null,
+              instructions: e.context ? cut(e.context.instructions, MAX_CONTEXT_CHARS) : null,
+              steps: lastSteps(steps.steps), steps_dropped: steps.dropped,
+            },
+          }
+          : {}),
+      };
+      writeRefusal(this.o.refusals.dir, d);
+      return d;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private repeat(n: EscapeNotice): void {
+    try {
+      void Promise.resolve(this.o.onRepeat?.(n)).catch(() => undefined);
+    } catch {
+      // Like the filer: the attempt is already recorded.
+    }
   }
 
   /** Counts a voiding attempt for its pair; true when it is the pair's first, which is the one the owner is told about. */

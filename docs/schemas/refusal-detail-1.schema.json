@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "f032.refusal-detail/1"
+    },
+    "run": {
+      "type": "string"
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "at": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "string"
+    },
+    "input": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "why": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string"
+    },
+    "outside_content": {
+      "type": "boolean"
+    },
+    "worktree": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "tool"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "kind",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "steps_dropped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task",
+        "instructions",
+        "steps",
+        "steps_dropped"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "run",
+    "n",
+    "at",
+    "role",
+    "model",
+    "tool",
+    "input",
+    "why",
+    "category",
+    "outside_content",
+    "worktree"
+  ],
+  "additionalProperties": false
+}

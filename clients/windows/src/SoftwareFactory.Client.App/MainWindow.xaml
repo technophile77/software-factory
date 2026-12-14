@@ -40,6 +40,12 @@
                     <StackPanel Visibility="{Binding HasPrivate, Converter={StaticResource Visible}}">
                         <TextBlock Text="Private detail (only on this PC):" Foreground="{DynamicResource Brush.Muted}" Margin="0,6,0,0" />
                         <ItemsControl ItemsSource="{Binding Private}" />
+                        <Button Content="Open session log" Command="{Binding OpenLogCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                Visibility="{Binding HasSessionLog, Converter={StaticResource Visible}}" AutomationProperties.Name="Open session log" />
+                        <StackPanel Visibility="{Binding SessionLogVisible, Converter={StaticResource Visible}}">
+                            <TextBox Style="{StaticResource EngineText}" Text="{Binding SessionLog, Mode=OneWay}" MaxHeight="480" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Session log" />
+                            <Button Content="More" Command="{Binding MoreLogCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                        </StackPanel>
                     </StackPanel>
                     <TextBlock Text="{Binding Status}" FontWeight="SemiBold" Margin="0,8,0,4" />
                     <ItemsControl ItemsSource="{Binding Actions}">

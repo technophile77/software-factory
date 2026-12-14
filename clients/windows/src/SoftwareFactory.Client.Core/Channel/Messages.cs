@@ -106,6 +106,9 @@ public sealed record AgentRun(string Run, string Feature, string Role, DateTimeO
 public sealed record TranscriptEntry(long Seq, DateTimeOffset? At, string Run, string Feature, string Role, string Kind, string Text);
 
 /// <summary><c>engine.transcript</c>.</summary>
+/// <summary>One page of the session log a refused-call item keeps (<c>inbox.sessionLog</c>, channel v1.18, F-032 FR-8); <see cref="Next"/> is null at the end.</summary>
+public sealed record SessionLogPage(IReadOnlyList<string> Entries, long? Next, long Total);
+
 public sealed record TranscriptPage(IReadOnlyList<AgentRun> Agents, IReadOnlyList<TranscriptEntry> Entries, long Next, long Skipped);
 
 /// <summary>An interview item (Engine control channel v1.1 to v1.4), engine text cleaned.</summary>

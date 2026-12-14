@@ -16,6 +16,7 @@ import { FakeIssues, OTHER, OWNER } from "./inbox-fake";
 import { inboxItems, securityItemsIn } from "./inbox-items";
 import { ORCHESTRATOR, ORCHESTRATOR_MD, POLICY, REVIEWER, Script, boot, entries, interview, orchestratorDir, report, reportDir, runtime, runsOf, scriptedSdk, spec, stageOf, until, world } from "./agents-harness";
 import { policyDoc } from "./policy-fixture";
+import { projectFolderKey } from "../src/engine";
 
 // F-016 acceptance tests written by the test engineer from spec v11 (plus
 // SR-12), for the criteria, edge cases and failure paths that
@@ -874,5 +875,12 @@ describe("F-021 acceptance: Security and Testability Review items answered in th
     const forged = await c.call("interview.next", { session });
     // A console session is not an interview session for any feature.
     expect((forged.error as { code: number }).code).toBe(-32602);
+    // F-032 FR-8 (channel v1.18): an item with no kept session log says so; an offset must be a count.
+    expect(((await c.call("inbox.sessionLog", { session, item: "D-0001" })).error as { code: number }).code).toBe(-32003);
+    expect(((await c.call("inbox.sessionLog", { session, item: "D-0001", offset: -1 })).error as { code: number }).code).toBe(-32602);
+    const kept = path.join(w.home, "private", projectFolderKey("acme"), "sessions", "D-0001");
+    fs.mkdirSync(kept, { recursive: true });
+    fs.writeFileSync(path.join(kept, "01-s.jsonl"), JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Grep", input: { pattern: "x" } }] } }) + "\n");
+    expect(await c.ok("inbox.sessionLog", { session, item: "D-0001" })).toEqual({ entries: ['Tool call: Grep {"pattern":"x"}'], next: null, total: 1 });
   }, 60_000);
 });

@@ -38,6 +38,9 @@ public sealed class ChannelTests : IAsyncLifetime
             _ => new { recorded = true },
         },
         "inbox.confirm" => throw new FakeError(-32602, "bad"),
+        "inbox.sessionLog" => p.GetProperty("offset").GetInt64() == 0
+            ? new { entries = new object[] { "Tool call: Grep {\"pattern\":\"x\"}", "Agent: done\u001b[31m" }, next = (long?)2, total = 3L }
+            : (object)new { entries = new object[] { 7 }, next = (long?)null, total = 3L },
         "engine.transcript" => new
         {
             agents = new object[] { new { run = "r1", feature = "F-001", role = "developer", started_at = "2026-12-13T04:00:00Z", cost_usd = 0.5 } },
@@ -116,6 +119,17 @@ public sealed class ChannelTests : IAsyncLifetime
         Assert.Equal(new AnswerResult.Already("github", "Approve"), await _client.InboxAnswerAsync("s", "D-0001", 3, "reject", null, "b"));
         Assert.Equal(new AnswerResult.Changed(4), await _client.InboxAnswerAsync("s", "D-0001", 3, "defer", null, "c"));
         Assert.Equal(new AnswerResult.Refused("not_allowed"), await _client.InboxAnswerAsync("s", "D-0001", 3, "dismiss", null, "d"));
+    }
+
+    [Fact]
+    public async Task SessionLog_PagesAreCleanedAndABadEntryIsRefused()
+    {
+        var page = await _client.InboxSessionLogAsync("s", "D-0001", 0);
+        Assert.Equal(2, page.Entries.Count);
+        Assert.Equal("Agent: done", page.Entries[1]);
+        Assert.Equal(2, page.Next);
+        Assert.Equal(3, page.Total);
+        await Assert.ThrowsAsync<BadResponseException>(() => _client.InboxSessionLogAsync("s", "D-0001", 2));
     }
 
     [Fact]
