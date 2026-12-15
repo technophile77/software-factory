@@ -11,6 +11,13 @@ public sealed partial class ProjectClient(RpcConnection rpc) : IAsyncDisposable
 {
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long an answer, a confirmation or an interview reply may take. The console waits 60 s
+    /// per channel call (CALL_TIMEOUT_S, SR-15) and the engine can need longer than 30 s to commit
+    /// one; giving up earlier reported a lost connection for an answer that was recorded.
+    /// </summary>
+    internal static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(60);
+
     /// <summary>True once the connection has dropped.</summary>
     public bool IsClosed => rpc.IsClosed;
 
@@ -89,13 +96,13 @@ public sealed partial class ProjectClient(RpcConnection rpc) : IAsyncDisposable
             option = m.Groups[2].Value;
             if (m.Groups[1].Value == "revert") revert = true;
         }
-        var r = await rpc.CallAsync("inbox.answer", new { session, item, rev, action = wire, note, reply_id = replyId, option, revert }, CallTimeout, cancel).ConfigureAwait(false);
+        var r = await rpc.CallAsync("inbox.answer", new { session, item, rev, action = wire, note, reply_id = replyId, option, revert }, AnswerTimeout, cancel).ConfigureAwait(false);
         return Answer(r);
     }
 
     /// <summary><c>inbox.confirm</c>.</summary>
     public async Task<AnswerResult> InboxConfirmAsync(string session, string item, long rev, string code, CancellationToken cancel = default) =>
-        Answer(await rpc.CallAsync("inbox.confirm", new { session, item, rev, code }, CallTimeout, cancel).ConfigureAwait(false));
+        Answer(await rpc.CallAsync("inbox.confirm", new { session, item, rev, code }, AnswerTimeout, cancel).ConfigureAwait(false));
 
     /// <summary><c>inbox.close</c>.</summary>
     public Task InboxCloseAsync(string session, CancellationToken cancel = default) =>
@@ -135,7 +142,7 @@ public sealed partial class ProjectClient(RpcConnection rpc) : IAsyncDisposable
     /// <summary><c>interview.reply</c> with the owner's choice; a repeated <paramref name="replyId"/> changes nothing.</summary>
     public async Task<ReplyResult> InterviewReplyAsync(string session, InterviewItem item, string kind, string text, string replyId, CancellationToken cancel = default)
     {
-        var r = Read.Obj(await rpc.CallAsync("interview.reply", new { session, item = item.Id, revision = item.Revision, reply_id = replyId, kind, text }, CallTimeout, cancel).ConfigureAwait(false), "reply");
+        var r = Read.Obj(await rpc.CallAsync("interview.reply", new { session, item = item.Id, revision = item.Revision, reply_id = replyId, kind, text }, AnswerTimeout, cancel).ConfigureAwait(false), "reply");
         return new ReplyResult(Read.Id(r, "status"), Read.Has(r, "next") ? Item(r.GetProperty("next")) : null);
     }
 

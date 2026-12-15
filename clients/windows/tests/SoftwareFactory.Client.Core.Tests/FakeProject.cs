@@ -23,6 +23,19 @@ public sealed class FakeProject
     /// <summary>What <c>engine.status</c> lists; the real engine reports channel 1.2 and these.</summary>
     public string[] Capabilities { get; set; } = ["inbox", "transcript"];
     public string Version { get; set; } = "1.2";
+    /// <summary>The project name the engine tags this project's own features with; null leaves the tag out, as older engines do.</summary>
+    public string? Tag { get; set; }
+    /// <summary>Features of other running projects, which the real engine also lists on every channel: id to (project, activity).</summary>
+    public ConcurrentDictionary<string, (string Project, string Activity)> Others { get; } = new();
+
+    private object[] Features() => Activities.Select(a => (id: a.Key, project: Tag, activity: a.Value))
+        .Concat(Others.Select(o => (id: o.Key, project: (string?)o.Value.Project, activity: o.Value.Activity)))
+        .Select(f =>
+        {
+            var o = new Dictionary<string, object> { ["id"] = f.id, ["stage"] = "requirements_interview", ["active_agents"] = 0, ["activity"] = f.activity };
+            if (f.project is not null) o["project"] = f.project;
+            return (object)o;
+        }).ToArray();
 
     public object? Handle(string method, JsonElement p)
     {
@@ -36,7 +49,7 @@ public sealed class FakeProject
         {
             case "engine.status":
                 return Held is null
-                    ? new { version = Version, capabilities = Capabilities, uptime_s = 1, features = Activities.Select(a => new { id = a.Key, stage = "requirements_interview", active_agents = 0, activity = a.Value }).ToArray() }
+                    ? new { version = Version, capabilities = Capabilities, uptime_s = 1, features = Features() }
                     : new { version = Version, capabilities = Capabilities, uptime_s = 1, features = Array.Empty<object>(), held = new { reason = Held } };
             case "inbox.open":
                 var s = $"{Interlocked.Increment(ref Opened):x32}";

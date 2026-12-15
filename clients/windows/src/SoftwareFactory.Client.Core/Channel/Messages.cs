@@ -3,12 +3,25 @@ using System.Text.RegularExpressions;
 
 namespace SoftwareFactory.Client.Core.Channel;
 
-/// <summary>One feature in <c>engine.status</c>.</summary>
-public sealed record FeatureStatus(string Id, string Stage, int ActiveAgents, IReadOnlyList<string> WaitingOn, string? Activity);
+/// <summary>
+/// One feature in <c>engine.status</c>. <paramref name="Project"/> is the engine's project name
+/// the feature belongs to; the engine lists every running project's features on each channel,
+/// and older engines omit it (null).
+/// </summary>
+public sealed record FeatureStatus(string Id, string Stage, int ActiveAgents, IReadOnlyList<string> WaitingOn, string? Activity, string? Project = null);
 
 /// <summary><c>engine.status</c>: the engine's version and capabilities, the project's features, and a hold if any.</summary>
 public sealed partial record EngineStatus(string Version, IReadOnlySet<string> Capabilities, long UptimeSeconds, IReadOnlyList<FeatureStatus> Features, string? HeldReason)
 {
+    /// <summary>
+    /// The status with only the features of <paramref name="project"/>: the engine sends every
+    /// running project's features on each project's channel, so without this each project would
+    /// show the others' features. Features with no project (older engines) are kept.
+    /// </summary>
+    /// <example><c>status.ForProject("mesbot")</c> drops a feature tagged "factory-e2e-trial".</example>
+    public EngineStatus ForProject(string project) =>
+        this with { Features = Features.Where(f => f.Project is null || f.Project == project).ToList() };
+
     internal static EngineStatus Parse(JsonElement r)
     {
         Read.Obj(r, "status");
@@ -24,7 +37,8 @@ public sealed partial record EngineStatus(string Version, IReadOnlySet<string> C
                 (int)(Read.Has(f, "active_agents") ? Read.Int(f, "active_agents") : 0),
                 Read.Array(f, "waiting_on", optional: true).Select(w => w.ValueKind == JsonValueKind.String && Read.IdPattern().IsMatch(w.GetString()!)
                     ? w.GetString()! : throw new BadResponseException("The engine sent an invalid waiting_on.")).ToList(),
-                Read.Has(f, "activity") && f.GetProperty("activity").ValueKind == JsonValueKind.String ? f.GetProperty("activity").GetString() : null);
+                Read.Has(f, "activity") && f.GetProperty("activity").ValueKind == JsonValueKind.String ? f.GetProperty("activity").GetString() : null,
+                Read.Has(f, "project") && f.GetProperty("project").ValueKind == JsonValueKind.String ? Read.Text(f, "project", singleLine: true) : null);
         }).ToList();
         string? held = null;
         if (Read.Has(r, "held")) held = Read.Text(Read.Obj(r.GetProperty("held"), "hold"), "reason", singleLine: true);

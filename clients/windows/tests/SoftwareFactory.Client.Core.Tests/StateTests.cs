@@ -91,6 +91,47 @@ public sealed class StateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Features_EachProjectKeepsOnlyItsOwnAndUntaggedOnesStay()
+    {
+        _acme.Tag = "acme";
+        _acme.Activities["F-001"] = "developer_working";
+        _acme.Others["F-101"] = ("beta", "developer_working");
+        _beta.Tag = "beta";
+        _beta.Activities["F-101"] = "developer_working";
+        _beta.Others["F-001"] = ("acme", "developer_working");
+        _index.Current = FakeIndex.Of(("acme", _acmeEngine), ("beta", _betaEngine));
+        _state.Start();
+        await Until(() => Snap("acme")?.Status is not null && Snap("beta")?.Status is not null);
+        Assert.Equal(["F-001"], Snap("acme")!.Status!.Features.Select(f => f.Id));
+        Assert.Equal(["F-101"], Snap("beta")!.Status!.Features.Select(f => f.Id));
+        Assert.Equal(2, _state.Projects.Sum(p => p.Snapshot.Status?.Features.Count ?? 0));
+    }
+
+    [Fact]
+    public async Task Features_WithoutAProjectFieldAreKeptButOtherProjectsAreDropped()
+    {
+        _acme.Activities["F-002"] = "developer_working";
+        _acme.Others["F-300"] = ("beta", "developer_working");
+        _index.Current = FakeIndex.Of(("acme", _acmeEngine));
+        _state.Start();
+        await Until(() => Snap("acme")?.Status is not null);
+        Assert.Equal(["F-002"], Snap("acme")!.Status!.Features.Select(f => f.Id));
+    }
+
+    [Fact]
+    public async Task WaitingOf_ForgetsAnotherProjectsQuestion()
+    {
+        _acme.Tag = "acme";
+        _acme.Others["F-101"] = ("beta", "waiting_for_owner");
+        _index.Current = FakeIndex.Of(("acme", _acmeEngine));
+        _state.Start();
+        await Until(() => Snap("acme")?.Status is not null && Snap("acme")!.InboxRead);
+        await Task.Delay(200);
+        Assert.Empty(FactoryState.WaitingOf(Snap("acme")!));
+        Assert.Empty(_notified);
+    }
+
+    [Fact]
     public async Task EngineRestart_MarksStaleReconnectsAndOpensANewSession()
     {
         _index.Current = FakeIndex.Of(("acme", _acmeEngine));
