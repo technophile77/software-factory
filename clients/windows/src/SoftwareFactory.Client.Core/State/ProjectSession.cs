@@ -303,7 +303,7 @@ public sealed class ProjectSession : IAsyncDisposable
         var client = new ProjectClient(new RpcConnection(stream));
         lock (_gate) _client = client;
 
-        var status = await client.StatusAsync(stop).ConfigureAwait(false);
+        var status = await OwnStatusAsync(client, stop).ConfigureAwait(false);
         if (EngineIndex.Incompatibility(status.Version, status.Capabilities) is { } why)
             throw new ChannelCheckException(why);
         _backoff.Reset();
@@ -331,7 +331,7 @@ public sealed class ProjectSession : IAsyncDisposable
             var now = _time.GetUtcNow();
             if (now >= nextStatus)
             {
-                if (!fresh) status = await client.StatusAsync(stop).ConfigureAwait(false);
+                if (!fresh) status = await OwnStatusAsync(client, stop).ConfigureAwait(false);
                 fresh = false;
                 var inbox = await Retrying(client, (c, s) => c.InboxListAsync(s, stop), stop).ConfigureAwait(false);
                 var current = status;
@@ -368,6 +368,13 @@ public sealed class ProjectSession : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>
+    /// <c>engine.status</c> reduced to this project's features, so everything downstream
+    /// (rows, counts, notifications, the log) sees only its own.
+    /// </summary>
+    private async Task<EngineStatus> OwnStatusAsync(ProjectClient client, CancellationToken stop) =>
+        (await client.StatusAsync(stop).ConfigureAwait(false)).ForProject(Name);
 
     private async Task EnsureSessionAsync(ProjectClient client, CancellationToken stop)
     {

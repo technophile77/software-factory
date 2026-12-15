@@ -16,7 +16,7 @@ public sealed class ChannelTests : IAsyncLifetime
         "engine.status" => new
         {
             version = "1.16", capabilities = new[] { "transcript", "BAD CAP" }, uptime_s = 5,
-            features = new object[] { new { id = "F-001", stage = "build_and_test_prep", active_agents = 1, activity = "developer_working", waiting_on = new[] { "D-0001" } } },
+            features = new object[] { new { id = "F-001", stage = "build_and_test_prep", active_agents = 1, activity = "developer_working", waiting_on = new[] { "D-0001" } }, new { id = "F-002", stage = "build_and_test_prep", project = "other" }, new { id = "F-003", stage = "build_and_test_prep", project = "mine" } },
         },
         "inbox.open" => new { session = new string('a', 32) },
         "inbox.list" => new { items = new object[] { new { id = "D-0001", kind = "decision", title = "Pick\u001b[31m one", feature = "F-001", priority = "high", blocking = true, rev = 3 } } },
@@ -66,9 +66,17 @@ public sealed class ChannelTests : IAsyncLifetime
         var s = await _client.StatusAsync();
         Assert.Equal("1.16", s.Version);
         Assert.Equal(["transcript"], s.Capabilities);
-        var f = Assert.Single(s.Features);
+        var f = s.Features[0];
         Assert.Equal(("F-001", "developer_working", 1), (f.Id, f.Activity, f.ActiveAgents));
         Assert.Equal(["D-0001"], f.WaitingOn);
+        Assert.Equal([null, "other", "mine"], s.Features.Select(x => x.Project));
+    }
+
+    [Fact]
+    public async Task Status_ForProjectKeepsItsOwnAndUntaggedFeatures()
+    {
+        var s = (await _client.StatusAsync()).ForProject("mine");
+        Assert.Equal(["F-001", "F-003"], s.Features.Select(x => x.Id));
     }
 
     [Fact]
