@@ -8,7 +8,7 @@
   ids unique per project, not per engine; the onboarding skill gives the
   factory a project, or the owner does it by hand; review every place where
   uniqueness spreads across project boundaries)
-- **Spec version:** 7 (draft, awaiting the owner's approval)
+- **Spec version:** 7
 - **Depends on:** F-003 (onboarding skill), F-007 (engine, SR-5 pins,
   SR-13, SR-16), F-015 v23 (per-project and per-owner tokens, FR-19),
   F-018 (`factory-engine interview`), F-021 v7 (`factory-engine inbox`
@@ -224,7 +224,7 @@ after the owner approves their text:
 | H-0259 | `docs/adr/0034-one-factory-portable-projects.md` (new), `docs/adr/README.md` | One factory per PC; a project is a file plus its config repo and moves with them; feature ids per project. | Approved (owner, 2026-11-19 02:26Z, decision card); text drafted at build |
 | H-0260 | `docs/features/F-007-engine-interviews.md` (SR-16, OQ-10), `docs/features/F-016-*` and README text that says ids are unique across projects | SR-16 becomes: feature ids are unique within a project; the engine keys every feature by project and id. OQ-10 notes the owner's change of 2026-11-19. | Approved (owner, 2026-11-19 02:26Z, decision card); text drafted at build |
 | H-0261 | `README.md`, `engine/README.md`, `plugins/software-factory/skills/onboard-repo/SKILL.md` | Describe project files, setup steps, moving a project, the all-projects console and `master:`; the onboarding skill's last step writes the project file. | Approved (owner, 2026-11-19 02:26Z, decision card); text drafted at build |
-| H-0335 | `docs/interface-contracts.md` (Engine control channel v1.19) | A project's channel answers `engine.status`, `engine.pause` and `engine.resume` for its own project only; the unbuilt optional `project` on `pause`/`resume` (H-0257) is dropped; capability `own_project`. Fixes AC-6: each channel returned every project's features, so the Windows app showed mesbot's features under factory-e2e-trial too, and the console's status could pick another project's F-001. | Draft, awaiting the owner's approval |
+| H-0335 | `docs/interface-contracts.md` (Engine control channel v1.19) | A project's channel answers `engine.status`, `engine.pause` and `engine.resume` for its own project only; the unbuilt optional `project` on `pause`/`resume` (H-0257) is dropped; capability `own_project`. Fixes AC-6: each channel returned every project's features, so the Windows app showed mesbot's features under factory-e2e-trial too, and the console's status could pick another project's F-001. | Approved (owner, 2026-12-23 06:32Z, decision card, "Approve as drafted") |
 | H-0263 | `docs/interface-contracts.md` (new: Repo checkout v1.0) | The `factory/checkout` record and the `feature/<project>/F-nnn-<slug>` branch name in a repo more than one project uses. No manifest change. | Approved (owner, 2026-11-19 02:26Z, decision card); text drafted at build |
 | H-0262 | `.gitignore`, Role policy denied paths, `scripts/check_placeholders.py` | Ignore `/projects/`; deny agents `projects/`, `engine.yaml` and the engine index; the "never tracked" CI check covers `projects/`. | Approved (owner, 2026-11-19 02:26Z, decision card); text drafted at build |
 
@@ -245,4 +245,4 @@ after the owner approves their text:
 | 4 | 2026-11-19 | Security and Testability Review ([F-023-security-testability-review.md](F-023-security-testability-review.md)): 11 findings (0 Critical, 0 High, 6 Medium, 5 Low), none blocking; SR-8 to SR-13; FR-7 (f), (g); FR-11c no timeout; FR-11d round defined | Owner, 2026-11-19 21:30Z (decision card, after Discuss first) |
 | 5 | 2026-11-19 | Readiness gate passed (all six checks); status In development | Orchestrator, 2026-11-19 |
 | 6 | 2026-11-30 | FR-17, AC-14: warn when the local config repo is behind GitHub. Found in mesbot F-005: a manifest change pushed to GitHub (99ed169) didn't reach the engine, which read the old local `main`, so the test engineer ran six fix cycles under the old write rules | Owner (approved as drafted on a decision card, 2026-11-30 18:39Z) |
-| 7 | 2026-12-15 | FR-14 and H-0335: each project's channel answers status, pause and resume for its own project only (AC-6 was not met: every channel returned every project's features). Found by the owner in the Windows app, 2026-12-15 05:44Z | Draft; owner asked for it 2026-12-15 06:32Z (decision card, "Draft it"); awaiting sign-off |
+| 7 | 2026-12-15 | FR-14 and H-0335: each project's channel answers status, pause and resume for its own project only (AC-6 was not met: every channel returned every project's features). Found by the owner in the Windows app, 2026-12-15 05:44Z | Owner asked for it 2026-12-15 06:32Z (decision card, "Draft it"); approved as drafted 2026-12-23 06:32Z (decision card) |
