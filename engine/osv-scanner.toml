@@ -57,3 +57,12 @@ reason = "wcmatch 8.5.2 multi-star pattern ReDoS: a crafted file name in a scann
 id = "GHSA-5fhc-4v76-7q52"
 ignoreUntil = 2027-01-24
 reason = "wcmatch 8.5.2 GLOBSTAR ReDoS on patterns with three or more `**`: availability only; a crafted long path in a scanned repo can only slow `semgrep scan`, which the engine runs under its wall-time cap. Semgrep pins wcmatch~=8.3, so 13.0.0 can't be installed with it (owner, 2026-12-25: 30 days, then check again)."
+
+# LiteLLM router image (F-013, S4.6): orjson 3.10.6 through 3.13.0 are all
+# affected and the fix exists only as a git commit, so no release can be
+# installed (owner accepted 2026-12-25, decision card: 30 days, then check
+# again).
+[[IgnoredVulns]]
+id = "PYSEC-2026-4406"
+ignoreUntil = 2027-01-24
+reason = "orjson 3.11.6 dumps() heap overflow on nested arrays (GHSA-x24x-6cph-g679): no orjson release carries the fix (commit 506b3fa). The router runs on the owner's PC and talks only to the engine and the owner's Qwen endpoint (owner, 2026-12-25: 30 days, then check again)."
