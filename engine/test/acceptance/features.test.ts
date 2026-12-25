@@ -83,23 +83,24 @@ describe("SR-16 / OQ-10: one engine, several projects", () => {
   });
 
   it("[FS-5b] F-023 AC-6: a project's channel lists, pauses and resumes its own features only, though both have F-001 and F-002", async () => {
-    w = await World.create([{ name: "a" }, { name: "b" }]);
-    await w.boot();
-    const [a, b] = [w.project(0), w.project(1)];
+    // A local const, because the helpers below close over it and the shared `w` may be unset to TS.
+    const world = (w = await World.create([{ name: "a" }, { name: "b" }]));
+    await world.boot();
+    const [a, b] = [world.project(0), world.project(1)];
     const ids: string[] = [];
     for (const p of [a, b]) {
       ids.push(await w.startFeatureIn(p, "One"), await w.startFeatureIn(p, "Two"));
     }
     expect(ids).toEqual(["F-001", "F-002", "F-001", "F-002"]);
     type St = { features: Array<{ id: string; project: string; activity: string }> };
-    const status = async (p: typeof a) => ((await rpcOnce(w.socket(p), "engine.status", {})).result as St).features;
+    const status = async (p: typeof a) => ((await rpcOnce(world.socket(p), "engine.status", {})).result as St).features;
     const paused = async (p: typeof a) => (await status(p)).filter((x) => x.activity === "paused").map((x) => x.id).sort();
 
     expect((await status(a)).map((x) => `${x.project}/${x.id}`).sort()).toEqual(["a/F-001", "a/F-002"]);
     expect((await status(b)).map((x) => `${x.project}/${x.id}`).sort()).toEqual(["b/F-001", "b/F-002"]);
 
-    const pause = async (p: typeof a, params: object) => ((await rpcOnce(w.socket(p), "engine.pause", params)).result as { paused: string[] }).paused;
-    const resume = async (p: typeof a, params: object) => ((await rpcOnce(w.socket(p), "engine.resume", params)).result as { resumed: string[] }).resumed;
+    const pause = async (p: typeof a, params: object) => ((await rpcOnce(world.socket(p), "engine.pause", params)).result as { paused: string[] }).paused;
+    const resume = async (p: typeof a, params: object) => ((await rpcOnce(world.socket(p), "engine.resume", params)).result as { resumed: string[] }).resumed;
 
     expect(await pause(a, { feature: "F-001" })).toEqual(["F-001"]);
     expect(await paused(a)).toEqual(["F-001"]);
