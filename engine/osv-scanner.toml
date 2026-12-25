@@ -16,8 +16,8 @@ reason = "mcp 1.29.0 Streamable HTTP server sessions: the engine runs only `semg
 
 [[IgnoredVulns]]
 id = "GHSA-qx49-fqc8-xw99"
-ignoreUntil = 2026-12-20
-reason = "mcp 1.29.0 OAuth client credentials sent where the server chooses: only an MCP client that signs in with OAuth is affected, and `semgrep scan` starts no MCP client. Semgrep pins mcp==1.29.0, so 1.30.0 can't be installed with it (owner, 2026-11-20: 30 days, then check again)."
+ignoreUntil = 2027-01-24
+reason = "mcp 1.29.0 OAuth client credentials sent where the server chooses: only an MCP client that signs in with OAuth is affected, and `semgrep scan` starts no MCP client. Semgrep pins mcp==1.29.0 in every release up to 1.190.0, so 1.30.0 can't be installed with it (owner, 2026-11-20: 30 days; renewed 2026-12-25 for 30 more, then check again)."
 
 [[IgnoredVulns]]
 id = "GHSA-5h93-6whr-6q8j"
@@ -44,10 +44,25 @@ id = "GHSA-mf5v-w3w3-f6cg"
 ignoreUntil = 2027-02-12
 reason = "opentelemetry-api 1.37.0 traceparent ReDoS: parses inbound HTTP headers; a command-line scan receives none, and the engine never passes --trace."
 
-# Semgrep requires wcmatch~=8.3 in every release up to 1.186.0, so the fix in
-# 11.2 can't be installed with it (owner accepted 2026-11-21, decision card:
-# 30 days, then check again).
+# Semgrep requires wcmatch~=8.3 in every release up to 1.190.0, so the fixes in
+# 11.2 and 13.0.0 can't be installed with it (owner accepted 2026-11-21,
+# decision card: 30 days; renewed 2026-12-25 for 30 more with the second
+# advisory added, then check again).
 [[IgnoredVulns]]
 id = "GHSA-53pm-wgxf-c6qf"
-ignoreUntil = 2026-12-21
-reason = "wcmatch 8.5.2 multi-star pattern ReDoS: a crafted file name in a scanned repo can only slow `semgrep scan`, which the engine runs under its wall-time cap. Semgrep pins wcmatch~=8.3, so 11.2 can't be installed with it (owner, 2026-11-21: 30 days, then check again)."
+ignoreUntil = 2027-01-24
+reason = "wcmatch 8.5.2 multi-star pattern ReDoS: a crafted file name in a scanned repo can only slow `semgrep scan`, which the engine runs under its wall-time cap. Semgrep pins wcmatch~=8.3, so 11.2 can't be installed with it (owner, 2026-11-21: 30 days; renewed 2026-12-25 for 30 more)."
+
+[[IgnoredVulns]]
+id = "GHSA-5fhc-4v76-7q52"
+ignoreUntil = 2027-01-24
+reason = "wcmatch 8.5.2 GLOBSTAR ReDoS on patterns with three or more `**`: availability only; a crafted long path in a scanned repo can only slow `semgrep scan`, which the engine runs under its wall-time cap. Semgrep pins wcmatch~=8.3, so 13.0.0 can't be installed with it (owner, 2026-12-25: 30 days, then check again)."
+
+# LiteLLM router image (F-013, S4.6): orjson 3.10.6 through 3.13.0 are all
+# affected and the fix exists only as a git commit, so no release can be
+# installed (owner accepted 2026-12-25, decision card: 30 days, then check
+# again).
+[[IgnoredVulns]]
+id = "PYSEC-2026-4406"
+ignoreUntil = 2027-01-24
+reason = "orjson 3.11.6 dumps() heap overflow on nested arrays (GHSA-x24x-6cph-g679): no orjson release carries the fix (commit 506b3fa). The router runs on the owner's PC and talks only to the engine and the owner's Qwen endpoint (owner, 2026-12-25: 30 days, then check again)."
