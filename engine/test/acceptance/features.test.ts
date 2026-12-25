@@ -82,18 +82,37 @@ describe("SR-16 / OQ-10: one engine, several projects", () => {
     expect(await w.startFeatureIn(w.project(0), "Three")).toBe("F-005");
   });
 
-  it("[FS-5b] F-023 SR-13: two projects' F-001 are told apart in status, and pausing one leaves the other", async () => {
-    w = await World.create([{ name: "a" }, { name: "b" }]);
-    await w.boot();
-    const fa = await w.startFeatureIn(w.project(0), "One");
-    const fb = await w.startFeatureIn(w.project(1), "Two");
-    expect(fa).toBe(fb);
-    const st = (await rpcOnce(w.socket(w.project(0)), "engine.status", {})).result as { features: Array<{ id: string; project: string }> };
-    expect(st.features.filter((x) => x.id === fa).map((x) => x.project).sort()).toEqual(["a", "b"]);
-    expect(((await rpcOnce(w.socket(w.project(0)), "engine.pause", { feature: fa })).result as { paused: string[] }).paused).toEqual([fa]);
-    const now = (await rpcOnce(w.socket(w.project(1)), "engine.status", {})).result as { features: Array<{ id: string; project: string; activity: string }> };
-    expect(now.features.find((x) => x.project === "a" && x.id === fa)!.activity).toBe("paused");
-    expect(now.features.find((x) => x.project === "b" && x.id === fb)!.activity).not.toBe("paused");
+  it("[FS-5b] F-023 AC-6: a project's channel lists, pauses and resumes its own features only, though both have F-001 and F-002", async () => {
+    // A local const, because the helpers below close over it and the shared `w` may be unset to TS.
+    const world = (w = await World.create([{ name: "a" }, { name: "b" }]));
+    await world.boot();
+    const [a, b] = [world.project(0), world.project(1)];
+    const ids: string[] = [];
+    for (const p of [a, b]) {
+      ids.push(await w.startFeatureIn(p, "One"), await w.startFeatureIn(p, "Two"));
+    }
+    expect(ids).toEqual(["F-001", "F-002", "F-001", "F-002"]);
+    type St = { features: Array<{ id: string; project: string; activity: string }> };
+    const status = async (p: typeof a) => ((await rpcOnce(world.socket(p), "engine.status", {})).result as St).features;
+    const paused = async (p: typeof a) => (await status(p)).filter((x) => x.activity === "paused").map((x) => x.id).sort();
+
+    expect((await status(a)).map((x) => `${x.project}/${x.id}`).sort()).toEqual(["a/F-001", "a/F-002"]);
+    expect((await status(b)).map((x) => `${x.project}/${x.id}`).sort()).toEqual(["b/F-001", "b/F-002"]);
+
+    const pause = async (p: typeof a, params: object) => ((await rpcOnce(world.socket(p), "engine.pause", params)).result as { paused: string[] }).paused;
+    const resume = async (p: typeof a, params: object) => ((await rpcOnce(world.socket(p), "engine.resume", params)).result as { resumed: string[] }).resumed;
+
+    expect(await pause(a, { feature: "F-001" })).toEqual(["F-001"]);
+    expect(await paused(a)).toEqual(["F-001"]);
+    expect(await paused(b)).toEqual([]);
+
+    expect((await pause(a, {})).sort()).toEqual(["F-001", "F-002"]);
+    expect(await paused(b)).toEqual([]);
+
+    expect(await pause(b, { feature: "F-002" })).toEqual(["F-002"]);
+    expect((await resume(a, {})).sort()).toEqual(["F-001", "F-002"]);
+    expect(await paused(a)).toEqual([]);
+    expect(await paused(b)).toEqual(["F-002"]);
   });
 
   it("[FS-6] SR-16: the device sign-in uses the feature's own project's client id and owner; the other project's owner can't approve it", async () => {

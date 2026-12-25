@@ -3232,61 +3232,49 @@ export async function startEngine(o: EngineOptions): Promise<EngineHandle> {
   let done!: () => void;
   const stopped = new Promise<void>((r) => (done = r));
   let stopping: Promise<void> | null = null;
-  const allFeatures = () => projects.filter((p) => p.state === "running").flatMap((p) => [...p.features.values()]);
-
-  const control: EngineControl = {
-    status: () => ({
-      version: SERVED_CHANNEL_VERSION,
-      capabilities: [...CAPABILITIES],
-      uptime_s: Math.floor((clock.now() - startedAt) / 1000),
-      features: projects.filter((p) => p.state === "running").flatMap((p) => [...p.features.values()].map((f) => {
-        const waiting = p.inbox?.waitingOn(f.id) ?? [];
-        // H-0183 (channel v1.5): the items the feature waits on, only when there are any.
-        const stage = f.stage() || INTERVIEW_STAGE;
-        const build = isBuildStage(stage) ? buildMachine(f.state.build.actions).machine.state() : undefined;
-        // Issue #124: an analyst session that finished its turn and waits for the owner's reply isn't working.
-        const working = jobs.has(f) && !jobs.get(f)!.turns?.idle;
-        const stalled = stage === INTERVIEW_STAGE && !jobs.has(f) && lastAnalystRun(p, f)?.status === "failed";
-        const activity = activityOf({ stage, paused: f.paused, running: working, statuses: f.state.list().map((it) => it.status), decisions: waiting, build, stalled });
-        return { id: f.id, project: p.manifest!.name, stage, active_agents: working ? 1 : 0, activity, ...(waiting.length ? { waiting_on: waiting } : {}) };
-      })),
-    }),
-    pause: (fid) => {
-      const fs_ = allFeatures().filter((f) => !fid || f.id === fid);
-      for (const f of fs_) f.paused = true;
-      return allFeatures().filter((f) => f.paused).map((f) => f.id);
-    },
-    resume: (fid) => {
-      const fs_ = allFeatures().filter((f) => !fid || f.id === fid);
-      for (const f of fs_) {
-        f.paused = false;
-        f.changed.emit("resumed");
-      }
-      return fs_.map((f) => f.id);
-    },
-    shutdown: () => void handle.stop().catch((e) => log.warn(`The engine didn't stop cleanly: ${engineWords(e)}`)),
+  /** One feature as `engine.status` shows it (channel v1.5 `waiting_on`, issue #124 idle sessions). */
+  const featureStatus = (p: Project, f: FeatureInterview) => {
+    const waiting = p.inbox?.waitingOn(f.id) ?? [];
+    const stage = f.stage() || INTERVIEW_STAGE;
+    const build = isBuildStage(stage) ? buildMachine(f.state.build.actions).machine.state() : undefined;
+    // Issue #124: an analyst session that finished its turn and waits for the owner's reply isn't working.
+    const working = jobs.has(f) && !jobs.get(f)!.turns?.idle;
+    const stalled = stage === INTERVIEW_STAGE && !jobs.has(f) && lastAnalystRun(p, f)?.status === "failed";
+    const activity = activityOf({ stage, paused: f.paused, running: working, statuses: f.state.list().map((it) => it.status), decisions: waiting, build, stalled });
+    return { id: f.id, project: p.manifest!.name, stage, active_agents: working ? 1 : 0, activity, ...(waiting.length ? { waiting_on: waiting } : {}) };
   };
+
   /**
-   * A project's channel: pausing or resuming one feature reaches only that
-   * project's feature of that id (F-023 SR-13); with no feature, every project's.
+   * A project's channel speaks for that project only (F-023 FR-14, AC-6, SR-13): status lists its
+   * features, and pause or resume, with or without a feature id, reach only its features, so a
+   * client never moves another project's feature that shares an id.
    */
-  const controlFor = (p: Project): EngineControl => ({
-    ...control,
-    pause: (fid) => {
-      if (!fid) return control.pause();
-      const f = p.features.get(fid);
-      if (f) f.paused = true;
-      return f ? [f.id] : [];
-    },
-    resume: (fid) => {
-      if (!fid) return control.resume();
-      const f = p.features.get(fid);
-      if (!f) return [];
-      f.paused = false;
-      f.changed.emit("resumed");
-      return [f.id];
-    },
-  });
+  const controlFor = (p: Project): EngineControl => {
+    const own = (fid?: string) => (p.state === "running" ? [...p.features.values()] : []).filter((f) => !fid || f.id === fid);
+    return {
+      status: () => ({
+        version: SERVED_CHANNEL_VERSION,
+        capabilities: [...CAPABILITIES],
+        uptime_s: Math.floor((clock.now() - startedAt) / 1000),
+        features: own().map((f) => featureStatus(p, f)),
+      }),
+      pause: (fid) => {
+        const targets = own(fid);
+        for (const f of targets) f.paused = true;
+        // With no feature id the answer is every paused feature of this project, as before.
+        return (fid ? targets : own().filter((f) => f.paused)).map((f) => f.id);
+      },
+      resume: (fid) => {
+        const fs_ = own(fid);
+        for (const f of fs_) {
+          f.paused = false;
+          f.changed.emit("resumed");
+        }
+        return fs_.map((f) => f.id);
+      },
+      shutdown: () => void handle.stop().catch((e) => log.warn(`The engine didn't stop cleanly: ${engineWords(e)}`)),
+    };
+  };
 
   /**
    * F-031 FR-2: setup and reset sign in as the owner every project pins; with
